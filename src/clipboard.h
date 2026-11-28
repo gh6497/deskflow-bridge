@@ -32,6 +32,8 @@ struct otg_clipboard_channel {
     unsigned control_count;
     bool tx_control, clipboard_disabled, shared_uhid;
     uint64_t tx_deadline_ms;
+    uint64_t control_resume_ms;
+    unsigned tx_hold_after_ms;
     uint64_t write_order, queued_order;
 };
 int otg_clipboard_channel_open(struct otg_clipboard_channel *c, intptr_t fd);
@@ -42,6 +44,9 @@ bool otg_clipboard_channel_busy(const struct otg_clipboard_channel *c);
 void otg_clipboard_channel_disable(struct otg_clipboard_channel *c);
 /* Copies one complete control message into a bounded FIFO. No socket reads. */
 int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *data, size_t size);
+/* Hold the FIFO briefly after this message has been written in full. */
+int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const uint8_t *data,
+                                       size_t size, unsigned hold_ms);
 int otg_control_channel_flush(struct otg_clipboard_channel *c);
 bool otg_control_channel_pending(const struct otg_clipboard_channel *c);
 /* Returns -1 on EOF/protocol/write error, +1 on a shared clipboard ACK timeout.

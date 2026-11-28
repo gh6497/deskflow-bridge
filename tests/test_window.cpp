@@ -1028,6 +1028,7 @@ private slots:
 #ifdef OTG_GUI_HAVE_UHID
         QTest::newRow("ADB access") << QStringLiteral("uhidAccessSelector");
         QTest::newRow("new ADB access") << QStringLiteral("newDeviceAdbAccess");
+        QTest::newRow("UHID mouse mode") << QStringLiteral("mouseMode:uhid");
 #endif
         QTest::newRow("new transport") << QStringLiteral("newDeviceTransport");
         QTest::newRow("new screen") << QStringLiteral("newDeviceScreen");
@@ -1044,6 +1045,8 @@ private slots:
     void dropdownsIgnoreMouseWheel()
     {
         QFETCH(QString, objectName);
+        const bool uhidMouse = objectName == "mouseMode:uhid";
+        if (uhidMouse) objectName = "mouseMode";
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -1052,7 +1055,8 @@ private slots:
         settings.setValue("adb", "");
         settings.setValue("manageServer", true);
         settings.setValue("tls", true);
-        settings.setValue("transport", objectName == "uhidAccessSelector" ? "uhid" : "usb");
+        settings.setValue("transport", uhidMouse || objectName == "uhidAccessSelector" ? "uhid" : "usb");
+        if (uhidMouse) settings.setValue("mouseMode", "absolute-touch");
         MainWindow window;
         window.show();
         QCoreApplication::processEvents();
@@ -1073,6 +1077,11 @@ private slots:
         }
         auto *combo = window.findChild<QComboBox *>(objectName);
         QVERIFY(combo);
+        if (objectName == "mouseMode") {
+            QCOMPARE(combo->findData("absolute-mouse") >= 0, uhidMouse);
+            QCOMPARE(combo->findData("absolute-touch") >= 0, uhidMouse);
+            if (uhidMouse) QCOMPARE(combo->currentData().toString(), "absolute-touch");
+        }
         auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
         QVERIFY(tabs);
         for (int i = 0; i < tabs->count(); ++i)

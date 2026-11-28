@@ -179,8 +179,9 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
  * A Digitizer application sets INPUT_PROP_POINTER; Tip Switch and In Range
  * provide BTN_TOUCH and BTN_TOOL_PEN, selecting absolute stylus positioning
  * with a visible pointer and hover instead of relative touchpad gestures.
- * Do not use a Pen application (INPUT_PROP_DIRECT) or a Puck tool (relative
- * mouse mapping).  Buttons live in the Pointer physical collection so Linux
+ * Keep Stylus as the default for older Android versions. The opt-in Puck
+ * variant uses the absolute mouse path available on newer Android versions.
+ * Buttons live in the Pointer physical collection so Linux
  * maps them to BTN_LEFT/RIGHT/etc., on the SAME input device as the axes.
  */
 static const uint8_t ABSOLUTE_MOUSE_REPORT_DESC[] = {
@@ -233,6 +234,43 @@ static const uint8_t ABSOLUTE_MOUSE_REPORT_DESC[] = {
     0xC0, 0xC0, 0xC0  /* End Pointer, Stylus, Application */
 };
 
+/* Single contact with Contact ID and Contact Count so Linux binds hid-multitouch
+ * and advertises INPUT_PROP_DIRECT. This is separate from the hover device. */
+static const uint8_t TOUCH_REPORT_DESC[] = {
+    0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x85, 0x01, /* Touch Screen, report 1 */
+    0x09, 0x22, 0xA1, 0x02,                         /* Finger */
+    0x09, 0x42, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x75, 0x07, 0x95, 0x01, 0x81, 0x03,             /* Tip Switch + padding */
+    0x09, 0x51, 0x15, 0x00, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x26, 0xFF, 0x7F,
+    0x75, 0x10, 0x95, 0x02, 0x81, 0x02, 0xC0,       /* Absolute X/Y, end Finger */
+    0x05, 0x0D, 0x09, 0x54, 0x15, 0x00, 0x25, 0x01, 0x75, 0x08,
+    0x95, 0x01, 0x81, 0x02, 0xC0,                   /* Contact Count */
+};
+
+static bool register_mouse_report(struct otg_bridge *b)
+{
+    if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
+        return b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
+                                                 MOUSE_REPORT_DESC, sizeof(MOUSE_REPORT_DESC));
+    }
+    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+        return b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
+            ABSOLUTE_MOUSE_REPORT_DESC, sizeof(ABSOLUTE_MOUSE_REPORT_DESC));
+    }
+    uint8_t desc[sizeof(ABSOLUTE_MOUSE_REPORT_DESC)];
+    memcpy(desc, ABSOLUTE_MOUSE_REPORT_DESC, sizeof(desc));
+    /* The Physical Collection's Usage changes from Stylus to Puck.
+     * The kernel then emits BTN_TOOL_MOUSE for the In Range bit. */
+    const size_t tool_usage_offset = 7;
+    desc[tool_usage_offset] = 0x21;
+    if (!b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
+                                           desc, sizeof(desc))) return false;
+    return b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH ||
+        b->transport_ops->register_report(b->transport_ctx, OTG_HID_ID_TOUCH,
+                                         TOUCH_REPORT_DESC, sizeof(TOUCH_REPORT_DESC));
+}
+
 static int32_t clamp_position(int32_t value, int32_t size)
 {
     if (value < 0) {
@@ -263,7 +301,7 @@ static int32_t rescale_position(int32_t value, int32_t old_size, int32_t new_siz
  * but a 1.5x setting must not round every one-pixel move in the same direction. */
 static int32_t scale_motion(struct otg_bridge *b, int32_t delta, double *residual)
 {
-    if (b->mouse_mode != OTG_MOUSE_ABSOLUTE ||
+    if (b->mouse_mode == OTG_MOUSE_RELATIVE ||
         b->sensitivity_multiplier == 1.0) {
         return delta;
     }
@@ -441,6 +479,30 @@ static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
     uint16_t x = absolute_axis(b->mouse_x, width);
     uint16_t y = absolute_axis(b->mouse_y, height);
     uint8_t buttons = b->active ? b->mouse_buttons : 0;
+    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
+        bool down = (buttons & 1) != 0;
+        buttons &= (uint8_t)~1;
+        if (down || b->touch_down) {
+            uint16_t tx = absolute_axis(b->mouse_x, b->screen_w);
+            uint16_t ty = absolute_axis(b->mouse_y, b->screen_h);
+            /* A direct touchscreen reports coordinates in the natural display orientation. */
+            const uint16_t screen_x = tx;
+            switch (b->touch_rotation) {
+                case 1: tx = HID_ABSOLUTE_MAX - ty; ty = screen_x; break;
+                case 2: tx = HID_ABSOLUTE_MAX - tx; ty = HID_ABSOLUTE_MAX - ty; break;
+                case 3: tx = ty; ty = HID_ABSOLUTE_MAX - screen_x; break;
+            }
+            const uint8_t touch[] = {1, down, 0, (uint8_t)tx, (uint8_t)(tx >> 8),
+                                     (uint8_t)ty, (uint8_t)(ty >> 8), down};
+            if (!b->transport_ops->send(b->transport_ctx, OTG_HID_ID_TOUCH, touch, sizeof(touch))) {
+                LOG_WARN("failed to send touch report\n");
+            }
+            bool was_down = b->touch_down;
+            b->touch_down = down;
+            /* Keep the contact stream free of mouse hover during a drag. */
+            if (down && was_down && !buttons && !vs && !hs) return;
+        }
+    }
     /* Like Android's mouse, left/right/middle count as pointer down. */
     uint8_t flags = b->active ? (uint8_t)(0x02 | !!(buttons & 0x07)) : 0;
     uint8_t report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE] = {
@@ -451,6 +513,16 @@ static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
                                 sizeof(report))) {
         LOG_WARN("failed to send absolute mouse report\n");
     }
+}
+
+void otg_bridge_set_touch_rotation(struct otg_bridge *b, uint8_t rotation)
+{
+    if (b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH || rotation == b->touch_rotation) return;
+    if (b->touch_down) {
+        b->mouse_buttons &= (uint8_t)~1;
+        send_mouse_state(b, 0, 0);
+    }
+    b->touch_rotation = rotation;
 }
 
 /*
@@ -567,14 +639,7 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
         otg_bridge_close(b);
         return -1;
     }
-    const uint8_t *mouse_desc = mouse_mode == OTG_MOUSE_ABSOLUTE
-                               ? ABSOLUTE_MOUSE_REPORT_DESC : MOUSE_REPORT_DESC;
-    uint16_t mouse_desc_size = mouse_mode == OTG_MOUSE_ABSOLUTE
-                              ? sizeof(ABSOLUTE_MOUSE_REPORT_DESC)
-                              : sizeof(MOUSE_REPORT_DESC);
-    if (!b->transport_ops->register_report(b->transport_ctx,
-                                           AOA_HID_ID_MOUSE, mouse_desc,
-                                           mouse_desc_size)) {
+    if (!register_mouse_report(b)) {
         LOG_ERR("could not register USB pointer\n");
         otg_bridge_close(b);
         return -1;
@@ -602,17 +667,10 @@ int otg_bridge_open_transport(struct otg_bridge *b,
     b->transport_ops = ops;
     b->transport_ctx = ctx;
     b->external_transport = true;
-    const uint8_t *mouse_desc = mouse_mode == OTG_MOUSE_ABSOLUTE
-                                    ? ABSOLUTE_MOUSE_REPORT_DESC
-                                    : MOUSE_REPORT_DESC;
-    uint16_t mouse_desc_size = mouse_mode == OTG_MOUSE_ABSOLUTE
-                                   ? sizeof(ABSOLUTE_MOUSE_REPORT_DESC)
-                                   : sizeof(MOUSE_REPORT_DESC);
     if (!ops->register_report(ctx, AOA_HID_ID_KEYBOARD,
                               KEYBOARD_REPORT_DESC_FULL,
                               sizeof(KEYBOARD_REPORT_DESC_FULL)) ||
-        !ops->register_report(ctx, AOA_HID_ID_MOUSE, mouse_desc,
-                              mouse_desc_size)) {
+        !register_mouse_report(b)) {
         ops->close(ctx);
         b->transport_ops = NULL;
         b->transport_ctx = NULL;
@@ -825,7 +883,7 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
     b->motion_residual_x = b->motion_residual_y = 0;
     b->active = true;
     b->mouse_buttons = 0;
-    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+    if (b->mouse_mode != OTG_MOUSE_RELATIVE) {
         send_mouse_state(b, 0, 0); /* hover at enter position, never click */
     } else {
         mouse_warp(b, b->mouse_x, b->mouse_y);
@@ -858,7 +916,7 @@ void otg_bridge_leave(struct otg_bridge *b)
     }
     bool was_active = b->active;
     b->active = false;
-    if (was_active && b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+    if (was_active && b->mouse_mode != OTG_MOUSE_RELATIVE) {
         send_mouse_state(b, 0, 0); /* end hover after releasing buttons */
     }
     if (b->have_mouse_pos) {
@@ -934,7 +992,7 @@ void otg_bridge_unlock_tick(struct otg_bridge *b)
             b->unlock_due_ms = now + UNLOCK_PIN_DELAY_MS;
             return;
         }
-        if (b->mouse_mode != OTG_MOUSE_ABSOLUTE) {
+        if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
             b->unlock_pending = false;
             b->unlock_phase = UNLOCK_PHASE_NONE;
             /* Relative mode cannot replay the hidden absolute position. Keep
@@ -987,7 +1045,7 @@ void otg_bridge_unlock_tick(struct otg_bridge *b)
          * position, not the pre-swipe cursor or the synthetic swipe endpoint. */
         b->mouse_x = b->unlock_saved_mouse_x;
         b->mouse_y = b->unlock_saved_mouse_y;
-        if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) send_mouse_state(b, 0, 0);
+        if (b->mouse_mode != OTG_MOUSE_RELATIVE) send_mouse_state(b, 0, 0);
         LOG_DBG("unlock PIN sequence sent\n");
     }
 }
@@ -1027,7 +1085,7 @@ static bool side_button_down_state(struct otg_bridge *b, uint8_t button,
 static void side_swipe_start(struct otg_bridge *b, uint8_t button,
                              enum otg_side_button_action action)
 {
-    if (b->mouse_mode != OTG_MOUSE_ABSOLUTE) {
+    if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
         LOG_WARN("side-button swipe requires absolute mouse mode; ignored\n");
         return;
     }
@@ -1168,7 +1226,7 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     if (button == 4 || button == 5) {
         enum otg_side_button_action action = side_button_action(b, button);
         if (action != OTG_SIDE_BUTTON_NORMAL &&
-            b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+            b->mouse_mode != OTG_MOUSE_RELATIVE) {
             if (press) {
                 bool already_down = button == 4 ? b->side_button_1_down : b->side_button_2_down;
                 if (!already_down) {
@@ -1233,7 +1291,7 @@ void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y)
     b->server_y = ty;
     b->have_server_pos = true;
 
-    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+    if (b->mouse_mode != OTG_MOUSE_RELATIVE) {
         if (had_server_position) {
             move_phone_pointer(b, dx, dy);
         } else {
@@ -1294,7 +1352,7 @@ void otg_bridge_mouse_rel_move(struct otg_bridge *b, int16_t dx, int16_t dy)
     b->server_x = tx;
     b->server_y = ty;
     b->have_server_pos = true;
-    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
+    if (b->mouse_mode != OTG_MOUSE_RELATIVE) {
         move_phone_pointer(b, actual_dx, actual_dy);
         b->have_mouse_pos = true;
         send_mouse_state(b, 0, 0);

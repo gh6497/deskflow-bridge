@@ -58,7 +58,9 @@ static void check_observe(void)
     s.rotation = 0; CHECK(!observe(&m, &s, &size)); CHECK(!observe(&m, &s, &size));
     s.rotation = 3; CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.width == 1920 && size.height == 1080 && size.virtual_width == 549 && size.virtual_height == 309);
-    s.rotation = 1; CHECK(!observe(&m, &s, &size)); CHECK(!observe(&m, &s, &size)); // 180 degrees: no size change.
+    // The touch mapping changes after 180 degrees even when the size does not.
+    s.rotation = 1; CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
+    CHECK(size.rotation == 1 && size.width == 1920 && size.height == 1080);
     s.rotation = 2; CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 309 && size.virtual_height == 549);
     s.width = 720; s.height = 1280;

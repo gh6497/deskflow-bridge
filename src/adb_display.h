@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 struct otg_display_sample { int width, height, rotation; };
-struct otg_display_size { int width, height, virtual_width, virtual_height; };
+struct otg_display_size { int width, height, virtual_width, virtual_height, rotation; };
 bool otg_display_parse(const char *text, struct otg_display_sample *sample);
 
 struct otg_display_monitor;

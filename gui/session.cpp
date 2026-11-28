@@ -255,7 +255,8 @@ static const char *connectionOptionsError(const ConnectionOptions &options)
     static const QRegularExpression peerPattern("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$");
     if (ble && !options.blePeer.isEmpty() && !peerPattern.match(options.blePeer).hasMatch())
         return "otg.error.ble_peer";
-    if (options.mouseMode != "absolute" && options.mouseMode != "relative")
+    if (options.mouseMode != "absolute" && options.mouseMode != "relative" &&
+        !(uhid && (options.mouseMode == "absolute-mouse" || options.mouseMode == "absolute-touch")))
         return "otg.error.mouse_mode";
     if (ble && options.mouseMode != "absolute")
         return "otg.error.ble_mouse_mode";

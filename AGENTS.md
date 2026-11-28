@@ -137,7 +137,12 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   使用 Pen Application 会变成 `INPUT_PROP_DIRECT`，影响光标和滚轮行为。
 - Stylus Physical Collection 中的 **Tip Switch + In Range** 产生 `BTN_TOUCH + BTN_TOOL_PEN`，
   让 Android `TouchInputMapper::dispatchPointerStylus()` 按绝对坐标定位并支持悬停。
-  不能换成 Finger/Puck，否则又会进入相对触摸板/鼠标逻辑。
+  默认保留 Stylus 以兼容旧系统。UHID 可选 `--mouse-mode absolute-mouse`，把该集合改为 Puck，
+  `In Range` 映射为 `BTN_TOOL_MOUSE`。K20 Pro 的 Android 15 已验证只登记键盘和鼠标且绝对定位；
+  旧系统仍可能用相对位移处理 Puck。不要将该描述符直接用于已有 BLE 配对。
+  两种 UHID Puck 模式仅在鼠标进入时创建独立身份的鼠标，切出在释放、结束范围后销毁鼠标。
+  scrcpy 无 CREATE ACK。首次输入紧随 CREATE 会在 K20 Pro 丢失，控制 FIFO 等待 40ms 再继续保序发送。
+  `absolute-touch` 额外注册单指 HID 触屏，左键按下、拖动与释放使用按轴绝对坐标的触屏报告。
 - 按钮置于嵌套的 **Pointer Physical Collection** 中，让 Linux 把 Button usages 映射为
   `BTN_LEFT/RIGHT/...`，而不是 `BTN_0/...`；按钮和坐标在同一个输入设备、同一条报告中。
 - 8 字节报告：`[flags][buttons][X LE16][Y LE16][wheel i8][pan i8]`。
