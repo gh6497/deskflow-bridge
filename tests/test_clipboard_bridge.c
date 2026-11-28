@@ -13,6 +13,7 @@ static uint8_t keyboards[128][8];
 bool aoa_hid_init(struct aoa_hid *a) { memset(a, 0, sizeof(*a)); return true; }
 bool aoa_hid_open(struct aoa_hid *a, const char *serial) { (void)a; (void)serial; return true; }
 void aoa_hid_destroy(struct aoa_hid *a) { (void)a; }
+bool aoa_hid_unregister_all(struct aoa_hid *a) { (void)a; return true; }
 bool aoa_hid_register(struct aoa_hid *a, uint16_t id, const uint8_t *desc, uint16_t size)
 { (void)a; (void)id; return desc && size; }
 bool aoa_hid_send(struct aoa_hid *a, uint16_t id, const uint8_t *data, uint16_t size)

@@ -36,6 +36,9 @@ struct aoa_hid {
     libusb_device_handle *handle;
     libusb_device *device;  /* ref'd; used to detect unplug */
     bool disconnected;      /* set once the device is gone */
+    uint32_t registered;
+    uint32_t starting;
+    bool settle_input;
 };
 
 /*
@@ -66,6 +69,9 @@ void aoa_hid_close(struct aoa_hid *a);
  */
 bool aoa_hid_register(struct aoa_hid *a, uint16_t id,
                       const uint8_t *report_desc, uint16_t report_desc_size);
+
+/* Unregister the HID interfaces this handle registered, leaving USB open. */
+bool aoa_hid_unregister_all(struct aoa_hid *a);
 
 /*
  * Send one HID input report (mirrors scrcpy's sc_aoa_send_hid_event()).
