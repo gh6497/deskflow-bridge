@@ -119,14 +119,14 @@ int main(void)
     CHECK(!socket_suppress_sigpipe(df[0]));
     c.fd = df[0]; c.accepted = 1; c.screen_w = 1080; c.screen_h = 1920;
     s.scrcpy.started = true;
-    s.display_size = (struct otg_display_size){1920, 1080, 1920, 1080};
+    s.display_size = (struct otg_display_size){1920, 1080, 1920, 1080, 1};
     s.display_pending = true;
     CHECK(!display_poll(&s) && !s.display_pending && c.resizing);
     CHECK(s.bridge.active && !s.bridge.mouse_buttons && s.bridge.screen_w == 1920 && s.bridge.screen_h == 1080);
     CHECK(s.scrcpy.started && s.scrcpy.clipboard.ready && s.held_key_count == 1);
     uint8_t *info = NULL;
     CHECK(recv_packet(df[1], &info) == 18 && !memcmp(info, "DINF", 4)); free(info);
-    s.display_size = (struct otg_display_size){1080, 1920, 1080, 1920};
+    s.display_size = (struct otg_display_size){1080, 1920, 1080, 1920, 0};
     s.display_pending = true;
     CHECK(!display_poll(&s) && s.display_pending && s.bridge.screen_w == 1920);
     struct msg empty = {NULL, 0, 0};
@@ -143,7 +143,7 @@ int main(void)
     CHECK(keyboards[before + 3][0] == 0 && keyboards[before + 3][2] == 0);
     close(df[1]);
     s.display_pending = true;
-    s.display_size = (struct otg_display_size){1920, 1080, 1920, 1080};
+    s.display_size = (struct otg_display_size){1920, 1080, 1920, 1080, 1};
     CHECK(display_poll(&s) == 1 && s.bridge.screen_w == 1080); // Failed DINF cannot desynchronize HID.
     close(df[0]);
     otg_clipboard_channel_close(&s.scrcpy.clipboard);

@@ -317,10 +317,11 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
     if (vh < 1) vh = 1;
     if (vw > 32767 || vh > 32767) return false;
     struct otg_display_size size = s->rotation % 2
-        ? (struct otg_display_size){s->height, s->width, vh, vw}
-        : (struct otg_display_size){s->width, s->height, vw, vh};
+        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation}
+        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation};
     if (m->have_published && size.width == m->published.width && size.height == m->published.height &&
-        size.virtual_width == m->published.virtual_width && size.virtual_height == m->published.virtual_height) return false;
+        size.virtual_width == m->published.virtual_width && size.virtual_height == m->published.virtual_height &&
+        size.rotation == m->published.rotation) return false;
     m->published = size; m->have_published = true; *out = size;
     return true;
 }

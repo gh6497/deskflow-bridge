@@ -257,6 +257,8 @@
   <message id="otg.path.deskflow_hint"><source>Select an installed deskflow-core or deskflow-server</source><translation>Select an installed deskflow-core or deskflow-server</translation></message>
   <message id="otg.mouse.absolute"><source>Absolute (recommended)</source><translation>Absolute (recommended)</translation></message>
   <message id="otg.mouse.relative"><source>Relative (compatibility mode)</source><translation>Relative (compatibility mode)</translation></message>
+  <message id="otg.mouse.absolute_mouse"><source>Absolute (mouse, experimental)</source><translation>Absolute (mouse, experimental)</translation></message>
+  <message id="otg.mouse.absolute_touch"><source>Absolute (touch clicks, experimental)</source><translation>Absolute (touch clicks, experimental)</translation></message>
   <message id="otg.label.mouse_mode"><source>Mouse mode</source><translation>Mouse mode</translation></message>
   <message id="otg.mouse.per_axis"><source>Pointer compatibility for older Android</source><translation>Pointer compatibility for older Android</translation></message>
   <message id="otg.mouse.per_axis_hint"><source>Scale the two axes separately if the absolute pointer only reaches part of the screen.</source><translation>Scale the two axes separately if the absolute pointer only reaches part of the screen.</translation></message>
@@ -336,7 +338,7 @@
   <message id="otg.error.adb_program_required"><source>ADB executable is empty. Select the bundled ADB or an installed adb executable.</source><translation>ADB executable is empty. Select the bundled ADB or an installed adb executable.</translation></message>
   <message id="otg.error.adb_target_required"><source>ADB target is empty. Enter the authorized phone's ADB serial number or wireless host:port; ADB + UHID never falls back to the USB AOA serial number.</source><translation>ADB target is empty. Enter the authorized phone's ADB serial number or wireless host:port; ADB + UHID never falls back to the USB AOA serial number.</translation></message>
   <message id="otg.error.ble_peer"><source>Bluetooth target address is invalid. Enter the phone's paired identity address as six hexadecimal pairs, for example AA:BB:CC:DD:EE:FF.</source><translation>Bluetooth target address is invalid. Enter the phone's paired identity address as six hexadecimal pairs, for example AA:BB:CC:DD:EE:FF.</translation></message>
-  <message id="otg.error.mouse_mode"><source>Mouse mode is invalid. Select absolute or relative mode.</source><translation>Mouse mode is invalid. Select absolute or relative mode.</translation></message>
+  <message id="otg.error.mouse_mode"><source>The selected mouse mode is unavailable for this connection type.</source><translation>The selected mouse mode is unavailable for this connection type.</translation></message>
   <message id="otg.error.ble_mouse_mode"><source>Bluetooth LE requires absolute mouse mode. Change the mouse mode to absolute.</source><translation>Bluetooth LE requires absolute mouse mode. Change the mouse mode to absolute.</translation></message>
   <message id="otg.error.relative_per_axis"><source>Pointer compatibility for older Android requires absolute mouse mode.</source><translation>Pointer compatibility for older Android requires absolute mouse mode.</translation></message>
   <message id="otg.error.middle_button_action"><source>Middle mouse button action is invalid. Select normal or Home.</source><translation>Middle mouse button action is invalid. Select normal or Home.</translation></message>

@@ -35,7 +35,11 @@ struct otg_hid_transport_ops {
 enum otg_mouse_mode {
     OTG_MOUSE_ABSOLUTE,
     OTG_MOUSE_RELATIVE,
+    OTG_MOUSE_ABSOLUTE_MOUSE,
+    OTG_MOUSE_ABSOLUTE_TOUCH,
 };
+
+#define OTG_HID_ID_TOUCH 4
 
 enum otg_middle_button_action {
     OTG_MIDDLE_BUTTON_NORMAL,
@@ -67,6 +71,8 @@ struct otg_bridge {
     /* mouse state */
     enum otg_mouse_mode mouse_mode;
     bool absolute_per_axis;
+    bool touch_down;
+    uint8_t touch_rotation;
     enum otg_middle_button_action middle_button_action;
     bool middle_button_home_down;
     enum otg_right_button_action right_button_action;
@@ -156,6 +162,7 @@ void otg_bridge_key_event(struct otg_bridge *b, uint32_t keyid, uint16_t button,
 /* Release a cancelled clipboard input barrier without disturbing pointer state. */
 void otg_bridge_release_keyboard(struct otg_bridge *b);
 void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press);
+void otg_bridge_set_touch_rotation(struct otg_bridge *b, uint8_t rotation);
 /* Configure Android Meta+Enter (Home). Must be set while idle. */
 void otg_bridge_set_middle_button_action(struct otg_bridge *b,
                                          enum otg_middle_button_action action);

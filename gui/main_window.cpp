@@ -243,6 +243,19 @@ void MainWindow::setProfileTransport(const QString &transport)
 {
     m_transport = transport;
     m_transportLabel->setText(transport.isEmpty() ? QString() : qtTrId(transportLabelId(transport)));
+    const QSignalBlocker blockMode(m_mouseMode);
+    const int absoluteMouse = m_mouseMode->findData("absolute-mouse");
+    if (transport == "uhid" && absoluteMouse < 0) {
+        m_mouseMode->addItem(qtTrId("otg.mouse.absolute_mouse"), "absolute-mouse");
+        m_mouseMode->addItem(qtTrId("otg.mouse.absolute_touch"), "absolute-touch");
+    }
+    if (transport != "uhid" && absoluteMouse >= 0) {
+        const int absoluteTouch = m_mouseMode->findData("absolute-touch");
+        if (m_mouseMode->currentIndex() == absoluteMouse || m_mouseMode->currentIndex() == absoluteTouch)
+            m_mouseMode->setCurrentIndex(0);
+        m_mouseMode->removeItem(absoluteTouch);
+        m_mouseMode->removeItem(absoluteMouse);
+    }
 }
 
 void MainWindow::retranslateUi()
@@ -253,6 +266,10 @@ void MainWindow::retranslateUi()
     }
     m_mouseMode->setItemText(0, qtTrId("otg.mouse.absolute"));
     m_mouseMode->setItemText(1, qtTrId("otg.mouse.relative"));
+    const int absoluteMouse = m_mouseMode->findData("absolute-mouse");
+    if (absoluteMouse >= 0) m_mouseMode->setItemText(absoluteMouse, qtTrId("otg.mouse.absolute_mouse"));
+    const int absoluteTouch = m_mouseMode->findData("absolute-touch");
+    if (absoluteTouch >= 0) m_mouseMode->setItemText(absoluteTouch, qtTrId("otg.mouse.absolute_touch"));
     m_middleButtonAction->setItemText(0, qtTrId("otg.middle_button.normal"));
     m_middleButtonAction->setItemText(1, qtTrId("otg.middle_button.home"));
     m_rightButtonAction->setItemText(0, qtTrId("otg.right_button.normal"));
@@ -1980,7 +1997,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
         options.adbEnabled && (options.transport == "uhid" || options.audio || options.clipboard) &&
         profile.value("autoRotate", false).toBool();
     options.mouseMode = options.transport == "ble" ? "absolute" : profile.value("mouseMode", "absolute").toString();
-    options.absolutePerAxis = options.mouseMode == "absolute" && profile.value("absolutePerAxis", false).toBool();
+    options.absolutePerAxis = options.mouseMode != "relative" && profile.value("absolutePerAxis", false).toBool();
     options.middleButtonAction = profile.value("middleButtonAction", "home").toString();
     options.rightButtonAction = profile.value("rightButtonAction", "back").toString();
     options.sideButton1Action = profile.value("sideButton1Action", "swipe-up").toString();
@@ -2006,7 +2023,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
 #endif
         options.bleLegacyHandles = m_bleLegacyHandles->isChecked();
     }
-    const bool absolute = options.mouseMode == "absolute";
+    const bool absolute = options.mouseMode != "relative";
     const double resolutionMultiplier = absolute ?
         qMin(10.0, qMax(1.0, profile.value("sensitivityMultiplier", 1.0).toDouble())) : 1.0;
     options.motionMultiplier = absolute ?
@@ -2314,14 +2331,14 @@ void MainWindow::setupWirelessAdb()
 
 QSize MainWindow::virtualScreenSize() const
 {
-    const double multiplier = m_mouseMode->currentData() == "absolute" ? m_sensitivity->value() : 1.0;
+    const double multiplier = m_mouseMode->currentData() != "relative" ? m_sensitivity->value() : 1.0;
     return QSize(qMax(1, qRound(m_width->value() / multiplier)),
                  qMax(1, qRound(m_height->value() / multiplier)));
 }
 
 void MainWindow::updateVirtualSize()
 {
-    const bool absolute = m_mouseMode->currentData() == "absolute";
+    const bool absolute = m_mouseMode->currentData() != "relative";
     m_sensitivity->setEnabled(absolute);
     m_motionMultiplier->setEnabled(absolute);
     m_absolutePerAxis->setEnabled(absolute);

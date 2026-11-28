@@ -11,8 +11,12 @@
 struct otg_uhid {
     struct otg_clipboard_channel *channel;
     unsigned registered;
+    enum otg_mouse_mode mouse_mode;
+    uint8_t deferred_mouse_desc[128];
+    uint16_t deferred_mouse_size;
 };
-void otg_uhid_init(struct otg_uhid *hid, struct otg_clipboard_channel *channel);
+void otg_uhid_init(struct otg_uhid *hid, struct otg_clipboard_channel *channel,
+                   enum otg_mouse_mode mouse_mode);
 bool otg_uhid_wake(struct otg_uhid *hid);
 const struct otg_hid_transport_ops *otg_uhid_ops(void);
 #endif

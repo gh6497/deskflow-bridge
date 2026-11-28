@@ -26,6 +26,7 @@ struct otg_control_packet {
     size_t size;
     uint64_t deadline_ms;
     uint64_t order;
+    unsigned hold_after_ms;
 };
 
 uint32_t otg_clipboard_be32(const uint8_t *p)
@@ -178,7 +179,8 @@ bool otg_control_channel_pending(const struct otg_clipboard_channel *c)
     return c->ready && (c->tx || c->control_head);
 }
 
-int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *data, size_t size)
+int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const uint8_t *data,
+                                       size_t size, unsigned hold_ms)
 {
     if (!c->ready) return -1;
     if (!data || !size || size > 8192 || c->control_count >= 64) goto fail;
@@ -190,6 +192,7 @@ int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *dat
     packet->size = size;
     packet->deadline_ms = now_ms() + 2000;
     packet->order = ++c->write_order;
+    packet->hold_after_ms = hold_ms;
     if (c->control_tail) c->control_tail->next = packet;
     else c->control_head = packet;
     c->control_tail = packet;
@@ -200,10 +203,17 @@ fail:
     return -1;
 }
 
+int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *data, size_t size)
+{
+    return otg_control_channel_send_then_hold(c, data, size, 0);
+}
+
 int otg_control_channel_flush(struct otg_clipboard_channel *c)
 {
     if (!c->ready) return -1;
     for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        if (c->control_resume_ms && now_ms() < c->control_resume_ms) break;
+        c->control_resume_ms = 0;
         if (!c->tx && !c->pending && c->queued &&
             (!c->control_head || c->queued_order < c->control_head->order)) {
             c->tx = c->queued; c->tx_size = c->queued_size; c->tx_pos = 0;
@@ -227,6 +237,7 @@ int otg_control_channel_flush(struct otg_clipboard_channel *c)
             c->tx = packet->data; c->tx_size = packet->size; c->tx_pos = 0;
             c->tx_control = true;
             c->tx_deadline_ms = packet->deadline_ms;
+            c->tx_hold_after_ms = packet->hold_after_ms;
             free(packet);
         }
         if (!c->tx) break;
@@ -246,7 +257,12 @@ int otg_control_channel_flush(struct otg_clipboard_channel *c)
         if (n > 0) {
             c->tx_pos += (size_t)n;
             if (c->tx_pos == c->tx_size) {
-                if (c->tx_control) --c->control_count;
+                if (c->tx_control) {
+                    --c->control_count;
+                    if (c->tx_hold_after_ms)
+                        c->control_resume_ms = now_ms() + c->tx_hold_after_ms;
+                    c->tx_hold_after_ms = 0;
+                }
                 free(c->tx); c->tx = NULL;
             }
         }
