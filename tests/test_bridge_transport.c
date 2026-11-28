@@ -9,6 +9,7 @@
 static uint16_t last_id,last_size;
 static uint8_t report[8];
 static int registrations,reports,closes;
+static unsigned unregistrations;
 static uint8_t keyboard_reports[256][8];
 static unsigned keyboard_count;
 static int fail_keyboard_report = -1;
@@ -16,10 +17,25 @@ bool aoa_hid_init(struct aoa_hid *a){memset(a,0,sizeof(*a));return true;}
 bool aoa_hid_open(struct aoa_hid *a,const char *serial){(void)a;CHECK(!strcmp(serial,"mock"));return true;}
 void aoa_hid_destroy(struct aoa_hid *a){(void)a;closes++;}
 bool aoa_hid_register(struct aoa_hid *a,uint16_t id,const uint8_t *desc,uint16_t size)
-{(void)a;CHECK(id==++registrations);CHECK(size>6 && desc[0]==5);return true;}
+{
+    CHECK(id == AOA_HID_ID_KEYBOARD || id == AOA_HID_ID_MOUSE || id == OTG_HID_ID_TOUCH);
+    CHECK(!(a->registered & (1U << id)));
+    CHECK(size > 6 && desc[0] == 5);
+    a->registered |= 1U << id;
+    ++registrations;
+    return true;
+}
+bool aoa_hid_unregister_all(struct aoa_hid *a)
+{
+    CHECK(a->registered && last_id == AOA_HID_ID_KEYBOARD);
+    CHECK(!memcmp(report, (const uint8_t[8]){0}, sizeof(report)));
+    a->registered = 0;
+    ++unregistrations;
+    return true;
+}
 bool aoa_hid_send(struct aoa_hid *a,uint16_t id,const uint8_t *data,uint16_t size)
 {
-    (void)a;CHECK(size<=sizeof(report));last_id=id;last_size=size;
+    CHECK(a->registered & (1U << id)); CHECK(size<=sizeof(report));last_id=id;last_size=size;
     memcpy(report,data,size);reports++;
     if (id == AOA_HID_ID_KEYBOARD) {
         CHECK(size == 8 && keyboard_count < 256);
@@ -30,6 +46,26 @@ bool aoa_hid_send(struct aoa_hid *a,uint16_t id,const uint8_t *data,uint16_t siz
 }
 bool aoa_hid_poll(struct aoa_hid *a){return !a->disconnected;}
 bool aoa_hid_is_disconnected(const struct aoa_hid *a){return a->disconnected;}
+
+static void test_usb_touch_lifecycle(void)
+{
+    struct otg_bridge b;
+    registrations = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH));
+    CHECK(!registrations && otg_bridge_ready(&b));
+    for (unsigned entry = 1; entry <= 2; ++entry) {
+        otg_bridge_enter(&b, 0, 0, 0);
+        CHECK(b.active && registrations == (int)(3 * entry));
+        otg_bridge_mouse_button(&b, 1, true);
+        otg_bridge_mouse_move(&b, 1079, 2339);
+        CHECK(b.touch_down && last_id == OTG_HID_ID_TOUCH && report[0] == 1 && report[7] == 1);
+        otg_bridge_key(&b, 'a', true);
+        otg_bridge_leave(&b);
+        CHECK(!b.active && !b.touch_down && !b.keys[HID_KEY_A] && !b.aoa.registered);
+        CHECK(unregistrations == entry && otg_bridge_ready(&b));
+    }
+    otg_bridge_close(&b);
+}
 
 static bool report_has_key(const uint8_t *data, uint8_t key)
 {
@@ -575,6 +611,7 @@ int main(void)
     test_sensitivity();
     test_absolute_per_axis();
     test_us_symbol_mapping();
+    test_usb_touch_lifecycle();
     puts("PASS: default USB descriptors, absolute coordinates, buttons, wheel, keyboard, Home/Back shortcuts, side-button swipes, unlock mouse suppression/cursor tracking/resize and close lifecycle");
     return 0;
 }

@@ -17,6 +17,7 @@ static TestShared *test_shared;
 #include <QScopeGuard>
 
 extern "C" bool aoa_hid_init(aoa_hid *) { std::abort(); }
+extern "C" bool aoa_hid_unregister_all(aoa_hid *) { std::abort(); }
 extern "C" bool aoa_hid_open(aoa_hid *, const char *) { std::abort(); }
 extern "C" void aoa_hid_destroy(aoa_hid *) { std::abort(); }
 extern "C" bool aoa_hid_register(aoa_hid *, uint16_t, const uint8_t *, uint16_t) { std::abort(); }

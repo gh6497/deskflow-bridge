@@ -1056,7 +1056,7 @@ private slots:
         settings.setValue("manageServer", true);
         settings.setValue("tls", true);
         settings.setValue("transport", uhidMouse || objectName == "uhidAccessSelector" ? "uhid" : "usb");
-        if (uhidMouse) settings.setValue("mouseMode", "absolute-touch");
+        if (objectName == "mouseMode") settings.setValue("mouseMode", "absolute-touch");
         MainWindow window;
         window.show();
         QCoreApplication::processEvents();
@@ -1078,9 +1078,9 @@ private slots:
         auto *combo = window.findChild<QComboBox *>(objectName);
         QVERIFY(combo);
         if (objectName == "mouseMode") {
-            QCOMPARE(combo->findData("absolute-mouse") >= 0, uhidMouse);
-            QCOMPARE(combo->findData("absolute-touch") >= 0, uhidMouse);
-            if (uhidMouse) QCOMPARE(combo->currentData().toString(), "absolute-touch");
+            QVERIFY(combo->findData("absolute-mouse") >= 0);
+            QVERIFY(combo->findData("absolute-touch") >= 0);
+            QCOMPARE(combo->currentData().toString(), "absolute-touch");
         }
         auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
         QVERIFY(tabs);

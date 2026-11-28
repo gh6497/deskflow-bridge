@@ -143,6 +143,10 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   两种 UHID Puck 模式仅在鼠标进入时创建独立身份的鼠标，切出在释放、结束范围后销毁鼠标。
   scrcpy 无 CREATE ACK。首次输入紧随 CREATE 会在 K20 Pro 丢失，控制 FIFO 等待 40ms 再继续保序发送。
   `absolute-touch` 额外注册单指 HID 触屏，左键按下、拖动与释放使用按轴绝对坐标的触屏报告。
+  USB AOA 同样提供两种实验模式。Android 会将 AOA HID 接口合并为一个输入设备，因此切出先释放，
+  再注销本会话的整组 HID 接口，保留 USB 连接。切入重新注册，首条报告等待 40ms 供 Android 建立输入节点。
+  启动报告遇到 EP0 stall 时有限重试，libusb-win32 也可能将 stall 报为 I/O 错误。
+  单独使用 AOA 时触屏点击采用手机自然方向，配置了明确 ADB 目标时可读取旋转。
 - 按钮置于嵌套的 **Pointer Physical Collection** 中，让 Linux 把 Button usages 映射为
   `BTN_LEFT/RIGHT/...`，而不是 `BTN_0/...`；按钮和坐标在同一个输入设备、同一条报告中。
 - 8 字节报告：`[flags][buttons][X LE16][Y LE16][wheel i8][pan i8]`。

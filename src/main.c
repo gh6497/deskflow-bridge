@@ -392,7 +392,7 @@ static void usage(const char *prog)
              "      --ble-stop-service Stop an idle user service (loses GATT subscription continuity)\n"
              "      --width W         Deskflow/bridge screen width, 1..32767 (default %d)\n"
              "      --height H        Deskflow/bridge screen height, 1..32767 (default %d)\n"
-             "      --mouse-mode MODE absolute (default), relative, absolute-mouse or absolute-touch (UHID)\n"
+             "      --mouse-mode MODE absolute (default), relative, absolute-mouse or absolute-touch (AOA/UHID)\n"
              "      --absolute-per-axis  Scale each absolute axis for older Android\n"
              "      --sensitivity X   Absolute-mode motion multiplier, 1..10 (default 1)\n"
                "      --middle-button-action MODE home (default) or normal (Android Meta+Enter)\n"
@@ -1203,8 +1203,8 @@ int main(int argc, char **argv)
         return 2;
     }
     if ((opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) &&
-        strcmp(opts.transport, "uhid")) {
-        fprintf(stderr, "--mouse-mode absolute-mouse and absolute-touch require --transport uhid\n");
+        strcmp(opts.transport, "uhid") && strcmp(opts.transport, "usb")) {
+        fprintf(stderr, "--mouse-mode absolute-mouse and absolute-touch require --transport usb or uhid\n");
         return 2;
     }
     if (opts.mouse_mode == OTG_MOUSE_RELATIVE && opts.sensitivity_multiplier != 1.0) {
@@ -1516,6 +1516,8 @@ int main(int argc, char **argv)
         otg_bridge_set_side_button_action(&state.bridge, 5, opts.side_button_2_action);
         otg_bridge_set_side_swipe_distance(&state.bridge, (uint8_t)opts.side_swipe_distance_percent);
         fprintf(stderr, "INFO:  AOA HID keyboard + %s pointer ready (screen %dx%d)\n",
+                 opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE ? "absolute mouse" :
+                 opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH ? "absolute touch-click" :
                  opts.mouse_mode == OTG_MOUSE_RELATIVE ? "relative" : "absolute", opts.width, opts.height);
     }
 #ifdef OTG_HAVE_UHID
@@ -1627,8 +1629,11 @@ int main(int argc, char **argv)
     const bool side_button_actions =
         opts.side_button_1_action != OTG_SIDE_BUTTON_NORMAL ||
         opts.side_button_2_action != OTG_SIDE_BUTTON_NORMAL;
+    const bool touch_rotation = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH;
+    const bool aoa_touch_monitor = touch_rotation && strcmp(opts.transport, "usb") == 0 &&
+                                   opts.adb_serial && *opts.adb_serial;
     const int base_tick_interval = state.transport_owner || uhid ? 1 :
-                                   opts.clipboard ? 5 : opts.audio ? 50 :
+                                    opts.clipboard || aoa_touch_monitor ? 5 : opts.audio ? 50 :
                                    opts.unlock_adb_gate ? 5 : 0;
     df_client_callbacks cbs = {
         .on_connected = cb_connected,
@@ -1701,9 +1706,9 @@ int main(int argc, char **argv)
             if (!opts.clipboard) { ret = 1; break; } /* Preserve audio-only startup semantics. */
             clipboard_failed(&state);
         }
-        const bool touch_rotation = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH;
         state.display_touch_only = touch_rotation && !opts.auto_rotate && !state.unlock_adb_gate;
-        if (((opts.auto_rotate || touch_rotation) && scrcpy_session_started(&state.scrcpy)) || state.unlock_adb_gate) {
+        if (((opts.auto_rotate || touch_rotation) && scrcpy_session_started(&state.scrcpy)) ||
+            aoa_touch_monitor || state.unlock_adb_gate) {
             const char *target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial : opts.serial;
             state.display = otg_display_monitor_create(opts.adb_path, target,
                                                        state.bridge.screen_w, state.bridge.screen_h);

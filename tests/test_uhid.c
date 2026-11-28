@@ -71,6 +71,7 @@ static int io_write_full(df_socket fd, const void *data, size_t size)
 bool aoa_hid_init(struct aoa_hid *a) { (void)a; abort(); }
 bool aoa_hid_open(struct aoa_hid *a, const char *s) { (void)a; (void)s; abort(); }
 void aoa_hid_destroy(struct aoa_hid *a) { (void)a; abort(); }
+bool aoa_hid_unregister_all(struct aoa_hid *a) { (void)a; abort(); }
 bool aoa_hid_register(struct aoa_hid *a, uint16_t id, const uint8_t *p, uint16_t n)
 { (void)a; (void)id; (void)p; (void)n; abort(); }
 bool aoa_hid_send(struct aoa_hid *a, uint16_t id, const uint8_t *p, uint16_t n)

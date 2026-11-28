@@ -244,12 +244,13 @@ void MainWindow::setProfileTransport(const QString &transport)
     m_transport = transport;
     m_transportLabel->setText(transport.isEmpty() ? QString() : qtTrId(transportLabelId(transport)));
     const QSignalBlocker blockMode(m_mouseMode);
+    const bool canUseExperimentalMouseModes = transport == "usb" || transport == "uhid";
     const int absoluteMouse = m_mouseMode->findData("absolute-mouse");
-    if (transport == "uhid" && absoluteMouse < 0) {
+    if (canUseExperimentalMouseModes && absoluteMouse < 0) {
         m_mouseMode->addItem(qtTrId("otg.mouse.absolute_mouse"), "absolute-mouse");
         m_mouseMode->addItem(qtTrId("otg.mouse.absolute_touch"), "absolute-touch");
     }
-    if (transport != "uhid" && absoluteMouse >= 0) {
+    if (!canUseExperimentalMouseModes && absoluteMouse >= 0) {
         const int absoluteTouch = m_mouseMode->findData("absolute-touch");
         if (m_mouseMode->currentIndex() == absoluteMouse || m_mouseMode->currentIndex() == absoluteTouch)
             m_mouseMode->setCurrentIndex(0);

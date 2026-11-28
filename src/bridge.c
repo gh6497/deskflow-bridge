@@ -605,6 +605,26 @@ static void mouse_warp(struct otg_bridge *b, int32_t tx, int32_t ty)
     }
 }
 
+static bool usb_register_input(struct otg_bridge *b)
+{
+    if (!aoa_hid_register(&b->aoa, AOA_HID_ID_KEYBOARD, KEYBOARD_REPORT_DESC_FULL,
+                          sizeof(KEYBOARD_REPORT_DESC_FULL))) {
+        LOG_ERR("could not register USB keyboard\n");
+        return false;
+    }
+    if (!register_mouse_report(b)) {
+        LOG_ERR("could not register USB pointer or touchscreen\n");
+        return false;
+    }
+    return true;
+}
+
+static bool usb_switches_hid(const struct otg_bridge *b)
+{
+    return b->transport_ops == &USB_TRANSPORT &&
+        (b->mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH);
+}
+
 int otg_bridge_open(struct otg_bridge *b, const char *serial,
                     int32_t screen_w, int32_t screen_h,
                     enum otg_mouse_mode mouse_mode)
@@ -632,15 +652,7 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
     b->transport_ops = &USB_TRANSPORT;
     b->transport_ctx = &b->aoa;
     b->external_transport = false;
-    if (!b->transport_ops->register_report(
-            b->transport_ctx, AOA_HID_ID_KEYBOARD, KEYBOARD_REPORT_DESC_FULL,
-            sizeof(KEYBOARD_REPORT_DESC_FULL))) {
-        LOG_ERR("could not register USB keyboard\n");
-        otg_bridge_close(b);
-        return -1;
-    }
-    if (!register_mouse_report(b)) {
-        LOG_ERR("could not register USB pointer\n");
+    if (!usb_switches_hid(b) && !usb_register_input(b)) {
         otg_bridge_close(b);
         return -1;
     }
@@ -870,6 +882,14 @@ static void schedule_unlock(struct otg_bridge *b)
 
 void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
 {
+    if (usb_switches_hid(b) && !b->active) {
+        if (!usb_register_input(b)) {
+            (void)aoa_hid_unregister_all(&b->aoa);
+            b->aoa.disconnected = true;
+            return;
+        }
+        b->aoa.settle_input = true;
+    }
     /* Seed modifier state from the server's reported active-modifier mask;
      * subsequent modifier key events will refine it. */
     b->hid_mods = modmask_to_hid(mask);
@@ -918,6 +938,12 @@ void otg_bridge_leave(struct otg_bridge *b)
     b->active = false;
     if (was_active && b->mouse_mode != OTG_MOUSE_RELATIVE) {
         send_mouse_state(b, 0, 0); /* end hover after releasing buttons */
+    }
+    if (was_active && usb_switches_hid(b)) {
+        /* AOA gives every HID interface the same device identity. Android
+         * retains the mouse cursor until that whole input group is removed. */
+        otg_bridge_release_keyboard(b);
+        if (!aoa_hid_unregister_all(&b->aoa)) b->aoa.disconnected = true;
     }
     if (b->have_mouse_pos) {
         /* server_x/server_y are the Deskflow position at the moment the

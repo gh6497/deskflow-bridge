@@ -256,7 +256,7 @@ static const char *connectionOptionsError(const ConnectionOptions &options)
     if (ble && !options.blePeer.isEmpty() && !peerPattern.match(options.blePeer).hasMatch())
         return "otg.error.ble_peer";
     if (options.mouseMode != "absolute" && options.mouseMode != "relative" &&
-        !(uhid && (options.mouseMode == "absolute-mouse" || options.mouseMode == "absolute-touch")))
+        options.mouseMode != "absolute-mouse" && options.mouseMode != "absolute-touch")
         return "otg.error.mouse_mode";
     if (ble && options.mouseMode != "absolute")
         return "otg.error.ble_mouse_mode";
@@ -693,6 +693,9 @@ void Session::launchBridge()
         if (!m_options.adbSerial.isEmpty()) args << "--adb-serial" << m_options.adbSerial;
         if (m_options.autoRotate) args << "--auto-rotate";
         if (m_options.adbSerial.isEmpty()) args << "--adb-serial" << m_options.serial;
+    } else if (m_options.transport == "usb" && m_options.mouseMode == "absolute-touch" &&
+               m_options.adbEnabled && !m_options.adb.isEmpty() && !m_options.adbSerial.trimmed().isEmpty()) {
+        args << "--adb" << m_options.adb << "--adb-serial" << m_options.adbSerial.trimmed();
     }
     if (ble && m_options.unlockAdb)
         args << "--unlock-pin-file" << m_unlockPinFile.fileName();
