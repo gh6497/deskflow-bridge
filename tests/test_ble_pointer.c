@@ -25,10 +25,16 @@ static int fake_clock_gettime(clockid_t clock, struct timespec *ts)
     } \
 } while (0)
 
+static bool queue_pointer(struct otg_ble_hid *b, const uint8_t *data, uint16_t size, uint64_t now)
+{
+    CHECK(size == 8);
+    return queue_motion(b, BLE_POINTER, data, now);
+}
+
 static void check_fractional_interval(uint64_t interval_us)
 {
     struct otg_ble_hid b = {0};
-    b.app_registered = b.notifying[0] = b.notifying[1] = true;
+    b.app_registered = b.notifying[0] = b.notifying[1] = b.notifying[2] = true;
     otg_ble_hid_set_interval(&b, interval_us);
     const uint64_t start = UINT64_C(1000000000), ms = UINT64_C(1000000);
     uint8_t report[8] = {2};
@@ -62,7 +68,7 @@ static void check_directed_cadence(uint64_t interval_us)
     CHECK(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, fds) == 0);
     struct otg_ble_route route = {
         .ready = true,
-        .fd = {-1, fds[0]},
+        .fd = {-1, fds[0], -1},
         .pointer_interval_ns = interval_us * 1000,
     };
     const uint64_t start = UINT64_C(1000000000), ms = UINT64_C(1000000);
@@ -108,7 +114,7 @@ int main(void)
     check_directed_cadence(12500);
     check_directed_cadence(15000);
     struct otg_ble_hid b = {0};
-    b.app_registered = b.notifying[0] = b.notifying[1] = true;
+    b.app_registered = b.notifying[0] = b.notifying[1] = b.notifying[2] = true;
     uint64_t t = UINT64_C(1000000000);
     uint8_t report[8] = {2, 0, 10, 0, 20, 0, 0, 0};
     CHECK(queue_pointer(&b, report, 8, t));
@@ -185,13 +191,16 @@ int main(void)
     b.peer_connected = true;
     /* A fresh process has no subscription evidence. Connected/Paired alone
      * must not fabricate CCC state, even when the phone reports connected. */
-    b.notifying[0] = b.notifying[1] = false;
+    b.notifying[0] = b.notifying[1] = b.notifying[2] = false;
     update_channel_state(&b);
     CHECK(!ready_ble(&b));
     b.notifying[0] = true;
     update_channel_state(&b);
     CHECK(!ready_ble(&b));
     b.notifying[0] = b.notifying[1] = true;
+    update_channel_state(&b);
+    CHECK(!ready_ble(&b)); /* An old cached stylus profile lacks the touchscreen CCC. */
+    b.notifying[2] = true;
     update_channel_state(&b);
     CHECK(ready_ble(&b));
     b.values[0][2] = 4; /* Held key and button from the previous connection. */
@@ -209,7 +218,7 @@ int main(void)
     struct ble_object map={&b,BLE_MAP,0};
     struct ble_object keys={&b,BLE_REPORT,0};
     struct ble_object pointer={&b,BLE_REPORT,1};
-    struct ble_object led_ref={&b,BLE_REF,2};
+    struct ble_object led_ref={&b,BLE_REF,BLE_LED_REF};
     CHECK(object_handle(&map)==0x102);
     CHECK(object_handle(&keys)==0x106 && object_handle(&pointer)==0x10a);
     CHECK(object_handle(&led_ref)==0x10f);

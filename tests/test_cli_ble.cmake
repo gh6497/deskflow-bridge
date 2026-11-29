@@ -44,6 +44,7 @@ reject(--ble-status --ble-legacy-handles)
 reject(--ble-stop-service --ble-legacy-handles)
 reject(--ble-restore --ble-legacy-handles)
 reject(--transport ble --ble-peer AA:BB:CC:DD:EE:FF --ble-session --mouse-mode relative)
+reject(--transport ble --mouse-mode absolute-mouse)
 # EOF cancels startup after validation and before opening any BLE adapter.
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ble-gui-eof.txt" "")
 execute_process(COMMAND "${CLI}" --transport ble --gui
@@ -52,6 +53,14 @@ execute_process(COMMAND "${CLI}" --transport ble --gui
 if(NOT code STREQUAL "0")
   message(FATAL_ERROR "BLE GUI startup without an address failed: ${code} ${out} ${err}")
 endif()
+foreach(mode absolute absolute-touch)
+  execute_process(COMMAND "${CLI}" --transport ble --mouse-mode ${mode} --gui
+    INPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/ble-gui-eof.txt"
+    RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 5)
+  if(NOT code STREQUAL "0")
+    message(FATAL_ERROR "BLE touch-click mode ${mode} rejected: ${code} ${out} ${err}")
+  endif()
+endforeach()
 if(LINUX_BLE)
   execute_process(COMMAND "${CLI}" --transport ble --ble-session --ble-legacy-handles --gui
     INPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/ble-gui-eof.txt"

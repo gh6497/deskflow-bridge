@@ -2037,7 +2037,7 @@ private slots:
         QVERIFY(serial->text().isEmpty());
         QVERIFY(!serial->isEnabled());
         auto *mode = window.findChild<QComboBox *>("mouseMode");
-        QCOMPARE(mode->currentData().toString(), "absolute");
+        QCOMPARE(mode->currentData().toString(), "absolute-touch");
         QVERIFY(!mode->isEnabled());
         auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
         auto *stopService = window.findChild<QPushButton *>("stopBleService");

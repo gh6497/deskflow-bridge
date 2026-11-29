@@ -244,7 +244,7 @@ void MainWindow::setProfileTransport(const QString &transport)
     m_transport = transport;
     m_transportLabel->setText(transport.isEmpty() ? QString() : qtTrId(transportLabelId(transport)));
     const QSignalBlocker blockMode(m_mouseMode);
-    const bool canUseExperimentalMouseModes = transport == "usb" || transport == "uhid";
+    const bool canUseExperimentalMouseModes = transport == "usb" || transport == "uhid" || transport == "ble";
     const int absoluteMouse = m_mouseMode->findData("absolute-mouse");
     if (canUseExperimentalMouseModes && absoluteMouse < 0) {
         m_mouseMode->addItem(qtTrId("otg.mouse.absolute_mouse"), "absolute-mouse");
@@ -1122,7 +1122,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     m_sideSwipeDistance->setValue(settings.value("sideSwipeDistancePercent", 17).toInt());
     m_unlockEnabled->setChecked(settings.value("unlockEnabled", false).toBool());
     m_unlockPin->setText(settings.value("unlockPin").toString());
-    if (m_transport == "ble") m_mouseMode->setCurrentIndex(0);
+    if (m_transport == "ble") m_mouseMode->setCurrentIndex(m_mouseMode->findData("absolute-touch"));
     const int profileCount = settings.beginReadArray("rememberedDevices");
     for (int i = 0; i < profileCount; ++i) {
         settings.setArrayIndex(i);
@@ -1997,7 +1997,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
     options.autoRotate = options.transport != "ble" &&
         options.adbEnabled && (options.transport == "uhid" || options.audio || options.clipboard) &&
         profile.value("autoRotate", false).toBool();
-    options.mouseMode = options.transport == "ble" ? "absolute" : profile.value("mouseMode", "absolute").toString();
+    options.mouseMode = options.transport == "ble" ? "absolute-touch" : profile.value("mouseMode", "absolute").toString();
     options.absolutePerAxis = options.mouseMode != "relative" && profile.value("absolutePerAxis", false).toBool();
     options.middleButtonAction = profile.value("middleButtonAction", "home").toString();
     options.rightButtonAction = profile.value("rightButtonAction", "back").toString();
@@ -2793,7 +2793,7 @@ void MainWindow::applyDeviceProfile(const QVariantMap &profile)
     m_unlockEnabled->setChecked(profile.value("unlockEnabled", false).toBool());
     m_unlockPin->setText(profile.value("unlockPin").toString());
     m_unlockWithSpace->setChecked(profile.value("unlockWithSpace", true).toBool());
-    if (m_transport == "ble") m_mouseMode->setCurrentIndex(0);
+    if (m_transport == "ble") m_mouseMode->setCurrentIndex(m_mouseMode->findData("absolute-touch"));
     m_deviceStatus->setText(!supportsTransport(m_transport) ? qtTrId("otg.multi.transport_unavailable") :
                             m_transport == "ble" ? qtTrId(bleSetupHint) : QString());
     m_loadingDevice = false;

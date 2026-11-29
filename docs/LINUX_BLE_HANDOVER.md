@@ -14,10 +14,11 @@ deskflow-bridge --transport ble --ble-session --ble-directed-session --adapter h
 ```
 
 共享服务通过 Linux 只读 `HCIGETCONNLIST` 核对每条 LE 链路、本机的 peripheral 角色及匹配的
-BlueZ `Device1`。经典蓝牙同时在线时，每台手机的两路订阅必须来自对应 LE 链路。BlueZ 通过
-`AcquireNotify` 提供对端和链路信息，再回退到 `StartNotify` 发送通知，服务为每台手机保留独立
-的定向输入通道。设备已配对后，自动模式记住其 `Device1.Address`。常驻服务保留期间，原手机的 LE
-链路重连可复用原订阅。若手机只使用缓存而未重新订阅新服务，请从手机端重新连接蓝牙。
+BlueZ `Device1`。新版默认 `absolute-touch`，共享服务需为同一台已配对手机取得键盘、Puck 指针和单指触屏的三个 `AcquireNotify` FD。触屏 Report Reference 为 `04 01`，通知数据为去掉 USB Report ID 的 7 字节。单机路径单独核对三路订阅，可回退到 `StartNotify`。升级时手动停止旧服务，启动新版后让手机重新发现 HID。第 1～8 节的真机记录使用旧版双订阅布局。
+
+BLE 用 Consumer Control Application 承载指针，在 Report ID 2 后切回 Digitizers 页声明 Puck。K20 Pro 的 Android 15 使用 4.14 内核。该机实际连接旧版 BLE 时，Touch Pad Application 将 X/Y 映射为多点触控轴，未登记 `BTN_TOOL_MOUSE` 或滚轮。手机报告 `toolType=FINGER`，松开左键时光标不动。
+
+在同一手机上用系统 `hid` 作 `BUS_BLUETOOTH` 回放，修复后的完整 Report Map 登记了 `BTN_TOOL_MOUSE`、绝对 X/Y、滚轮及独立的直接触屏。旧布局也会更新 InputReader 中的坐标，但没有分发悬停事件。新版在所有按键松开时向三个不同位置分发了 `HOVER_MOVE`，每个位置都落在 SurfaceFlinger 的可见光标范围内。切出产生了 `HOVER_EXIT`。Linux 6.12.119 虚拟机加载同一布局也收到了按下、拖动、抬起和滚轮。手机端回放覆盖 HID 识别、事件分发和光标显示，升级既有蓝牙配对的缓存行为仍需实测。
 
 常驻服务保留已核验的设备身份。更换手机时由 GUI 等待新设备并建立对应配置。IPC 仍是 v2，服务可通过
 `--ble-stop-service` 显式停止。
@@ -26,7 +27,7 @@ BlueZ `Device1`。经典蓝牙同时在线时，每台手机的两路订阅必�
 
 旧版 AOSP HID Host 查找输入通知的 CCCD 时，把 16 位特征句柄截为 8 位。见
 [Android 10 源码](https://android.googlesource.com/platform/system/bt/+/android-10.0.0_r1/bta/hh/bta_hh_le.cc#671)。常规布局的键鼠值分别为
-`0x0106`、`0x010a`，兼容布局改用 `0x0046`、`0x004a`，整个 HID 服务使用 `0x0040..0x0051`。
+`0x0106`、`0x010a`，兼容布局改用 `0x0046`、`0x004a`。触屏值追加在 `0x0113` 或 `0x0053`，对应布局末端为 `0x0115` 或 `0x0055`。
 GUI 在「共享服务 → 蓝牙服务」统一配置「兼容旧版 Android 蓝牙键鼠」。CLI 常驻模式须在服务和会话两端传相同选项。
 
 ```bash

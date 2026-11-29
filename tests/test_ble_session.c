@@ -7,9 +7,9 @@ static void stop_signal(int signal_number){(void)signal_number;stop_service=1;}
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}}while(0)
 
 struct otg_ble_hid {
-    bool application,advertising,active,connected,subscribed[2];
+    bool application,advertising,active,connected,subscribed[BLE_INPUT_COUNT];
     char identity[18];
-    uint8_t report[2][8];
+    uint8_t report[BLE_INPUT_COUNT][8];
     uint64_t interval;
 };
 struct otg_ble_route { bool bound, waiting; char address[18]; uint64_t gen; unsigned sent; };
@@ -51,20 +51,20 @@ static bool fail_idle;
 static bool fake_register(void *ctx,uint16_t id,const uint8_t *data,uint16_t size)
 {
     struct otg_ble_hid *b=ctx;
-    CHECK((id==1 || id==2) && size==8 && data[0]==5);
-    if(id==2)b->application=true;
+    CHECK(ble_input_index(id)>=0 && size==8 && data[0]==5);
+    if(id==OTG_HID_ID_TOUCH)b->application=true;
     return true;
 }
 static bool fake_ready(void *ctx)
 {
     struct otg_ble_hid *b=ctx;
-    return b->active && b->connected && b->subscribed[0] && b->subscribed[1];
+    return b->active && b->connected && b->subscribed[0] && b->subscribed[1] && b->subscribed[2];
 }
 static bool fake_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size)
 {
-    CHECK(size==8 && (id==1 || id==2));
+    CHECK(ble_valid_report(id,data,size));
     if(!fake_ready(ctx))return false;
-    memcpy(((struct otg_ble_hid *)ctx)->report[id-1],data,size);return true;
+    memcpy(((struct otg_ble_hid *)ctx)->report[ble_input_index(id)],data,size);return true;
 }
 static bool fake_poll(void *ctx){(void)ctx;return true;}
 static const struct otg_hid_transport_ops FAKE_OPS={fake_register,fake_send,fake_poll,fake_ready,NULL,NULL};
@@ -141,7 +141,7 @@ static void test_sessions(void)
 {
     int fds[2];pair_socket(fds);
     struct service s={.client=fds[0],.clean=true,.adapter="hci0"};
-    struct message keys=descriptor(1),pointer=descriptor(2),reply;
+    struct message keys=descriptor(1),pointer=descriptor(2),touch=descriptor(OTG_HID_ID_TOUCH),reply;
     struct message peer={.operation=SELECT_PEER,.size=17,.data="aa:bb:cc:dd:ee:ff"};
     CHECK(handle_session(&s,&peer));
     CHECK(!strcmp(s.peer,"AA:BB:CC:DD:EE:FF"));
@@ -150,17 +150,21 @@ static void test_sessions(void)
     peer.data[0]='Z';CHECK(!handle_session(&s,&peer));peer.data[0]='a';
     CHECK(handle_session(&s,&keys));CHECK(!s.hid && !s.active);
     CHECK(handle_session(&s,&pointer));
+    CHECK(!s.hid && !s.active && handle_session(&s,&touch));
     CHECK(created==1 && activated==1 && s.hid->application && s.hid->advertising);
     s.hid->connected=true;
     CHECK(reply_status(&s,fds[0],true));
     CHECK(receive_message(fds[1],&reply)==1 && !reply.data[0]);
     s.hid->subscribed[0]=true;
     CHECK(!fake_ready(s.hid)); /* One CCC is not enough. */
-    s.hid->subscribed[1]=true;CHECK(fake_ready(s.hid));
+    s.hid->subscribed[1]=true;CHECK(!fake_ready(s.hid));
+    s.hid->subscribed[2]=true;CHECK(fake_ready(s.hid));
     struct message report={.operation=REPORT,.id=1,.size=8,.data={2,0,4}};
     CHECK(handle_session(&s,&report) && s.hid->report[0][2]==4);
     report.id=2;report.data[0]=3;report.data[1]=1;
     CHECK(handle_session(&s,&report) && s.hid->report[1][1]==1);
+    report.id=OTG_HID_ID_TOUCH;report.data[0]=1;report.data[7]=1;
+    CHECK(handle_session(&s,&report) && s.hid->report[2][7]==1);
     struct message interval={.operation=POLL_SESSION,.size=8};uint64_t us=7500;
     memcpy(interval.data,&us,8);CHECK(handle_session(&s,&interval));CHECK(s.hid->interval==7500);
 
@@ -168,18 +172,18 @@ static void test_sessions(void)
      * must release it and stop advertising without destroying GATT or CCCs. */
     close(fds[1]);CHECK(receive_message(fds[0],&reply)==-1);drop_client(&s);
     CHECK(!s.active && s.clean && !s.hid->advertising);
-    CHECK(!s.hid->report[0][2] && !s.hid->report[1][1]);
+    CHECK(!s.hid->report[0][2] && !s.hid->report[1][1] && !s.hid->report[2][7]);
     CHECK(s.hid->application && s.hid->subscribed[0] && s.hid->subscribed[1]);
     CHECK(!fake_ready(s.hid) && destroyed==0);
 
     pair_socket(fds);
     struct pending_peer pending={fds[0],g_get_monotonic_time()+1000000,true};
-    CHECK(send_message(fds[1],ATTACH,0,NULL,0));handle_pending(&s,&pending);
+    CHECK(send_message(fds[1],ATTACH_TOUCH,0,NULL,0));handle_pending(&s,&pending);
     CHECK(pending.fd==-1 && s.client==fds[0]);
     CHECK(receive_message(fds[1],&reply)==1 && !reply.id);
     CHECK(handle_session(&s,&peer));
     peer.data[0]='1';CHECK(!handle_session(&s,&peer));peer.data[0]='a';
-    CHECK(handle_session(&s,&keys) && handle_session(&s,&pointer));
+    CHECK(handle_session(&s,&keys) && handle_session(&s,&pointer) && handle_session(&s,&touch));
     CHECK(created==1 && activated==2 && fake_ready(s.hid));
     CHECK(!s.hid->report[0][2] && !s.hid->report[1][1]);
     s.hid->connected=false;CHECK(!fake_ready(s.hid));
@@ -190,7 +194,7 @@ static void test_sessions(void)
 
     int other[2];pair_socket(other);
     pending=(struct pending_peer){other[0],g_get_monotonic_time()+1000000,true};
-    CHECK(send_message(other[1],ATTACH,0,NULL,0));handle_pending(&s,&pending);
+    CHECK(send_message(other[1],ATTACH_TOUCH,0,NULL,0));handle_pending(&s,&pending);
     CHECK(receive_message(other[1],&reply)==1 && reply.id==1);close(other[1]);
     pair_socket(other);
     pending=(struct pending_peer){other[0],g_get_monotonic_time()+1000000,true};
@@ -198,7 +202,7 @@ static void test_sessions(void)
     CHECK(receive_message(other[1],&reply)==1 && reply.id==1 && !s.shutdown);close(other[1]);
     pair_socket(other);
     pending=(struct pending_peer){other[0],g_get_monotonic_time()+1000000,false};
-    CHECK(send_message(other[1],ATTACH,0,NULL,0));handle_pending(&s,&pending);
+    CHECK(send_message(other[1],ATTACH_TOUCH,0,NULL,0));handle_pending(&s,&pending);
     CHECK(receive_message(other[1],&reply)==-1);close(other[1]);
 
     CHECK(idle_service(&s));close(s.client);s.client=-1;close(fds[1]);
@@ -236,7 +240,7 @@ static void test_client_rpc(bool abrupt)
             CHECK(handle_session(&s,&m));
             if(s.active) {
                 /* Simulate genuine BlueZ callbacks, not client assertions. */
-                s.hid->connected=s.hid->subscribed[0]=s.hid->subscribed[1]=true;
+                s.hid->connected=s.hid->subscribed[0]=s.hid->subscribed[1]=s.hid->subscribed[2]=true;
             }
             if(m.operation==REPORT)received_report=true;
             CHECK(reply_status(&s,s.client,true));
@@ -253,6 +257,8 @@ static void test_client_rpc(bool abrupt)
     struct message keys=descriptor(1),pointer=descriptor(2);
     CHECK(session_register(s,1,keys.data,keys.size));
     CHECK(session_register(s,2,pointer.data,pointer.size));
+    struct message touch=descriptor(OTG_HID_ID_TOUCH);
+    CHECK(session_register(s,touch.id,touch.data,touch.size));
     CHECK(session_poll(s) && session_ready(s));
     char text[64]={0};CHECK(recv(ipc[1],text,sizeof(text),0)==11);
     CHECK(!strcmp(text,"ready:hci0\n"));
@@ -288,7 +294,7 @@ static void test_async_reports(void)
     }
     CHECK(s->in_flight && s->count==1);
     CHECK(!receive_message(fds[1],&m)); /* No unbounded kernel-side backlog. */
-    uint8_t expected[10][8];uint16_t ids[10];unsigned total=0;
+    uint8_t expected[14][8];uint16_t ids[14];unsigned total=0;
 #define EXPECT(id) do {ids[total]=id;memcpy(expected[total++],report,8);}while(0)
     EXPECT(2); /* Latest hover, before the press. */
     report[0]=3;report[1]=1;CHECK(session_send(s,2,report,8));EXPECT(2);
@@ -300,6 +306,15 @@ static void test_async_reports(void)
     report[0]=2;report[1]=0;CHECK(session_send(s,2,report,8));EXPECT(2);
     report[6]=1;CHECK(session_send(s,2,report,8));EXPECT(2);
     CHECK(session_send(s,2,report,8));EXPECT(2); /* Two scroll steps, not one. */
+    memcpy(report,(uint8_t[]){1,1,0,12,0,24,0,1},8);
+    CHECK(session_send(s,OTG_HID_ID_TOUCH,report,8));EXPECT(OTG_HID_ID_TOUCH);
+    for (unsigned i=0;i<200;i++) {
+        report[3]=(uint8_t)i;
+        CHECK(session_send(s,OTG_HID_ID_TOUCH,report,8));
+    }
+    EXPECT(OTG_HID_ID_TOUCH);
+    report[1]=report[7]=0;
+    CHECK(session_send(s,OTG_HID_ID_TOUCH,report,8));EXPECT(OTG_HID_ID_TOUCH);
     memset(report,0,8);report[2]=4;CHECK(session_send(s,1,report,8));EXPECT(1);
     report[2]=0;CHECK(session_send(s,1,report,8));EXPECT(1);
     CHECK(session_send(s,2,report,8));EXPECT(2); /* Range exit. */
@@ -373,7 +388,12 @@ static void test_service_process(bool legacy_handles)
     int fd=connect_service(getuid(),"hci0");CHECK(fd>=0);
     struct message status_reply;
     CHECK(request(fd,STATUS_WITH_LAYOUT,0,NULL,0,&status_reply));
-    CHECK(status_reply.data[0]==(legacy_handles?STATUS_LEGACY_HANDLES:0) && status_reply.data[1]);
+    CHECK(status_reply.data[0]==(STATUS_TOUCH | (legacy_handles?STATUS_LEGACY_HANDLES:0)) && status_reply.data[1]);
+    close(fd);
+    CHECK(query_service("hci0",STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&status_reply));
+    CHECK((status_reply.data[0]&STATUS_TOUCH) && status_reply.data[1]);
+    fd=connect_service(getuid(),"hci0");CHECK(fd>=0);
+    CHECK(!request(fd,ATTACH,0,NULL,0,&status_reply)); /* Pre-touch clients cannot publish a stylus map. */
     close(fd);
     CHECK(!otg_ble_session_open("hci0",!legacy_handles));
     for(int session=0;session<2;session++) {
@@ -382,6 +402,8 @@ static void test_service_process(bool legacy_handles)
         struct message keys=descriptor(1),pointer=descriptor(2);
         CHECK(session_register(client,1,keys.data,keys.size));
         CHECK(session_register(client,2,pointer.data,pointer.size));
+        struct message touch=descriptor(OTG_HID_ID_TOUCH);
+        CHECK(session_register(client,touch.id,touch.data,touch.size));
         CHECK(session_poll(client) && !session_ready(client));
         CHECK(!otg_ble_session_open("hci0",legacy_handles)); /* Exclusive owner. */
         otg_ble_session_destroy(client);
@@ -420,7 +442,9 @@ static void test_multi_process(bool cancel_startup)
     struct message status_reply;
     int query=connect_service(getuid(),"hci0");CHECK(query>=0);
     CHECK(request(query,STATUS_WITH_LAYOUT,0,NULL,0,&status_reply));close(query);
-    CHECK(status_reply.data[0]==(STATUS_DIRECTED|STATUS_BLE_ONLY|STATUS_LEGACY_HANDLES|STATUS_DISCOVERY));
+    CHECK(status_reply.data[0]==(STATUS_DIRECTED|STATUS_BLE_ONLY|STATUS_LEGACY_HANDLES|STATUS_DISCOVERY|STATUS_TOUCH));
+    CHECK(query_service("hci0",STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&status_reply));
+    CHECK(status_reply.data[0]&STATUS_TOUCH);
     if (cancel_startup) {
         /* Closing the last waiting GUI session cancels an unused service. */
         close(gui[1]);
@@ -445,11 +469,11 @@ static void test_multi_process(bool cancel_startup)
         for (unsigned i=0;i<G_N_ELEMENTS(extra);i++) otg_ble_session_destroy(extra[i]);
         /* Once attached, the IPC sessions own the lifetime even after GUI EOF. */
         close(gui[1]);
-        for (unsigned i=1;i<=2;i++) {
-            struct message m=descriptor(i);
-            CHECK(session_register(first,i,m.data,m.size));
-            CHECK(session_register(second,i,m.data,m.size));
-            CHECK(session_register(third,i,m.data,m.size));
+        for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+            struct message m=descriptor(ble_report_id(i));
+            CHECK(session_register(first,m.id,m.data,m.size));
+            CHECK(session_register(second,m.id,m.data,m.size));
+            CHECK(session_register(third,m.id,m.data,m.size));
         }
         uint8_t keys[8]={0,0,4};
         CHECK(session_rpc(first,POLL_SESSION,0,NULL,0) && first->ready);

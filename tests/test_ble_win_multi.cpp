@@ -5,7 +5,7 @@
 constexpr uint64_t test_address = 0xaabbcc000001ULL;
 struct TestShared {
     volatile LONG online[8], failed[8], stall[8], keys[8], buttons[8], sent[8], in_flight[8];
-    volatile LONG metadata_delay[8], metadata_cancels[8];
+    volatile LONG metadata_delay[8], metadata_cancels[8], contact[8], keyboard_unsubscribed[8];
 };
 static TestShared *test_shared;
 #define OTG_BLE_WIN_TEST
@@ -103,8 +103,8 @@ private slots:
         QVERIFY(a && b);
         const auto destroy = qScopeGuard([&] { otg_ble_win_destroy(a); otg_ble_win_destroy(b); });
         otg_bridge first{}, second{};
-        QCOMPARE(otg_bridge_open_transport(&first, otg_ble_win_ops(), a, 540, 1170, OTG_MOUSE_ABSOLUTE), 0);
-        QCOMPARE(otg_bridge_open_transport(&second, otg_ble_win_ops(), b, 720, 1600, OTG_MOUSE_ABSOLUTE), 0);
+        QCOMPARE(otg_bridge_open_transport(&first, otg_ble_win_ops(), a, 540, 1170, OTG_MOUSE_ABSOLUTE_TOUCH), 0);
+        QCOMPARE(otg_bridge_open_transport(&second, otg_ble_win_ops(), b, 720, 1600, OTG_MOUSE_ABSOLUTE_TOUCH), 0);
         QTRY_VERIFY(ready(a) && ready(b));
         const std::string identity_a = identity_transport(a), identity_b = identity_transport(b);
         QVERIFY(identity_a != identity_b);
@@ -119,10 +119,14 @@ private slots:
         otg_bridge_key(&second, 'b', true);
         QTRY_COMPARE(key(ai), LONG(4));
         QTRY_COMPARE(key(bi), LONG(5));
+        otg_bridge_mouse_button(&first, 1, true);
+        QTRY_COMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(1));
+        QCOMPARE(InterlockedCompareExchange(&data->contact[bi], 0, 0), LONG(0));
+        QCOMPARE(InterlockedCompareExchange(&data->buttons[ai], 0, 0), LONG(0));
         auto duplicate = otg_ble_win_create_session(identity_a.c_str(), token.c_str());
         const auto close_duplicate = qScopeGuard([&] { otg_ble_win_destroy(duplicate); });
         otg_bridge rejected{};
-        QCOMPARE(otg_bridge_open_transport(&rejected, otg_ble_win_ops(), duplicate, 540, 1170, OTG_MOUSE_ABSOLUTE), 0);
+        QCOMPARE(otg_bridge_open_transport(&rejected, otg_ble_win_ops(), duplicate, 540, 1170, OTG_MOUSE_ABSOLUTE_TOUCH), 0);
         QTRY_VERIFY(!poll_transport(duplicate));
         QVERIFY(ready(a) && ready(b));
         QTRY_VERIFY(otg_ble_win_input_idle(a));
@@ -147,9 +151,19 @@ private slots:
         InterlockedExchange(&data->stall[ai], 0);
         QTRY_VERIFY(otg_ble_win_input_idle(a));
         QTRY_COMPARE(key(ai), LONG(0));
-        // One in-flight press, then keyboard release, buttons up and range end.
-        QCOMPARE(InterlockedCompareExchange(&data->sent[ai], 0, 0) - before, LONG(4));
+        // One in-flight press, followed by keyboard, contact, button and range releases.
+        QCOMPARE(InterlockedCompareExchange(&data->sent[ai], 0, 0) - before, LONG(5));
+        QCOMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(0));
         QCOMPARE(key(bi), LONG(5));
+        otg_bridge_mouse_button(&first, 1, false);
+        otg_bridge_mouse_button(&first, 1, true);
+        QTRY_COMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(1));
+        InterlockedExchange(&data->keyboard_unsubscribed[ai], 1);
+        QTRY_VERIFY(!ready(a));
+        QTRY_COMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(0));
+        QCOMPARE(key(bi), LONG(5));
+        InterlockedExchange(&data->keyboard_unsubscribed[ai], 0);
+        QTRY_VERIFY(ready(a));
         // A metadata lookup can time out and stay pending after Cancel(). The
         // IPC endpoint and other phone must remain usable until it recovers.
         InterlockedExchange(&data->metadata_delay[ai], 1);
@@ -196,7 +210,7 @@ private slots:
         auto listener = otg_ble_win_create_session(nullptr, token.c_str());
         const auto close_listener = qScopeGuard([&] { otg_ble_win_destroy(listener); });
         otg_bridge listening_bridge{};
-        QCOMPARE(otg_bridge_open_transport(&listening_bridge, otg_ble_win_ops(), listener, 540, 1170, OTG_MOUSE_ABSOLUTE), 0);
+        QCOMPARE(otg_bridge_open_transport(&listening_bridge, otg_ble_win_ops(), listener, 540, 1170, OTG_MOUSE_ABSOLUTE_TOUCH), 0);
         child.kill();
         QVERIFY(child.waitForFinished(5000));
         QTRY_COMPARE(key(2), LONG(0));
@@ -237,7 +251,7 @@ int main(int argc, char **argv)
     if (argc == 4 && std::string(argv[1]) == "--client") {
         auto b = otg_ble_win_create_session(argv[3], argv[2]);
         otg_bridge bridge{};
-        if (!b || otg_bridge_open_transport(&bridge, otg_ble_win_ops(), b, 540, 1170, OTG_MOUSE_ABSOLUTE)) return 2;
+        if (!b || otg_bridge_open_transport(&bridge, otg_ble_win_ops(), b, 540, 1170, OTG_MOUSE_ABSOLUTE_TOUCH)) return 2;
         const auto deadline = Clock::now() + 5s;
         while (!ready(b) && poll_transport(b) && Clock::now() < deadline) Sleep(1);
         if (!ready(b)) return 3;

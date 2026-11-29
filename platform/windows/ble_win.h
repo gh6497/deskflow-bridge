@@ -10,7 +10,7 @@ struct otg_ble_win;
 struct otg_hid_transport_ops;
 
 /* peer optionally selects the paired phone reported by Windows. NULL selects
- * the first paired phone that connects and subscribes to both HID reports. */
+ * the first paired phone that connects and subscribes to all three HID inputs. */
 struct otg_ble_win *otg_ble_win_create(const char *peer);
 /* GUI-owned shared provider; the private pipe accepts only the current user. */
 struct otg_ble_win *otg_ble_win_create_session(const char *peer, const char *token);
