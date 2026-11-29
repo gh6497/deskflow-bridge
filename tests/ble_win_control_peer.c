@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0 */
 #include "ble_win.h"
 #include "bridge.h"
+#include "ble_reports.h"
 #include "keymap.h"
 #include "deskflow_client.h"
 #include <windows.h>
@@ -20,7 +21,8 @@ static void trace(const char *text) { fprintf(stderr, "FAKE %s\n", text); fflush
 static bool reg(void *ctx, uint16_t id, const uint8_t *desc, uint16_t size)
 {
     struct otg_ble_win *b = ctx;
-    if (!desc || !size || id != b->registered + 1) return false;
+    if (b->registered >= BLE_INPUT_COUNT || id != ble_report_id(b->registered) ||
+        !ble_descriptor_body(id, desc, size)) return false;
     ++b->registered;
     return true;
 }

@@ -1,6 +1,7 @@
 /* Private Windows BLE multi-session protocol. No HID input is broadcast.
  * SPDX-License-Identifier: Apache-2.0 */
 #pragma once
+#include "ble_reports.h"
 #include <windows.h>
 #include <sddl.h>
 #include <array>
@@ -110,6 +111,6 @@ inline bool valid_request(const Packet& p, bool initial)
     if (initial) return p.op == hello && !p.id && p.length > 0 && p.length <= p.data.size();
     if (p.address) return false;
     return ((p.op == poll || p.op == release) && !p.id && !p.length) ||
-           (p.op == report && (p.id == 1 || p.id == 2) && p.length == 8);
+           (p.op == report && ble_valid_report(p.id, p.data.data(), p.length));
 }
 } // namespace otg_ble_win_pipe

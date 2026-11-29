@@ -200,8 +200,12 @@ int main(int argc, char **argv)
             return 1;
         }
         if (mode == "directed-legacy")
-            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"legacyHandles\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true}\n");
         else if (mode == "directed")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true}\n");
+        else if (mode == "old-touchpad")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true}\n");
+        else if (mode == "old-stylus")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true}\n");
         else if (mode == "directed-dual")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":false}\n");
@@ -212,9 +216,9 @@ int main(int argc, char **argv)
         else if (mode == "incompatible")
             output("{\"version\":1,\"available\":true,\"idle\":true}\n");
         else if (mode == "legacy")
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"legacyHandles\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true}\n");
         else
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"touchClicks\":true,\"touchHover\":true}\n");
         return 0;
     }
     if (args.contains("--ble-service")) {
@@ -400,7 +404,7 @@ int main(int argc, char **argv)
                      !args.contains("--scrcpy-server") || !args.contains("--scrcpy-version") ||
                      args.contains("--ble-peer"))) return 14;
         if (ble && (args.contains("--serial") ||
-                    args.value(args.indexOf("--mouse-mode") + 1) != "absolute")) return 9;
+                    args.value(args.indexOf("--mouse-mode") + 1) != "absolute-touch")) return 9;
         if (ble && args.contains("--ble-peer") && args.value(args.indexOf("--ble-peer") + 1).isEmpty()) return 9;
         if (ble && qEnvironmentVariableIsSet("OTG_TEST_EXPECT_PER_AXIS") &&
             !args.contains("--absolute-per-axis")) return 9;

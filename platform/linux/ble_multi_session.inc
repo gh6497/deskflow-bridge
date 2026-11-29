@@ -6,7 +6,7 @@ struct directed_client {
     char screen[256];
     struct otg_ble_route *route;
     uint64_t generation;
-    struct message descriptors[2];
+    struct message descriptors[BLE_INPUT_COUNT];
     bool active;
 };
 
@@ -45,16 +45,17 @@ static void multi_drop(struct service *s,struct directed_client *c,bool ack)
 
 static bool multi_register(struct service *s,struct directed_client *c,const struct message *m)
 {
-    if (c->active || m->size<6 || (m->id!=AOA_HID_ID_KEYBOARD && m->id!=AOA_HID_ID_MOUSE)) {
+    int input=ble_input_index(m->id);
+    if (c->active || m->size<6 || input<0) {
         fprintf(stderr,"WARN: directed BLE rejected report descriptor id=%u size=%u active=%d\n",
                 m->id,m->size,c->active);
         return false;
     }
-    c->descriptors[m->id==AOA_HID_ID_MOUSE]=*m;
-    if (!c->descriptors[0].size || !c->descriptors[1].size) return true;
+    c->descriptors[input]=*m;
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) if (!c->descriptors[i].size) return true;
     /* A paired phone may have reconnected before RegisterApplication returns. */
     if (!c->route) otg_ble_route_enable_discovery(s->hid,true);
-    for (unsigned i=0;i<2;i++) {
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
         const struct message *desc=&c->descriptors[i];
         if (!otg_ble_hid_ops()->register_report(s->hid,desc->id,desc->data,desc->size)) {
             fprintf(stderr,"ERROR: directed BLE GATT report registration failed id=%u\n",desc->id);
@@ -62,7 +63,7 @@ static bool multi_register(struct service *s,struct directed_client *c,const str
         }
     }
     c->active=otg_ble_hid_set_session(s->hid,true);
-    fprintf(stderr,"INFO: directed BLE client %s registered keyboard and pointer, session=%s\n",
+    fprintf(stderr,"INFO: directed BLE client %s registered keyboard, pointer and touchscreen, session=%s\n",
             c->screen,c->active?"active":"failed");
     return c->active;
 }
@@ -104,7 +105,7 @@ static void multi_tick(struct service *s)
         case POLL_SESSION:
         case POLL_DIRECTED_SESSION: ok=!m.size && !m.id;break;
         case REPORT:
-            ok=c->active && m.size==8 && (m.id==AOA_HID_ID_KEYBOARD || m.id==AOA_HID_ID_MOUSE);
+            ok=c->active && ble_valid_report(m.id,m.data,m.size);
             if (ok && ready) {
                 otg_ble_route_send(c->route,m.id,m.data);
                 ready=otg_ble_route_ready(c->route,&c->generation);
@@ -125,8 +126,9 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
 {
     struct directed_service *multi=s->directed;
     bool idle=!multi_count(multi) && s->clean;
-    if (!m->size && !m->id && (m->operation==STATUS || m->operation==STATUS_WITH_LAYOUT)) {
-        uint8_t flags=m->operation==STATUS_WITH_LAYOUT ? STATUS_DIRECTED | STATUS_BLE_ONLY | STATUS_DISCOVERY |
+    if (!m->size && ((m->operation==STATUS && !m->id) ||
+        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT)))) {
+        uint8_t flags=m->operation==STATUS_WITH_LAYOUT ? STATUS_DIRECTED | STATUS_BLE_ONLY | STATUS_DISCOVERY | STATUS_TOUCH |
             (s->legacy_handles?STATUS_LEGACY_HANDLES:0) : 0;
         for (unsigned i=0;i<G_N_ELEMENTS(multi->client);i++) {
             uint64_t gen;
@@ -140,11 +142,11 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
         if (multi_reply(fd,idle,0,idle) && idle) s->shutdown=true;
         return false;
     }
-    bool discovery=m->operation==ATTACH_DIRECTED_DISCOVERY;
+    bool discovery=m->operation==ATTACH_TOUCH_DISCOVERY;
     unsigned address_size=discovery?0:17;
     if (!owner || s->shutdown || !s->clean ||
-        (!discovery && m->operation!=ATTACH_DIRECTED && m->operation!=ATTACH_DIRECTED_BLE_ONLY) ||
-        m->id!=(unsigned)s->legacy_handles || m->size<=address_size || m->size>address_size+255) goto reject;
+        (!discovery && m->operation!=ATTACH_TOUCH_DIRECTED) ||
+        (m->id & ~TOUCH_HOVER_LAYOUT)!=(unsigned)s->legacy_handles || m->size<=address_size || m->size>address_size+255) goto reject;
     char addr[18]={0},screen[256]={0};
     for (unsigned i=0;i<address_size;i++) {
         if (i%3==2 ? m->data[i]!=':' : !g_ascii_isxdigit(m->data[i])) goto reject;

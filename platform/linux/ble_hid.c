@@ -2,6 +2,7 @@
  * The object model follows BlueZ 5.72 GattManager/LEAdvertisement APIs.
  * SPDX-License-Identifier: Apache-2.0 */
 #include "ble_hid.h"
+#include "ble_reports.h"
 
 #ifdef __linux__
 #include <gio/gio.h>
@@ -60,7 +61,9 @@ struct link_snapshot {
 struct otg_ble_hid;
 enum ble_kind { BLE_ROOT, BLE_SERVICE, BLE_REPORT, BLE_MAP, BLE_INFO,
                 BLE_REF, BLE_ADV, BLE_LEDS, BLE_CONTROL };
-#define BLE_OBJECT_COUNT 12
+#define BLE_OBJECT_COUNT 14
+/* The keyboard output report uses a separate Report Reference. */
+#define BLE_LED_REF BLE_INPUT_COUNT
 struct ble_object { struct otg_ble_hid *b; enum ble_kind kind; int report; };
 
 struct pending_call {
@@ -79,8 +82,8 @@ struct otg_ble_hid {
     GDBusConnection *bus;
     GDBusObjectManager *devices;
     char *peer_path;
-    char *subscription_path[2];
-    bool verified_subscription[2], foreign_subscription[2], classic_connected;
+    char *subscription_path[BLE_INPUT_COUNT];
+    bool verified_subscription[BLE_INPUT_COUNT], foreign_subscription[BLE_INPUT_COUNT], classic_connected;
     char peer_address[18];
     const char *peer_wait_reason, *wait_reason;
     bool peer_connected, channel_ready;
@@ -96,9 +99,9 @@ struct otg_ble_hid {
     bool adv_rearm;
     uint64_t adv_next_ns;
     bool resident, session_enabled;
-    bool notifying[2], suspended;
-    uint8_t values[2][AOA_ABSOLUTE_MOUSE_REPORT_SIZE];
-    size_t value_size[2];
+    bool notifying[BLE_INPUT_COUNT], suspended;
+    uint8_t values[BLE_INPUT_COUNT][8];
+    int pending_input;
     uint64_t pointer_slot_ns;
     bool pointer_pending;
     int latency_fd;
@@ -109,8 +112,8 @@ struct otg_ble_hid {
     uint64_t pointer_interval_ns;
     uint8_t *report_map;
     size_t report_map_size;
-    uint8_t *pending_desc[2];
-    uint16_t pending_size[2];
+    uint8_t *pending_desc[BLE_INPUT_COUNT];
+    uint16_t pending_size[BLE_INPUT_COUNT];
     uint8_t leds;
     struct ble_object objects[BLE_OBJECT_COUNT];
 };
@@ -279,7 +282,22 @@ static void latency_init(struct otg_ble_hid *b)
     }
 }
 static const char *path_for(const struct ble_object *o)
-{ switch (o->kind) { case BLE_ROOT:return ROOT; case BLE_SERVICE:return ROOT "/hid"; case BLE_REPORT:return o->report ? ROOT "/hid/pointer" : ROOT "/hid/keys"; case BLE_MAP:return ROOT "/hid/map"; case BLE_INFO:return ROOT "/hid/info"; case BLE_LEDS:return ROOT "/hid/leds"; case BLE_CONTROL:return ROOT "/hid/control"; case BLE_REF:return o->report == 2 ? ROOT "/hid/leds/reference" : o->report ? ROOT "/hid/pointer/reference" : ROOT "/hid/keys/reference"; default:return ROOT "/advertisement"; } }
+{
+    static const char *const inputs[] = {ROOT "/hid/keys", ROOT "/hid/pointer", ROOT "/hid/touch"};
+    static const char *const refs[] = {ROOT "/hid/keys/reference", ROOT "/hid/pointer/reference",
+                                       ROOT "/hid/touch/reference", ROOT "/hid/leds/reference"};
+    switch (o->kind) {
+    case BLE_ROOT: return ROOT;
+    case BLE_SERVICE: return ROOT "/hid";
+    case BLE_REPORT: return inputs[o->report];
+    case BLE_MAP: return ROOT "/hid/map";
+    case BLE_INFO: return ROOT "/hid/info";
+    case BLE_LEDS: return ROOT "/hid/leds";
+    case BLE_CONTROL: return ROOT "/hid/control";
+    case BLE_REF: return refs[o->report];
+    default: return BLE_ADV_PATH;
+    }
+}
 static const char *iface_for(enum ble_kind k)
 { switch (k) { case BLE_ROOT:return "org.freedesktop.DBus.ObjectManager"; case BLE_SERVICE:return "org.bluez.GattService1"; case BLE_LEDS: case BLE_CONTROL: case BLE_REPORT: case BLE_MAP: case BLE_INFO:return "org.bluez.GattCharacteristic1"; case BLE_REF:return "org.bluez.GattDescriptor1"; default:return "org.bluez.LEAdvertisement1"; } }
 
@@ -293,8 +311,8 @@ static uint16_t object_handle(const struct ble_object *o)
     case BLE_SERVICE: return base;
     case BLE_MAP: return base + 0x02;
     case BLE_INFO: return base + 0x04;
-    case BLE_REPORT: return base + (o->report ? 0x0a : 0x06);
-    case BLE_REF: return base + (o->report == 2 ? 0x0f : o->report ? 0x0c : 0x08);
+    case BLE_REPORT: return base + (uint16_t[]){0x06, 0x0a, 0x13}[o->report];
+    case BLE_REF: return base + (uint16_t[]){0x08, 0x0c, 0x15, 0x0f}[o->report];
     case BLE_LEDS: return base + 0x0e;
     case BLE_CONTROL: return base + 0x11;
     default: return 0;
@@ -304,7 +322,6 @@ static uint16_t object_handle(const struct ble_object *o)
 static void reset_reports(struct otg_ble_hid *b)
 {
     memset(b->values, 0, sizeof(b->values));
-    b->value_size[0] = b->value_size[1] = 8;
     b->pointer_pending = false;
     b->pointer_slot_ns = 0;
 }
@@ -399,10 +416,16 @@ static bool matches_address(const char *air_address, const char *address, const 
 
 static bool subscriptions_safe(const struct otg_ble_hid *b)
 {
-    /* BlueZ's Value signal can reach all subscribed bearers. For coexistence
-     * require two LE-attributed subscriptions and no untrusted CCC writers. */
-    return !b->classic_connected || (b->verified_subscription[0] && b->verified_subscription[1] &&
-           !b->foreign_subscription[0] && !b->foreign_subscription[1]);
+    if (b->classic_connected) {
+        for (unsigned n = 0; n < BLE_INPUT_COUNT; ++n)
+            if (!b->verified_subscription[n] || b->foreign_subscription[n]) return false;
+    }
+    return true;
+}
+
+static bool all_notifying(const struct otg_ble_hid *b)
+{
+    return b->notifying[BLE_KEYBOARD] && b->notifying[BLE_POINTER] && b->notifying[BLE_TOUCH];
 }
 
 /* BlueZ 5.72 retains CCC subscriptions for bonded peers across disconnects;
@@ -416,7 +439,7 @@ static void refresh_peer(struct otg_ble_hid *b)
         b->app_registered=false;b->peer_connected=false;
         b->peer_wait_reason="BlueZ unavailable";
         g_clear_pointer(&b->peer_path,g_free);
-        for (unsigned i=0;i<2;i++) {
+        for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
             g_clear_pointer(&b->subscription_path[i],g_free);
             b->verified_subscription[i]=false;
         }
@@ -472,46 +495,47 @@ static void refresh_peer(struct otg_ble_hid *b)
         b->peer_path=g_strdup(path);
     }
     if(!b->peer_address[0]) {
-        /* Both notifications must belong to the same candidate before pinning
+        /* All notifications must belong to the same candidate before pinning
          * its paired identity. Drop incomplete evidence after it leaves. */
-        for(unsigned i=0;i<2;i++) {
+        for(unsigned i=0;i<BLE_INPUT_COUNT;i++) {
             if(g_strcmp0(b->subscription_path[i],path)) {
                 g_clear_pointer(&b->subscription_path[i],g_free);
                 b->verified_subscription[i]=false;
             }
         }
         if(b->peer_connected && b->app_registered && (!b->resident || b->session_enabled) &&
-           b->notifying[0] && b->notifying[1] && b->subscription_path[0] && b->subscription_path[1] &&
+            all_notifying(b) && b->subscription_path[0] && b->subscription_path[1] && b->subscription_path[2] &&
            subscriptions_safe(b) && !b->suspended &&
            otg_ble_hid_set_peer(b,address)) {
             fprintf(stderr,"INFO: BLE selected paired phone %s\n",b->peer_address);
-            for(unsigned i=0;i<2;i++)g_clear_pointer(&b->subscription_path[i],g_free);
+            for(unsigned i=0;i<BLE_INPUT_COUNT;i++)g_clear_pointer(&b->subscription_path[i],g_free);
         }
     }
     g_free(candidate);
     g_free(address);
 }
 
+static void release_subscribed(struct otg_ble_hid *b);
+
 static void update_channel_state(struct otg_ble_hid *b)
 {
     const char *reason=b->resident && !b->session_enabled ? "session idle" :
         !b->app_registered ? "GATT not registered" :
         !b->peer_connected ? (b->peer_wait_reason ? b->peer_wait_reason : "waiting for target connection") :
-        !b->notifying[0] || !b->notifying[1] || (b->devices && !b->peer_address[0]) ?
-            "waiting for both HID subscriptions from the same device" :
-        !subscriptions_safe(b) ? "cannot associate both BLE HID subscriptions while classic Bluetooth is connected" :
+        !all_notifying(b) || (b->devices && !b->peer_address[0]) ?
+            "waiting for keyboard, pointer and touchscreen subscriptions from the same phone" :
+        !subscriptions_safe(b) ? "cannot associate all BLE HID subscriptions while classic Bluetooth is connected" :
         b->suspended ? "phone suspended HID input" : NULL;
     if(g_strcmp0(reason,b->wait_reason)) {
         if(reason)fprintf(stderr,"INFO: BLE waiting: %s\n",reason);
         b->wait_reason=reason;
     }
-    bool ready=(!b->resident || b->session_enabled) &&
-               b->app_registered && b->peer_connected && b->notifying[0] &&
-               b->notifying[1] && (!b->devices || b->peer_address[0]) &&
-               subscriptions_safe(b) && !b->suspended;
+    bool ready = reason == NULL;
     if(ready==b->channel_ready) return;
     b->channel_ready=ready;
-    if(!ready) reset_reports(b);
+    /* A phone can retain its CCCs through disconnect. Deliver neutral state
+     * on the verified link before the bridge can submit fresh actions. */
+    release_subscribed(b);
     latency_state(b,ready);
     fprintf(stderr,"INFO: BLE HID input channel %s; pairing and GATT service retained\n",
             ready ? "ready" : "disconnected");
@@ -564,7 +588,7 @@ static GVariant *props(const struct ble_object *o, const char *interface)
         g_variant_builder_add(&d,"{sv}","Notifying",g_variant_new_boolean(acquired || b->notifying[o->report]));
         g_variant_builder_add(&d,"{sv}","NotifyAcquired",g_variant_new_boolean(acquired));
     }
-    else if (o->kind==BLE_REF) { g_variant_builder_add(&d,"{sv}","UUID",g_variant_new_string(REF_UUID)); g_variant_builder_add(&d,"{sv}","Characteristic",g_variant_new_object_path(path_for(&(struct ble_object){b,o->report == 2 ? BLE_LEDS : BLE_REPORT,o->report}))); g_variant_builder_add(&d,"{sv}","Flags",strv((const char*[]){"read",NULL})); }
+    else if (o->kind==BLE_REF) { g_variant_builder_add(&d,"{sv}","UUID",g_variant_new_string(REF_UUID)); g_variant_builder_add(&d,"{sv}","Characteristic",g_variant_new_object_path(path_for(&(struct ble_object){b,o->report == BLE_LED_REF ? BLE_LEDS : BLE_REPORT,o->report}))); g_variant_builder_add(&d,"{sv}","Flags",strv((const char*[]){"read",NULL})); }
     else if (o->kind==BLE_LEDS || o->kind==BLE_CONTROL) {
         g_variant_builder_add(&d,"{sv}","UUID",g_variant_new_string(o->kind==BLE_LEDS ? CHAR_UUID : "00002a4c-0000-1000-8000-00805f9b34fb"));
         g_variant_builder_add(&d,"{sv}","Service",g_variant_new_object_path(ROOT "/hid"));
@@ -587,12 +611,20 @@ static void changed(struct otg_ble_hid *b, int report)
     }
     struct ble_object o={b,BLE_REPORT,report};
     GVariantBuilder d; g_variant_builder_init(&d,G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&d,"{sv}","Value",bytes(b->values[report],b->value_size[report]));
+    size_t skip = report == BLE_TOUCH;
+    g_variant_builder_add(&d,"{sv}","Value",bytes(b->values[report]+skip,8-skip));
     /* Input reports are private to BlueZ, never broadcast on the system bus. */
     g_dbus_connection_emit_signal(b->bus,owner,path_for(&o),"org.freedesktop.DBus.Properties",
         "PropertiesChanged",g_variant_new("(s@a{sv}@as)","org.bluez.GattCharacteristic1",
         g_variant_builder_end(&d),g_variant_new_strv(NULL,0)),NULL);
     g_free(owner);
+}
+
+static void release_subscribed(struct otg_ble_hid *b)
+{
+    reset_reports(b);
+    if (!b->bus || !b->peer_connected || !subscriptions_safe(b)) return;
+    for (int i=0;i<BLE_INPUT_COUNT;i++) if (b->notifying[i]) changed(b,i);
 }
 
 static bool target_options(struct otg_ble_hid *b, GVariant *options)
@@ -631,7 +663,7 @@ static void start_notify(struct otg_ble_hid *b, unsigned report)
         b->subscription_path[report] = b->classic_connected ? NULL : g_strdup(b->peer_path);
     }
     b->notifying[report] = true;
-    fprintf(stderr, "INFO: BLE %s report subscribed\n", report ? "pointer" : "keyboard");
+    fprintf(stderr, "INFO: BLE input report %u subscribed\n", ble_report_id(report));
     changed(b, report);
 }
 
@@ -653,13 +685,14 @@ static void method(GDBusConnection *c,const gchar *sender,const gchar *path,cons
     if (o->kind==BLE_ADV && !strcmp(name,"Release")) { g_dbus_method_invocation_return_value(inv,NULL); return; }
     if ((o->kind==BLE_MAP || o->kind==BLE_INFO || o->kind==BLE_REF || o->kind==BLE_REPORT || o->kind==BLE_LEDS) && !strcmp(name,"ReadValue")) {
         const uint8_t info[]={0x11,1,0,2};
-        const uint8_t ref[]={ (uint8_t)(o->report==2 ? 1 : o->report+1), (uint8_t)(o->report==2 ? 2 : 1)};
+        const bool output = o->report == BLE_LED_REF;
+        const uint8_t ref[]={output ? AOA_HID_ID_KEYBOARD : ble_report_id(o->report), output ? 2 : 1};
         const uint8_t *value; size_t size;
         if(o->kind==BLE_MAP){value=b->report_map;size=b->report_map_size;}
         else if(o->kind==BLE_INFO){value=info;size=sizeof(info);}
         else if(o->kind==BLE_REF){value=ref;size=sizeof(ref);}
         else if(o->kind==BLE_LEDS){value=&b->leds;size=1;}
-        else {value=b->values[o->report];size=b->value_size[o->report];}
+        else {size_t skip=o->report==BLE_TOUCH;value=b->values[o->report]+skip;size=8-skip;}
         GVariant *options=g_variant_get_child_value(p,0); guint16 offset=0;
         bool allowed=(o->kind!=BLE_REPORT && o->kind!=BLE_LEDS) || target_options(b,options);
         g_variant_lookup(options,"offset","q",&offset); g_variant_unref(options);
@@ -686,8 +719,8 @@ static void method(GDBusConnection *c,const gchar *sender,const gchar *path,cons
         b->verified_subscription[o->report]=false;
         b->foreign_subscription[o->report]=false;
         g_clear_pointer(&b->subscription_path[o->report],g_free);
-        latency_state(b,false);reset_reports(b);
-        fprintf(stderr,"INFO: BLE %s report unsubscribed\n",o->report?"pointer":"keyboard");
+        update_channel_state(b);
+        fprintf(stderr,"INFO: BLE input report %u unsubscribed\n",ble_report_id(o->report));
         g_dbus_method_invocation_return_value(inv,NULL);return;
     }
     if ((o->kind==BLE_LEDS || o->kind==BLE_CONTROL) && !strcmp(name,"WriteValue")) {
@@ -695,7 +728,7 @@ static void method(GDBusConnection *c,const gchar *sender,const gchar *path,cons
         gsize size; const uint8_t *value=g_variant_get_fixed_array(v,&size,1);
         guint16 offset=0; g_variant_lookup(options,"offset","q",&offset);
         bool valid=target_options(b,options) && !offset && size==1 && (o->kind==BLE_LEDS || value[0]<=1);
-        if(valid){if(o->kind==BLE_LEDS)b->leds=value[0];else {bool suspend=value[0]==0;reset_reports(b);b->suspended=suspend;}}
+        if(valid){if(o->kind==BLE_LEDS)b->leds=value[0];else {b->suspended=value[0]==0;update_channel_state(b);}}
         g_variant_unref(options);g_variant_unref(v);
         if(!valid){g_dbus_method_invocation_return_dbus_error(inv,"org.bluez.Error.InvalidArguments","expected one valid byte at offset zero");return;}
         g_dbus_method_invocation_return_value(inv,NULL);return;
@@ -706,7 +739,29 @@ static void method(GDBusConnection *c,const gchar *sender,const gchar *path,cons
 
 static const GDBusInterfaceVTable vtable={.method_call=method,.get_property=NULL,.set_property=NULL};
 static bool register_objects(struct otg_ble_hid *b)
-{ reset_reports(b); GError *e=NULL; for(int i=0;i<BLE_OBJECT_COUNT;i++){ b->objects[i]=(struct ble_object){b,(enum ble_kind[]){BLE_ROOT,BLE_SERVICE,BLE_MAP,BLE_INFO,BLE_REPORT,BLE_REPORT,BLE_REF,BLE_REF,BLE_LEDS,BLE_REF,BLE_CONTROL,BLE_ADV}[i],i==9 ? 2 : (i==5||i==7)}; b->registrations[i]=g_dbus_connection_register_object(b->bus,path_for(&b->objects[i]),g_dbus_node_info_lookup_interface(node_info,iface_for(b->objects[i].kind)),&vtable,&b->objects[i],NULL,&e); if(!b->registrations[i]){fprintf(stderr,"ERROR: BLE object registration: %s\n",e->message);g_clear_error(&e);return false;}} return true; }
+{
+    struct ble_object objects[] = {
+        {b,BLE_ROOT,0}, {b,BLE_SERVICE,0}, {b,BLE_MAP,0}, {b,BLE_INFO,0},
+        {b,BLE_REPORT,BLE_KEYBOARD}, {b,BLE_REPORT,BLE_POINTER}, {b,BLE_REF,BLE_KEYBOARD},
+        {b,BLE_REF,BLE_POINTER}, {b,BLE_LEDS,0}, {b,BLE_REF,BLE_LED_REF}, {b,BLE_CONTROL,0},
+        {b,BLE_REPORT,BLE_TOUCH}, {b,BLE_REF,BLE_TOUCH}, {b,BLE_ADV,0}
+    };
+    _Static_assert(G_N_ELEMENTS(objects) == BLE_OBJECT_COUNT, "GATT object count");
+    memcpy(b->objects,objects,sizeof(objects));
+    reset_reports(b);
+    for (unsigned i=0;i<BLE_OBJECT_COUNT;i++) {
+        struct ble_object *o=&b->objects[i];
+        GError *error=NULL;
+        b->registrations[i]=g_dbus_connection_register_object(b->bus,path_for(o),
+            g_dbus_node_info_lookup_interface(node_info,iface_for(o->kind)),&vtable,o,NULL,&error);
+        if (!b->registrations[i]) {
+            fprintf(stderr,"ERROR: BLE object registration: %s\n",error->message);
+            g_clear_error(&error);
+            return false;
+        }
+    }
+    return true;
+}
 
 static bool start_advertisement(struct otg_ble_hid *b)
 {
@@ -826,13 +881,7 @@ bool otg_ble_hid_set_session(struct otg_ble_hid *b, bool enabled)
         if (!b->directed_owner) update_channel_state(b);
         return true;
     }
-    /* Release before disabling input. Keep genuine StartNotify evidence and
-     * the GATT registration; never infer subscriptions from Connected. */
-    if(b->session_enabled && !b->directed_owner) {
-        reset_reports(b);
-        if(b->notifying[0])changed(b,0);
-        if(b->notifying[1])changed(b,1);
-    }
+    /* Going idle releases subscribed inputs while GATT is still registered. */
     b->session_enabled=false;b->pointer_interval_ns=0;
     if (!b->directed_owner) update_channel_state(b);
     drain_directed_advertisement(b);
@@ -842,44 +891,64 @@ bool otg_ble_hid_set_session(struct otg_ble_hid *b, bool enabled)
     return ok;
 }
 
-static bool reg_initial(void *ctx,uint16_t id,const uint8_t *desc,uint16_t size)
-{ struct otg_ble_hid*b=ctx; int n=id==AOA_HID_ID_MOUSE; if(b->pending_desc[n])free(b->pending_desc[n]); b->pending_desc[n]=malloc(size+2); if(!b->pending_desc[n])return false; memcpy(b->pending_desc[n],desc,size); b->pending_size[n]=size; if(id==AOA_HID_ID_KEYBOARD){b->pending_desc[n][size]=0;b->pending_desc[n][size+1]=0;} if(b->pending_desc[0]&&b->pending_desc[1]&&!b->app_registered){ size_t total=b->pending_size[0]+b->pending_size[1]+4;b->report_map=malloc(total);if(!b->report_map)return false; size_t p=0; for(int i=0;i<2;i++){const uint8_t*d=b->pending_desc[i];size_t z=b->pending_size[i];size_t at=6;memcpy(b->report_map+p,d,at);p+=at;b->report_map[p++]=0x85;b->report_map[p++]=(uint8_t)(i+1);memcpy(b->report_map+p,d+at,z-at);p+=z-at;}b->report_map_size=p;if(!register_blueZ(b))return false;}return true; }
 static bool reg(void *ctx,uint16_t id,const uint8_t *desc,uint16_t size)
 {
     struct otg_ble_hid *b=ctx;
-    if((id!=AOA_HID_ID_KEYBOARD && id!=AOA_HID_ID_MOUSE) || size<6)return false;
-    int n=id==AOA_HID_ID_MOUSE;
-    if(b->resident && b->app_registered)
-        return b->pending_size[n]==size && !memcmp(b->pending_desc[n],desc,size);
-    return reg_initial(ctx,id,desc,size);
+    int n=ble_input_index(id);
+    uint8_t collection[BLE_REPORT_MAP_MAX];
+    size_t length=ble_hogp_descriptor(id,desc,size,collection);
+    if (!length) return false;
+    if (b->app_registered)
+        return b->pending_size[n]==length && !memcmp(b->pending_desc[n],collection,length);
+    uint8_t *copy=malloc(length);
+    if (!copy) return false;
+    memcpy(copy,collection,length);
+    free(b->pending_desc[n]);
+    b->pending_desc[n]=copy;
+    b->pending_size[n]=(uint16_t)length;
+    /* The bridge and both resident paths register touch last. If an earlier
+     * attempt failed, finish receiving this client's set before publishing. */
+    if (n!=BLE_TOUCH) return true;
+    size_t total=0;
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+        if (!b->pending_desc[i]) return false;
+        total+=b->pending_size[i];
+    }
+    if (total>BLE_REPORT_MAP_MAX) return false;
+    uint8_t *map=malloc(total);
+    if (!map) return false;
+    size_t pos=0;
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+        memcpy(map+pos,b->pending_desc[i],b->pending_size[i]);
+        pos+=b->pending_size[i];
+    }
+    free(b->report_map);
+    b->report_map=map;
+    b->report_map_size=pos;
+    return register_blueZ(b);
 }
 
 /* Only coordinates may be replaced. Button, range and wheel transitions are
  * ordering barriers, including a release to zero buttons. Drag motion with
  * unchanged buttons can be coalesced just like hover motion. */
-static bool queue_pointer(struct otg_ble_hid *b, const uint8_t *data,
-                           uint16_t size, uint64_t now)
+static bool queue_motion(struct otg_ble_hid *b, int input, const uint8_t data[8], uint64_t now)
 {
-    bool motion = size == AOA_ABSOLUTE_MOUSE_REPORT_SIZE &&
-                  b->value_size[1] == size &&
-                  data[0] == b->values[1][0] &&
-                  data[1] == b->values[1][1] &&
-                  data[6] == 0 && data[7] == 0;
-    memcpy(b->values[1], data, size);
-    b->value_size[1] = size;
+    bool motion = ble_coordinate_motion(input,b->values[input],data);
+    memcpy(b->values[input], data, 8);
+    b->pending_input = input;
     if (motion && !take_motion_slot(&b->pointer_slot_ns, now, pointer_interval(b))) {
         b->pointer_pending = true;
         return false;
     }
     b->pointer_pending = false;
-    if (!motion) b->pointer_slot_ns = now;
+    if (!motion && input != BLE_KEYBOARD) b->pointer_slot_ns = now;
     return true;
 }
 
 static bool pointer_due(struct otg_ble_hid *b, uint64_t now)
 {
     if ((b->resident && !b->session_enabled) ||
-        !b->app_registered || !b->notifying[0] || !b->notifying[1] ||
+         !b->app_registered || !all_notifying(b) ||
         b->suspended) {
         b->pointer_pending = false;
         return false;
@@ -895,24 +964,13 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data,
                          uint16_t size)
 {
     struct otg_ble_hid *b = ctx;
-    if (id != AOA_HID_ID_KEYBOARD && id != AOA_HID_ID_MOUSE) {
+    if (!ble_valid_report(id,data,size) || !b->channel_ready) {
         return false;
     }
-    int i = id == AOA_HID_ID_MOUSE;
-    if ((b->resident && !b->session_enabled) ||
-        !b->app_registered || !b->notifying[0] || !b->notifying[1] ||
-        b->suspended || size > sizeof(b->values[i])) {
-        return false;
-    }
-    if (i) {
-        if (!queue_pointer(b, data, size, monotonic_ns())) {
-            return true;
-        }
-    } else {
-        memcpy(b->values[0], data, size);
-        b->value_size[0] = size;
-    }
-    changed(b, i);
+    int input = ble_input_index(id);
+    if (b->pointer_pending && (input != b->pending_input || !ble_coordinate_motion(input,b->values[input],data)))
+        changed(b,b->pending_input);
+    if (queue_motion(b,input,data,monotonic_ns())) changed(b,input);
     return true;
 }
 
@@ -932,7 +990,7 @@ static bool poll_ble(void *ctx)
     update_channel_state(b);
     latency_poll(b);
     if (pointer_due(b, monotonic_ns())) {
-        changed(b, 1);
+        changed(b, b->pending_input);
     }
     return b->app_registered;
 }
@@ -951,6 +1009,8 @@ static void close_ble(void *ctx)
 {
     struct otg_ble_hid *b=ctx;
     if (!b) return;
+    if (b->channel_ready) release_subscribed(b);
+    b->channel_ready=false;
     b->session_enabled=false;
     drain_directed_advertisement(b);
     (void)stop_advertisement(b);
@@ -1082,7 +1142,7 @@ void otg_ble_hid_destroy(struct otg_ble_hid *b)
     g_free(b->directed_owner);
     if (b->latency_fd>=0) close(b->latency_fd);
     if (b->hci_fd>=0) close(b->hci_fd);
-    for (unsigned i=0;i<2;i++) {
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
         free(b->pending_desc[i]);
         g_free(b->subscription_path[i]);
     }

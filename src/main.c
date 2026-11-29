@@ -392,7 +392,8 @@ static void usage(const char *prog)
              "      --ble-stop-service Stop an idle user service (loses GATT subscription continuity)\n"
              "      --width W         Deskflow/bridge screen width, 1..32767 (default %d)\n"
              "      --height H        Deskflow/bridge screen height, 1..32767 (default %d)\n"
-             "      --mouse-mode MODE absolute (default), relative, absolute-mouse or absolute-touch (AOA/UHID)\n"
+             "      --mouse-mode MODE AOA/UHID: absolute (default), relative, absolute-mouse or absolute-touch\n"
+             "                        BLE always uses absolute-touch (touchscreen left click and drag)\n"
              "      --absolute-per-axis  Scale each absolute axis for older Android\n"
              "      --sensitivity X   Absolute-mode motion multiplier, 1..10 (default 1)\n"
                "      --middle-button-action MODE home (default) or normal (Android Meta+Enter)\n"
@@ -1202,7 +1203,14 @@ int main(int argc, char **argv)
         fprintf(stderr, "sensitivity must be a number in 1..10\n");
         return 2;
     }
-    if ((opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) &&
+    if (!strcmp(opts.transport, "ble")) {
+        /* Older GUI profiles and command lines explicitly requested absolute. */
+        if (opts.mouse_mode != OTG_MOUSE_ABSOLUTE && opts.mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH) {
+            fprintf(stderr, "BLE requires --mouse-mode absolute-touch\n");
+            return 2;
+        }
+        opts.mouse_mode = OTG_MOUSE_ABSOLUTE_TOUCH;
+    } else if ((opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) &&
         strcmp(opts.transport, "uhid") && strcmp(opts.transport, "usb")) {
         fprintf(stderr, "--mouse-mode absolute-mouse and absolute-touch require --transport usb or uhid\n");
         return 2;
@@ -1430,8 +1438,8 @@ int main(int argc, char **argv)
     }
     if (!strcmp(opts.transport, "ble") && !opts.ble_service && !opts.ble_status && !opts.ble_stop_service && !opts.ble_restore &&
         (opts.ble_session || opts.ble_isolate || opts.serial || (opts.adb_serial && !(opts.audio || opts.clipboard || opts.unlock_adb_gate)) ||
-         opts.adapter_explicit || opts.mouse_mode != OTG_MOUSE_ABSOLUTE)) {
-        fprintf(stderr, "ERROR: Windows BLE supports default adapter and absolute pointer only; Linux service/isolation options and USB serial are unsupported\n");
+         opts.adapter_explicit)) {
+        fprintf(stderr, "ERROR: Windows BLE requires the default adapter and supports neither Linux service/isolation options nor a USB serial\n");
         return 2;
     }
 #ifdef _WIN32
@@ -1467,8 +1475,8 @@ int main(int argc, char **argv)
     }
     if(opts.ble_service || opts.ble_session) {
         if((opts.ble_service && (g_gui || opts.ble_session || opts.ble_isolate || opts.ble_restore || opts.serial || opts.adb_serial)) ||
-           (opts.ble_session && (opts.ble_restore || strcmp(opts.transport,"ble") || opts.mouse_mode!=OTG_MOUSE_ABSOLUTE))) {
-            fprintf(stderr,"ERROR: --ble-service is standalone; --ble-session requires --transport ble and absolute mouse mode\n");return 2;
+           (opts.ble_session && (opts.ble_restore || strcmp(opts.transport,"ble")))) {
+            fprintf(stderr,"ERROR: --ble-service is standalone; --ble-session requires --transport ble\n");return 2;
         }
 #ifdef OTG_HAVE_BLE
         if(opts.ble_service)return otg_ble_service_run(opts.adapter,opts.ble_legacy_handles,&g_stop);

@@ -73,11 +73,22 @@ int main()
     CHECK(!queue.push({3, {}, false, 1}));
 
     // Disconnect retains the provider, but must not replay queued presses.
-    queue_releases(queue, {3, 1, 123, 1, 234, 2, 1, 1}, 7, true);
-    CHECK(queue.size() == 3);
+    Report down{OTG_HID_ID_TOUCH, {1, 1, 0, 10, 0, 20, 0, 1}, false, 1};
+    queue.clear();
+    CHECK(queue.push(down));
+    for (int i = 0; i < 200; ++i) {
+        down.bytes[3] = static_cast<uint8_t>(i);
+        CHECK(queue.push(down));
+    }
+    CHECK(queue.size() == 2 && queue.pop().bytes[3] == 10 && queue.pop().bytes[3] == 199);
+    queue_releases(queue, {3, 1, 123, 1, 234, 2, 1, 1}, down.bytes, 7, true);
+    CHECK(queue.size() == 4);
     auto key_release = queue.pop();
     CHECK(key_release.id == 1 && key_release.epoch == 7);
     CHECK((key_release.bytes == std::array<uint8_t, 8>{}));
+    auto touch_up = queue.pop();
+    CHECK(touch_up.id == OTG_HID_ID_TOUCH && touch_up.bytes[0] == 1 && !touch_up.bytes[1] &&
+          touch_up.bytes[3] == 199 && !touch_up.bytes[7]);
     auto button_release = queue.pop();
     CHECK(button_release.id == 2 && button_release.bytes[0] == 2 && button_release.bytes[1] == 0);
     CHECK(button_release.bytes[2] == 123 && button_release.bytes[4] == 234);
@@ -85,14 +96,16 @@ int main()
     auto range_release = queue.pop();
     CHECK(range_release.bytes[0] == 0 && queue.empty());
     CHECK(queue.push(mouse(3, 1, 5)));
-    queue_releases(queue, {}, 8, false); // Link loss discards, later readiness releases first.
+    queue_releases(queue, {}, {}, 8, false); // Link loss discards, later readiness releases first.
     CHECK(queue.empty());
 
     const uint8_t desc[] = {0x05, 1, 0x09, 6, 0xa1, 1, 0xc0};
     std::vector<uint8_t> map;
     CHECK(append_descriptor(map, desc, sizeof(desc), 1));
-    CHECK(append_descriptor(map, desc, sizeof(desc), 2));
-    CHECK(map.size() == 18 && map[6] == 0x85 && map[7] == 1 && map[16] == 2);
+    const uint8_t touch_desc[] = {0x05, 0x0d, 0x09, 4, 0xa1, 1, 0x85, 1, 0xc0};
+    CHECK(append_descriptor(map, touch_desc, sizeof(touch_desc), OTG_HID_ID_TOUCH));
+    CHECK(map.size() == 18 && map[6] == 0x85 && map[7] == 1 && map[16] == OTG_HID_ID_TOUCH);
+    CHECK(!append_descriptor(map, desc, sizeof(desc), OTG_HID_ID_TOUCH));
     CHECK(!append_descriptor(map, nullptr, 0, 1));
     CHECK(!append_descriptor(map, desc, 3, 1));
     std::puts("PASS: bounded queue, move coalescing, input barriers, epochs and HOGP Report IDs");

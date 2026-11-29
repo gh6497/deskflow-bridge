@@ -27,6 +27,7 @@ extern "C" {
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <map>
 #include <set>
 #include <algorithm>
@@ -120,7 +121,7 @@ struct State {
     std::condition_variable cv;
     std::atomic<bool> stopping{false};
     bool ready = false, failed = false, closing = false, in_flight = false, worker_done = false;
-    bool suspended = false;
+    bool suspended = false, release_pending = false;
     uint64_t peer_address = 0, epoch = 0, link_generation = 0;
     std::chrono::microseconds state_interval = otg_ble_win_detail::fallback_state_interval;
     std::chrono::microseconds motion_interval = otg_ble_win_detail::fallback_motion_interval;
@@ -128,7 +129,8 @@ struct State {
     std::string waiting;
     std::string peer_name;
     otg_ble_win_detail::Queue queue;
-    std::array<uint8_t, 8> keyboard{}, pointer{}, last_mouse{};
+    std::array<std::array<uint8_t, 8>, BLE_INPUT_COUNT> values{};
+    std::array<uint8_t, 8> last_mouse{}, last_touch{};
     uint8_t leds = 0;
     std::vector<uint8_t> report_map;
     std::shared_ptr<Router> router;
@@ -195,6 +197,11 @@ template<class Bytes> static IBuffer buffer(const Bytes& bytes)
     return writer.DetachBuffer();
 }
 
+static IBuffer input_value(unsigned kind, const std::array<uint8_t, 8>& report)
+{
+    return buffer(array_view<const uint8_t>(report.data() + (kind == BLE_TOUCH), report.data() + report.size()));
+}
+
 /* Only the worker waits for WinRT operations. Cancellation/timeouts never
  * block Deskflow. Poll Status rather than reassigning the Completed delegate. */
 template<class Operation> static auto wait(const std::shared_ptr<State>& s,
@@ -229,17 +236,23 @@ static void invalidate(const std::shared_ptr<State>& s, const char *reason, bool
         changed = s->waiting != reason;
         s->waiting = reason;
         if (s->ready || force) {
+            if (s->ready) s->release_pending = true;
             s->ready = false;
             ++s->epoch;
             s->queue.clear();
-            s->keyboard = {};
-            s->pointer[0] = s->pointer[1] = 0;
-            s->pointer[6] = s->pointer[7] = 0;
-            s->last_mouse = s->pointer;
+            s->values = {};
+            s->last_mouse = {};
+            s->last_touch = {};
         }
     }
     s->cv.notify_all();
     if (changed) log("INFO", std::string("waiting: ") + reason);
+}
+
+static bool take_pending_release(const std::shared_ptr<State>& s)
+{
+    std::lock_guard<std::mutex> lock(s->mutex);
+    return std::exchange(s->release_pending, false);
 }
 
 static void fail(const std::shared_ptr<State>& s, const std::string& reason)
@@ -275,7 +288,7 @@ static fire_and_forget read_report(GattReadRequestedEventArgs args,
             {
                 std::lock_guard<std::mutex> lock(s->mutex);
                 if (address && (!s->peer_address || address == s->peer_address))
-                    value = kind == 0 ? buffer(s->keyboard) : kind == 1 ? buffer(s->pointer) :
+                    value = kind < BLE_INPUT_COUNT ? input_value(kind, s->values[kind]) :
                         buffer(std::array<uint8_t, 1>{s->leds});
             }
             if (!value) {
@@ -379,15 +392,16 @@ static fire_and_forget read_protocol_mode(GattReadRequestedEventArgs args,
 class Service {
     std::shared_ptr<State> s;
     GattServiceProvider provider{nullptr};
-    GattLocalCharacteristic keyboard{nullptr}, pointer{nullptr};
+    std::array<GattLocalCharacteristic, BLE_INPUT_COUNT> inputs{nullptr, nullptr, nullptr};
     GattLocalCharacteristic protocol_mode{nullptr};
     GattServiceProvider battery_provider{nullptr};
     BluetoothLEDevice peer{nullptr};
-    GattSubscribedClient key_client{nullptr}, pointer_client{nullptr};
+    using Clients = std::array<GattSubscribedClient, BLE_INPUT_COUNT>;
+    Clients clients{nullptr, nullptr, nullptr};
     BluetoothLEDevice::ConnectionStatusChanged_revoker connection_changed;
     Windows::Foundation::IAsyncOperation<GattClientNotificationResult> notification{nullptr};
     Clock::time_point notification_started{};
-    uint64_t sent_keyboard = 0, sent_pointer = 0;
+    std::array<uint64_t, BLE_INPUT_COUNT> sent{};
     hstring peer_id;
     Clock::time_point pairing_refresh{};
     Clock::time_point advertisement_retry{};
@@ -414,7 +428,7 @@ class Service {
 
     void prefer_low_latency()
     {
-        // Only called after live identity, pairing and both subscriptions pass.
+        // Only called after live identity, pairing and all subscriptions pass.
         // A request is held per phone even while its Deskflow session is idle.
         observe_connection();
         const auto now = Clock::now();
@@ -472,8 +486,18 @@ class Service {
         }
     }
 
-    bool multi_subscriber(uint64_t epoch, GattSubscribedClient& key, GattSubscribedClient& mouse,
-                          BluetoothLEDevice& resolved)
+    Clients subscribers_for(const hstring& id)
+    {
+        return {subscriber(inputs[BLE_KEYBOARD], id), subscriber(inputs[BLE_POINTER], id),
+                subscriber(inputs[BLE_TOUCH], id)};
+    }
+
+    static bool complete(const Clients& current)
+    {
+        return std::all_of(current.begin(), current.end(), [](const auto& client) { return bool(client); });
+    }
+
+    bool multi_subscriber(uint64_t epoch, Clients& current, BluetoothLEDevice& resolved)
     {
         using namespace otg_ble_win_detail;
         const auto now = Clock::now();
@@ -491,18 +515,18 @@ class Service {
             if (result == MetadataResult::complete) {
                 try {
                     auto device = operation.GetResults();
-                    auto current_key = subscriber(keyboard, resolving_id);
-                    auto current_mouse = subscriber(pointer, resolving_id);
+                    auto subscriptions = subscribers_for(resolving_id);
                     uint64_t target;
                     { std::lock_guard<std::mutex> lock(s->mutex); target = s->peer_address; }
-                    if (device && current_key && current_mouse &&
+                    if (device && complete(subscriptions) &&
                         device.ConnectionStatus() == BluetoothConnectionStatus::Connected &&
                         device.DeviceInformation().Pairing().IsPaired()) {
                         const auto address = device.BluetoothAddress();
                         if (address && (!target || target == address) && s->router->claim(address, s)) {
                             { std::lock_guard<std::mutex> lock(s->mutex); s->peer_address = address; }
                             s->router->bind(resolving_id, s);
-                            key = current_key; mouse = current_mouse; resolved = device;
+                            current = subscriptions;
+                            resolved = device;
                             resolve_retry.erase(std::wstring(resolving_id));
                             return true;
                         }
@@ -511,9 +535,9 @@ class Service {
             }
             resolve_retry[std::wstring(resolving_id)] = now + 1s;
         }
-        for (const auto& candidate : keyboard.SubscribedClients()) {
+        for (const auto& candidate : inputs[BLE_KEYBOARD].SubscribedClients()) {
             const auto id = candidate.Session().DeviceId().Id();
-            if (s->router->owned_by_other(id, s) || !subscriber(pointer, id) || !subscriber(keyboard, id)) continue;
+            if (s->router->owned_by_other(id, s) || !complete(subscribers_for(id))) continue;
             const auto retry = resolve_retry.find(std::wstring(id));
             if (retry != resolve_retry.end() && now < retry->second) continue;
             try {
@@ -618,15 +642,15 @@ class Service {
 public:
     explicit Service(std::shared_ptr<State> state, const Service *host = nullptr) : s(std::move(state))
     {
-        if (host) { keyboard = host->keyboard; pointer = host->pointer; protocol_mode = host->protocol_mode; }
+        if (host) { inputs = host->inputs; protocol_mode = host->protocol_mode; }
     }
 
     GattSubscribedClient subscriber(const GattLocalCharacteristic& c, const hstring& id)
     {
         GattSubscribedClient found{nullptr};
-        auto clients = c.SubscribedClients();
-        if (!s->router && clients.Size() != 1) return nullptr;
-        for (const auto& client : clients) {
+        auto subscribers = c.SubscribedClients();
+        if (!s->router && subscribers.Size() != 1) return nullptr;
+        for (const auto& client : subscribers) {
             if (client.Session().DeviceId().Id() != id) continue;
             if (found) return nullptr;
             found = client;
@@ -715,15 +739,16 @@ public:
         protocol_mode.WriteRequested([state](auto const&, auto const& args) {
             write_protocol_mode(args, state);
         });
-        keyboard = input(1, 0);
-        pointer = input(2, 1);
+        inputs[BLE_KEYBOARD] = input(AOA_HID_ID_KEYBOARD, BLE_KEYBOARD);
+        inputs[BLE_POINTER] = input(AOA_HID_ID_MOUSE, BLE_POINTER);
         auto led = characteristic(0x2a4d, GattCharacteristicProperties::Read |
             GattCharacteristicProperties::Write | GattCharacteristicProperties::WriteWithoutResponse);
         reference(led, 1, 2);
-        led.ReadRequested([state](auto const&, auto const& args) { read_report(args, state, 2); });
+        led.ReadRequested([state](auto const&, auto const& args) { read_report(args, state, BLE_INPUT_COUNT); });
         led.WriteRequested([state](auto const&, auto const& args) { write_value(args, state, false); });
         auto control = characteristic(0x2a4c, GattCharacteristicProperties::WriteWithoutResponse);
         control.WriteRequested([state](auto const&, auto const& args) { write_value(args, state, true); });
+        inputs[BLE_TOUCH] = input(OTG_HID_ID_TOUCH, BLE_TOUCH);
         try {
             auto battery = wait(s, GattServiceProvider::CreateAsync(uuid(0x180f)), "create battery service");
             if (battery.Error() == BluetoothError::Success) {
@@ -762,10 +787,11 @@ public:
     {
         observe_connection();
         uint64_t epoch;
+        bool suspended;
         {
             std::lock_guard<std::mutex> lock(s->mutex);
             if (s->failed || s->closing) return;
-            if (s->suspended) return;
+            suspended = s->suspended;
             epoch = s->epoch;
         }
         // Cancel() is not completion. Keep the old operation alive and never
@@ -779,40 +805,41 @@ public:
             }
             notification = nullptr; // old-session result is deliberately discarded
         }
-        auto keys = keyboard.SubscribedClients();
-        auto mice = pointer.SubscribedClients();
-        GattSubscribedClient key{nullptr}, mouse{nullptr};
+        // Losing one subscription can leave the other inputs held. Release
+        // only this verified phone's surviving channels, after any old send.
+        if (take_pending_release(s)) {
+            release();
+            return;
+        }
+        if (suspended) return;
+        Clients current{nullptr, nullptr, nullptr};
         BluetoothLEDevice resolved{nullptr};
         if (s->router) {
             // Once selected, use this phone's verified online object. Never
             // resolve every subscriber again in the notification worker.
             if (peer && !peer_id.empty()) {
-                key = subscriber(keyboard, peer_id);
-                mouse = subscriber(pointer, peer_id);
+                current = subscribers_for(peer_id);
             }
-            if (key && mouse && resolving) {
+            if (complete(current) && resolving) {
                 resolve_request.abandon([&] { resolving.Cancel(); });
                 resolve_request.step(Clock::now(), epoch,
                     resolving.Status() == Windows::Foundation::AsyncStatus::Started, [&] { resolving.Cancel(); });
                 if (!resolve_request.active()) resolving = nullptr;
             }
-            if (!key || !mouse) {
+            if (!complete(current)) {
                 invalidate(s, "waiting for verified phone subscriptions");
                 { std::lock_guard<std::mutex> lock(s->mutex); epoch = s->epoch; }
-                if (!multi_subscriber(epoch, key, mouse, resolved)) return;
+                if (!multi_subscriber(epoch, current, resolved)) return;
             }
-        } else if (keys.Size() == 1 && mice.Size() == 1) {
-            key = keys.GetAt(0); mouse = mice.GetAt(0);
+        } else {
+            auto keys = inputs[BLE_KEYBOARD].SubscribedClients();
+            if (keys.Size() == 1) current = subscribers_for(keys.GetAt(0).Session().DeviceId().Id());
         }
-        if (!key || !mouse) {
-            invalidate(s, "need exactly one keyboard and one pointer subscription");
+        if (!complete(current)) {
+            invalidate(s, "waiting for keyboard, pointer and touchscreen subscriptions from the same phone");
             return;
         }
-        auto id = key.Session().DeviceId().Id();
-        if (id != mouse.Session().DeviceId().Id()) {
-            invalidate(s, "keyboard and pointer subscribers differ");
-            return;
-        }
+        const auto id = current[BLE_KEYBOARD].Session().DeviceId().Id();
         if (resolved || !peer || peer_id != id) {
             if (s->router) {
                 std::lock_guard<std::mutex> lock(s->mutex);
@@ -835,7 +862,7 @@ public:
             }
             if (peer) {
                 auto state = s;
-                auto key_session = key.Session(), mouse_session = mouse.Session();
+                auto key_session = current[BLE_KEYBOARD].Session(), mouse_session = current[BLE_POINTER].Session();
                 connection_changed = peer.ConnectionStatusChanged(auto_revoke,
                     [state, key_session, mouse_session](auto const& device, auto const&) {
                         if (device.ConnectionStatus() != BluetoothConnectionStatus::Connected) {
@@ -886,16 +913,13 @@ public:
             return;
         }
         if (peer.ConnectionStatus() != BluetoothConnectionStatus::Connected) {
-            const auto reason = "phone disconnected; sessions keyboard=" + session_text(key.Session()) +
-                " pointer=" + session_text(mouse.Session());
+            const auto reason = "phone disconnected; sessions keyboard=" + session_text(current[BLE_KEYBOARD].Session()) +
+                " pointer=" + session_text(current[BLE_POINTER].Session());
             invalidate(s, reason.c_str());
             return;
         }
         if (s->router && !multi_pairing(epoch)) {
-            bool was_ready;
-            { std::lock_guard<std::mutex> lock(s->mutex); was_ready = s->ready; }
             invalidate(s, "waiting for fresh phone pairing verification");
-            if (was_ready) release(); // Only release this phone; metadata delays never fail the IPC endpoint.
             return;
         }
         if (!s->router && Clock::now() >= pairing_refresh) {
@@ -915,8 +939,9 @@ public:
             invalidate(s, "phone disconnected during pairing check");
             return;
         }
-        if (key.MaxNotificationSize() < 8 || mouse.MaxNotificationSize() < 8)
-            throw std::runtime_error("negotiated notification size is less than 8 bytes");
+        if (current[BLE_KEYBOARD].MaxNotificationSize() < 8 || current[BLE_POINTER].MaxNotificationSize() < 8 ||
+            current[BLE_TOUCH].MaxNotificationSize() < 7)
+            throw std::runtime_error("negotiated notification size is too small for the HID report");
         bool read_name;
         {
             std::lock_guard<std::mutex> lock(s->mutex);
@@ -937,13 +962,13 @@ public:
                 s->peer_address = address;
                 selected = true;
             }
-            key_client = key;
-            pointer_client = mouse;
+            clients = current;
             if (!s->ready) {
                 // Release reports precede ALL newly accepted Deskflow input.
                 s->queue.clear();
                 s->queue.push({1, {}, false, s->epoch});
                 s->queue.push({2, {}, false, s->epoch});
+                s->queue.push({OTG_HID_ID_TOUCH, {1}, false, s->epoch});
                 s->peer_name = std::move(peer_name);
                 s->ready = true;
                 s->waiting.clear();
@@ -956,8 +981,9 @@ public:
 
     void send(const otg_ble_win_detail::Report& report, Clock::time_point& next_notification)
     {
-        auto c = report.id == 1 ? keyboard : pointer;
-        auto selected = report.id == 1 ? key_client : pointer_client;
+        const int kind = ble_input_index(report.id);
+        auto c = inputs[kind];
+        auto selected = clients[kind];
         // Refresh snapshots are not authority to broadcast: always recheck
         // this characteristic and the live target immediately before sending.
         auto live = peer ? subscriber(c, peer_id) : GattSubscribedClient{nullptr};
@@ -972,21 +998,21 @@ public:
         }
         if (notification) throw std::runtime_error("attempt to overlap notifications");
         notification_started = Clock::now();
-        notification = c.NotifyValueAsync(buffer(report.bytes), live);
+        notification = c.NotifyValueAsync(input_value(kind, report.bytes), live);
         GattClientNotificationResult result{nullptr};
         try {
-            result = wait(s, notification, report.id == 1 ? "notify keyboard" : "notify pointer", 1500ms, report.epoch);
+            const char *names[] = {"notify keyboard", "notify pointer", "notify touchscreen"};
+            result = wait(s, notification, names[kind], 1500ms, report.epoch);
         } catch (const otg_ble_win_detail::WaitAborted& e) {
             size_t queued;
             { std::lock_guard<std::mutex> lock(s->mutex); queued = s->queue.size(); }
             log("WARN", std::string(e.what()) + " report=" + std::to_string(report.id) +
                 " flags/modifiers=" + std::to_string(report.bytes[0]) +
                 " buttons/reserved=" + std::to_string(report.bytes[1]) +
-                " queue=" + std::to_string(queued) + " sent-keyboard=" + std::to_string(sent_keyboard) +
-                " sent-pointer=" + std::to_string(sent_pointer) +
+                " queue=" + std::to_string(queued) + " sent-keyboard=" + std::to_string(sent[BLE_KEYBOARD]) +
+                " sent-pointer=" + std::to_string(sent[BLE_POINTER]) + " sent-touch=" + std::to_string(sent[BLE_TOUCH]) +
                 " device=" + (peer.ConnectionStatus() == BluetoothConnectionStatus::Connected ? "connected" : "disconnected") +
-                " keyboard-session=" + session_text(key_client.Session()) +
-                " pointer-session=" + session_text(pointer_client.Session()));
+                " session=" + session_text(selected.Session()));
             throw;
         }
         notification = nullptr;
@@ -995,11 +1021,10 @@ public:
             invalidate(s, "notification failed; waiting for phone", true);
             return;
         }
-        if (report.id == 1) ++sent_keyboard;
-        else ++sent_pointer;
+        ++sent[kind];
         std::lock_guard<std::mutex> lock(s->mutex);
         if (report.epoch == s->epoch) {
-            (report.id == 1 ? s->keyboard : s->pointer) = report.bytes;
+            s->values[kind] = report.bytes;
             next_notification = otg_ble_win_detail::next_notification_time(report, notification_started,
                 Clock::now(), s->motion_interval, s->state_interval);
         }
@@ -1022,12 +1047,13 @@ public:
             return;
         }
         notification = nullptr;
-        for (auto c : {keyboard, pointer}) {
+        for (unsigned kind = 0; kind < inputs.size(); ++kind) {
+            auto c = inputs[kind];
             if (!c) continue;
             try {
                 auto client = subscriber(c, peer_id);
                 if (!client) continue;
-                notification = c.NotifyValueAsync(buffer(std::array<uint8_t, 8>{}), client);
+                notification = c.NotifyValueAsync(input_value(kind, {}), client);
                 notification_started = Clock::now();
                 auto result = wait(s, notification, "final release", 250ms);
                 notification = nullptr;
@@ -1252,13 +1278,11 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
 {
     auto b = static_cast<otg_ble_win *>(ctx);
     try {
-        if ((id != 1 && id != 2) || b->registered != static_cast<unsigned>(id - 1) ||
-            !desc || size < 7 || (id == 1 && (desc[1] != 1 || desc[3] != 6)) ||
-            (id == 2 && (desc[1] != 0x0d || desc[3] != 1)) ||
+        if (b->registered >= BLE_INPUT_COUNT || id != ble_report_id(b->registered) ||
             !otg_ble_win_detail::append_descriptor(b->state->report_map, desc, size, static_cast<uint8_t>(id)))
             return false;
         ++b->registered;
-        if (id == 2) {
+        if (b->registered == BLE_INPUT_COUNT) {
             if (b->pipe_token.empty()) b->thread = std::thread(worker, b->state, nullptr);
             else b->thread = std::thread(remote_worker, b->state, b->pipe_token);
         }
@@ -1269,7 +1293,7 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
 static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
 {
     auto s = static_cast<otg_ble_win *>(ctx)->state;
-    if (!data || size != 8 || (id != 1 && id != 2)) return false;
+    if (!ble_valid_report(id, data, size)) return false;
     bool overflow = false;
     try {
         {
@@ -1279,6 +1303,7 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t si
             std::memcpy(report.bytes.data(), data, 8);
             overflow = !s->queue.push(report);
             if (id == 2 && !overflow) s->last_mouse = report.bytes;
+            if (id == OTG_HID_ID_TOUCH && !overflow) s->last_touch = report.bytes;
         }
         if (overflow) fail(s, "report queue overflow; closing transport rather than dropping input transitions");
         s->cv.notify_all();
@@ -1313,7 +1338,7 @@ static void close_transport(void *ctx)
             s->remote_release = true;
             s->remote_idle = false;
         } else {
-            otg_ble_win_detail::queue_releases(s->queue, s->last_mouse, s->epoch, s->ready && !s->failed);
+            otg_ble_win_detail::queue_releases(s->queue, s->last_mouse, s->last_touch, s->epoch, s->ready && !s->failed);
         }
         s->cv.notify_all();
         s->cv.wait_for(lock, 2s, [&] {
@@ -1359,7 +1384,7 @@ extern "C" void otg_ble_win_release_inputs(otg_ble_win *b)
         s->remote_release = true;
         s->remote_idle = false;
     } else {
-        otg_ble_win_detail::queue_releases(s->queue, s->last_mouse, s->epoch,
+        otg_ble_win_detail::queue_releases(s->queue, s->last_mouse, s->last_touch, s->epoch,
                                          s->ready && !s->failed && !s->closing);
     }
     s->cv.notify_all();

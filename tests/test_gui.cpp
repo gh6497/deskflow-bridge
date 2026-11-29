@@ -1165,6 +1165,12 @@ private slots:
         session.start(options);
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QCOMPARE(session.statusMessage(), qtTrId("otg.multi.stop_single_service"));
+        for (const auto *oldProfile : {"old-stylus", "old-touchpad"}) {
+            qputenv("OTG_TEST_BLE_STATUS", oldProfile);
+            session.start(options);
+            QTRY_COMPARE(session.state(), Session::State::Idle);
+            QCOMPARE(session.statusMessage(), qtTrId("otg.ble.touch_service_required"));
+        }
         qputenv("OTG_TEST_BLE_STATUS", "directed");
         options.bleLegacyHandles = true;
         session.start(options);

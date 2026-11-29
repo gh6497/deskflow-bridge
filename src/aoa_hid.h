@@ -23,9 +23,7 @@
 
 #include <libusb-1.0/libusb.h>
 
-/* AOA HID accessory IDs (must be unique per registered HID device). */
-#define AOA_HID_ID_KEYBOARD 1
-#define AOA_HID_ID_MOUSE    2
+#include "hid_report_ids.h"
 
 #define AOA_KEYBOARD_REPORT_SIZE 8
 #define AOA_MOUSE_REPORT_SIZE    5

@@ -30,9 +30,18 @@ struct Fake {
 static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_t size)
 {
     auto& f = *static_cast<Fake *>(ctx);
-    CHECK(id == ++f.registered);
-    CHECK(id != 2 || (desc[1] == 0x0d && desc[3] == 1));
-    return append_descriptor(f.map, desc, size, static_cast<uint8_t>(id));
+    CHECK(f.registered < BLE_INPUT_COUNT && id == ble_report_id(f.registered++));
+    CHECK(id != 2 || (desc[1] == 0x0d && desc[3] == 1 && desc[7] == 0x21));
+    const auto start = f.map.size();
+    if (!append_descriptor(f.map, desc, size, static_cast<uint8_t>(id))) return false;
+    if (id == AOA_HID_ID_MOUSE) {
+        // 4.14 consumes Touch Pad X/Y as MT finger input. The Puck must get
+        // its own Digitizers usage page inside a pass-through application.
+        const uint8_t prefix[] = {5, 0x0c, 9, 1, 0xa1, 1, 0x85, 2, 5, 0x0d, 9, 0x21, 0xa1, 0};
+        CHECK(f.map.size() >= start + sizeof(prefix));
+        CHECK(!std::memcmp(f.map.data() + start, prefix, sizeof(prefix)));
+    }
+    return true;
 }
 static bool send(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
 {
@@ -52,8 +61,8 @@ int main()
     const uint16_t cornerX = static_cast<uint16_t>(1079U * 32767U / 2339U);
     otg_bridge bridge;
     const otg_hid_transport_ops ops = {register_report, send, poll, ready, close, nullptr};
-    CHECK(otg_bridge_open_transport(&bridge, &ops, &f, 1080, 2340, OTG_MOUSE_ABSOLUTE) == 0);
-    CHECK(f.registered == 2 && f.map[6] == 0x85 && f.map[7] == 1);
+    CHECK(otg_bridge_open_transport(&bridge, &ops, &f, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH) == 0);
+    CHECK(f.registered == 3 && f.map[6] == 0x85 && f.map[7] == 1 && f.map.size() <= 512);
     CHECK(!otg_bridge_ready(&bridge));
     otg_bridge_enter(&bridge, 10, 20, 0);
     otg_bridge_key(&bridge, 'a', true);
@@ -76,15 +85,21 @@ int main()
     otg_bridge_mouse_wheel(&bridge, 0, 120);
     otg_bridge_leave(&bridge);
     auto move = f.queue.pop();
+    CHECK(move.id == AOA_HID_ID_MOUSE && move.bytes[0] == 2 && move.bytes[1] == 0);
     CHECK(move.bytes[2] == static_cast<uint8_t>(cornerX) &&
         move.bytes[3] == static_cast<uint8_t>(cornerX >> 8) &&
         move.bytes[4] == 0xff && move.bytes[5] == 0x7f);
     auto down = f.queue.pop();
-    CHECK(down.bytes[0] == 3 && down.bytes[1] == 1 &&
-        down.bytes[2] == static_cast<uint8_t>(cornerX));
+    CHECK(down.id == OTG_HID_ID_TOUCH && down.bytes[1] == 1 && down.bytes[7] == 1 &&
+          down.bytes[3] == 0xff && down.bytes[4] == 0x7f && down.bytes[5] == 0xff && down.bytes[6] == 0x7f);
+    auto hover = f.queue.pop();
+    CHECK(hover.id == 2 && hover.bytes[0] == 2 && !hover.bytes[1]);
     CHECK(f.queue.pop().bytes[2] == 4); // a down remains before a up
     CHECK(f.queue.pop().bytes[2] == 0);
+    CHECK(f.queue.pop().id == OTG_HID_ID_TOUCH); // Contact maintained during wheel input.
     CHECK(f.queue.pop().bytes[6] == 1);
+    auto up = f.queue.pop();
+    CHECK(up.id == OTG_HID_ID_TOUCH && up.bytes[1] == 0 && up.bytes[7] == 0);
     CHECK(f.queue.pop().bytes[1] == 0); // buttons released before ending range
     CHECK(f.queue.pop().bytes[0] == 0);
     CHECK(f.queue.empty());

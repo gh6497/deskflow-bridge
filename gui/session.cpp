@@ -258,7 +258,7 @@ static const char *connectionOptionsError(const ConnectionOptions &options)
     if (options.mouseMode != "absolute" && options.mouseMode != "relative" &&
         options.mouseMode != "absolute-mouse" && options.mouseMode != "absolute-touch")
         return "otg.error.mouse_mode";
-    if (ble && options.mouseMode != "absolute")
+    if (ble && options.mouseMode != "absolute" && options.mouseMode != "absolute-touch")
         return "otg.error.ble_mouse_mode";
     if (options.mouseMode == "relative" && options.absolutePerAxis)
         return "otg.error.relative_per_axis";
@@ -422,6 +422,10 @@ void Session::prepareBle(bool started, int attempts)
             }
             if (status.value("legacyHandles").toBool() != m_options.bleLegacyHandles) {
                 fail("otg.ble.handle_layout_mismatch");
+                return;
+            }
+            if (!status.value("touchHover").toBool()) {
+                fail("otg.ble.touch_service_required");
                 return;
             }
             if (m_directedBle && !m_bleLaunch) {
@@ -668,7 +672,7 @@ void Session::launchBridge()
     QStringList args = {"--gui", "--host", m_options.manageServer ? "127.0.0.1" : m_options.host,
                     "--port", QString::number(m_options.port), "--name", m_options.phone,
                      "--width", QString::number(m_options.width),
-                      "--height", QString::number(m_options.height), "--mouse-mode", m_options.mouseMode,
+                      "--height", QString::number(m_options.height), "--mouse-mode", ble ? "absolute-touch" : m_options.mouseMode,
                       "--sensitivity", QString::number(m_options.motionMultiplier, 'f', 2),
                      "--middle-button-action", m_options.middleButtonAction,
                       "--right-button-action", m_options.rightButtonAction,

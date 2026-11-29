@@ -20,7 +20,7 @@
  * HID transport contract.  The bridge owns the report state and encoding;
  * transports only publish descriptors and deliver complete input reports.
  * `ready` is deliberately separate from a successful open: BLE is not ready
- * until the phone has subscribed to both input characteristics.
+ * until the phone has subscribed to all its input characteristics.
  */
 struct otg_hid_transport_ops {
     bool (*register_report)(void *ctx, uint16_t id,
@@ -38,8 +38,6 @@ enum otg_mouse_mode {
     OTG_MOUSE_ABSOLUTE_MOUSE,
     OTG_MOUSE_ABSOLUTE_TOUCH,
 };
-
-#define OTG_HID_ID_TOUCH 4
 
 enum otg_middle_button_action {
     OTG_MIDDLE_BUTTON_NORMAL,

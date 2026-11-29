@@ -105,6 +105,7 @@ static GVariant *invoke_from(struct otg_ble_hid *b,GDBusConnection *caller,const
     g_dbus_connection_call(caller,g_dbus_connection_get_unique_name(b->bus),path,
         iface,method_name,args,NULL,0,1000,NULL,call_finished,&call);
     while(!call.done)g_main_context_iteration(NULL,TRUE);
+    if (success && call.error) fprintf(stderr,"%s %s.%s: %s\n",path,iface,method_name,call.error->message);
     CHECK(success ? call.result!=NULL : call.error!=NULL);
     g_clear_error(&call.error);
     return call.result;
@@ -158,6 +159,7 @@ static void test_automatic_peer(GDBusConnection *bus, struct mock_bluez *mock)
     observe_devices(&b,mock,1,1,true);
     start_notify(&b,0);
     start_notify(&b,1);
+    start_notify(&b,BLE_TOUCH);
     CHECK(!b.channel_ready && !b.peer_address[0]);
     observe_devices(&b,mock,1,0,true);
     CHECK(b.channel_ready && !strcmp(b.peer_address,"AA:BB:CC:DD:EE:FF"));
@@ -214,6 +216,7 @@ static void test_mixed_links(GDBusConnection *bus,struct mock_bluez *mock)
     acquire_and_start(&b,mock,ROOT "/hid/keys",phone,"LE");
     CHECK(!b.peer_address[0]);
     acquire_and_start(&b,mock,ROOT "/hid/pointer",phone,"LE");
+    acquire_and_start(&b,mock,ROOT "/hid/touch",phone,"LE");
     update_channel_state(&b);
     CHECK(!b.channel_ready && !b.peer_address[0]);
     observe_devices(&b,mock,3,0,true);
@@ -269,7 +272,7 @@ static int get_report_fd(struct otg_ble_hid *b,GDBusConnection *caller,const cha
 {
     struct acquired_fd a={0};
     g_dbus_connection_call_with_unix_fd_list(caller,g_dbus_connection_get_unique_name(b->bus),
-        n?ROOT "/hid/pointer":ROOT "/hid/keys","org.bluez.GattCharacteristic1","AcquireNotify",
+        path_for(&(struct ble_object){b,BLE_REPORT,(int)n}),"org.bluez.GattCharacteristic1","AcquireNotify",
         g_variant_new("(@a{sv})",device_options(phone)),G_VARIANT_TYPE("(hq)"),0,1000,NULL,NULL,got_fd,&a);
     while(!a.done)g_main_context_iteration(NULL,TRUE);
     if (!a.reply) return -1;
@@ -284,6 +287,12 @@ static void expect_report(int fd,const uint8_t expected[8])
 {
     uint8_t data[9];
     CHECK(recv(fd,data,sizeof(data),MSG_DONTWAIT)==8 && !memcmp(data,expected,8));
+}
+
+static void expect_touch(int fd,const uint8_t bridge_report[8])
+{
+    uint8_t data[8];
+    CHECK(recv(fd,data,sizeof(data),MSG_DONTWAIT)==7 && !memcmp(data,bridge_report+1,7));
 }
 
 static void finish_advertisement_call(struct otg_ble_hid *hid, enum adv_operation operation)
@@ -312,6 +321,7 @@ static void test_directed_advertisement(GDBusConnection *bus,struct mock_bluez *
     fake_links=(struct link_snapshot){.le_count=1,.entries={{"AA:BB:CC:DD:EE:FF",5,true}}};
     observe_devices(&hid,mock,1,0,false);
     int keys=get_report_fd(&hid,mock->bus,peer,0),pointer=get_report_fd(&hid,mock->bus,peer,1);
+    int touch=get_report_fd(&hid,mock->bus,peer,BLE_TOUCH);CHECK(touch>=0);
     CHECK(keys>=0 && pointer>=0 && directed_poll(&hid) && first->ready && hid.adv_rearm);
     const uint8_t neutral[8]={0},key[8]={0,0,30};
     expect_report(keys,neutral);expect_report(pointer,neutral);
@@ -338,6 +348,7 @@ static void test_directed_advertisement(GDBusConnection *bus,struct mock_bluez *
     observe_devices(&hid,mock,3,0,false);
     const char *other="/org/bluez/hci0/dev_11_22_33_44_55_66";
     int other_keys=get_report_fd(&hid,mock->bus,other,0),other_pointer=get_report_fd(&hid,mock->bus,other,1);
+    int other_touch=get_report_fd(&hid,mock->bus,other,BLE_TOUCH);CHECK(other_touch>=0);
     CHECK(other_keys>=0 && other_pointer>=0 && directed_poll(&hid) && first->ready && second->ready);
     expect_report(other_keys,neutral);expect_report(other_pointer,neutral);
     poll_directed_advertisement(&hid,hid.adv_next_ns);
@@ -367,7 +378,7 @@ static void test_directed_advertisement(GDBusConnection *bus,struct mock_bluez *
     CHECK(hid.adv_operation==ADV_NONE && !hid.adv_rearm && !hid.adv_registered && hid.app_registered);
     CHECK(g_atomic_int_get(&mock->advertised)==started+3 && g_atomic_int_get(&mock->stopped)==stopped+4);
     CHECK(g_atomic_int_get(&mock->unregistered)==gatt_removed);
-    close(keys);close(pointer);close(other_keys);close(other_pointer);
+    close(keys);close(pointer);close(touch);close(other_keys);close(other_pointer);close(other_touch);
     close_ble(&hid);directed_free(first);directed_free(second);g_free(hid.directed_owner);
     g_clear_object(&hid.devices);
 }
@@ -391,6 +402,9 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(ak>=0 && bp>=0 && directed_poll(&hid) && !one->ready && !two->ready);
     CHECK(otg_ble_route_waiting_for_subscriptions(one) && otg_ble_route_waiting_for_subscriptions(two));
     int ap=get_report_fd(&hid,mock->bus,a,1),bk=get_report_fd(&hid,mock->bus,b,0);
+    int bt=get_report_fd(&hid,mock->bus,b,BLE_TOUCH);
+    CHECK(bt>=0 && directed_poll(&hid) && !one->ready && two->ready);
+    int at=get_report_fd(&hid,mock->bus,a,BLE_TOUCH);CHECK(at>=0);
     CHECK(directed_poll(&hid) && one->ready && two->ready);
     char *one_name=otg_ble_route_dup_peer_name(&hid,one);
     char *two_name=otg_ble_route_dup_peer_name(&hid,two);
@@ -399,6 +413,11 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(!otg_ble_route_waiting_for_subscriptions(one) && !otg_ble_route_waiting_for_subscriptions(two));
     uint8_t neutral[8]={0},key[8]={0,0,30},drag[8]={3,1,32,0,42};
     expect_report(ak,neutral);expect_report(ap,neutral);expect_report(bk,neutral);expect_report(bp,neutral);
+    expect_touch(at,neutral);expect_touch(bt,neutral);
+    uint8_t contact[8]={1,1,0,32,0,42,0,1};
+    otg_ble_route_send(one,OTG_HID_ID_TOUCH,contact);
+    expect_touch(at,contact);
+    struct pollfd other_touch={bt,POLLIN,0};CHECK(!poll(&other_touch,1,0));
     otg_ble_route_send(one,1,key);otg_ble_route_send(two,2,drag);
     expect_report(ak,key);expect_report(bp,drag);
     struct pollfd silent[]={{bk,POLLIN,0},{ap,POLLIN,0}};CHECK(!poll(silent,2,0));
@@ -412,6 +431,8 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(ck>=0 && cp>=0 && !otg_ble_route_claim_discovered(&hid));
     observe_devices(&hid,mock,11,0,true); /* Pairing resolves the same handle's private address. */
     CHECK(directed_poll(&hid));
+    CHECK(!otg_ble_route_claim_discovered(&hid));
+    int ct=get_report_fd(&hid,mock->bus,c,BLE_TOUCH);CHECK(ct>=0);
     struct otg_ble_route *three=otg_ble_route_claim_discovered(&hid);
     CHECK(three && !strcmp(otg_ble_route_identity(three),"22:33:44:55:66:77"));
     char *three_name=otg_ble_route_dup_peer_name(&hid,three);
@@ -423,7 +444,7 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(!poll(silent,2,0));
     otg_ble_route_unbind(three);expect_report(ck,neutral);expect_report(cp,neutral);
     CHECK(directed_poll(&hid) && !otg_ble_route_claim_discovered(&hid));
-    close(ck);close(cp);fake_links.le_count=2;
+    close(ck);close(cp);close(ct);fake_links.le_count=2;
     observe_devices(&hid,mock,3,0,true);
     CHECK(directed_poll(&hid) && !otg_ble_route_claim_discovered(&hid));
     /* The same bonded phone returns on a reused controller handle. */
@@ -433,13 +454,15 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     cp=get_report_fd(&hid,mock->bus,c,1);
     CHECK(cp>=0 && !otg_ble_route_claim_discovered(&hid));
     ck=get_report_fd(&hid,mock->bus,c,0);
-    CHECK(ck>=0 && otg_ble_route_claim_discovered(&hid)==three);
+    CHECK(ck>=0 && !otg_ble_route_claim_discovered(&hid));
+    ct=get_report_fd(&hid,mock->bus,c,BLE_TOUCH);
+    CHECK(ct>=0 && otg_ble_route_claim_discovered(&hid)==three);
     CHECK(directed_poll(&hid) && three->ready && !otg_ble_route_claim_discovered(&hid));
     expect_report(ck,neutral);expect_report(cp,neutral);
     otg_ble_route_send(three,1,key);expect_report(ck,key);
     CHECK(one->ready && two->ready && !poll(silent,2,0));
     otg_ble_route_unbind(three);expect_report(ck,neutral);expect_report(cp,neutral);
-    close(ck);close(cp);fake_links.le_count=2;
+    close(ck);close(cp);close(ct);fake_links.le_count=2;
     observe_devices(&hid,mock,3,0,true);
     otg_ble_route_enable_discovery(&hid,false);
     GVariant *read=invoke_from(&hid,mock->bus,ROOT "/hid/keys","org.bluez.GattCharacteristic1","ReadValue",
@@ -456,12 +479,14 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
         g_variant_new("(@ay@a{sv})",bytes(&suspend,1),device_options(a)),true);g_variant_unref(read);
     CHECK(directed_poll(&hid) && !one->ready && two->ready);
     expect_report(ak,neutral);expect_report(ap,neutral);
+    expect_touch(at,neutral); /* Suspend releases only this phone's held contact. */
+    CHECK(!poll(&other_touch,1,0));
     /* Per-client pacing can merge drag coordinates; a scroll must flush the
      * final drag position and then arrive as a separate packet. */
     uint8_t move[8]={3,1,53,0,42},scroll[8]={3,1,53,0,42,0,1};
     otg_ble_route_send(two,2,move);otg_ble_route_send(two,2,scroll);
     expect_report(bp,move);expect_report(bp,scroll);
-    close(ak);close(ap);
+    close(ak);close(ap);close(at);
     CHECK(directed_poll(&hid) && !one->ready && two->ready && one->generation);
     CHECK(!memcmp(two->value[1],scroll,8));
     otg_ble_route_send(one,1,key);otg_ble_route_send(two,1,key);expect_report(bk,key);
@@ -470,6 +495,7 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     fake_links.entries[0].handle++;
     ak=get_report_fd(&hid,mock->bus,a,0);CHECK(ak>=0);
     ap=get_report_fd(&hid,mock->bus,a,1);CHECK(ap>=0);
+    at=get_report_fd(&hid,mock->bus,a,BLE_TOUCH);CHECK(at>=0);
     CHECK(directed_poll(&hid) && !one->ready && two->ready);
     CHECK(!invoke_from(&hid,mock->bus,ROOT "/hid/keys","org.bluez.GattCharacteristic1","ReadValue",
         g_variant_new("(@a{sv})",device_options(a)),false));
@@ -480,7 +506,7 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(!one->ready && two->ready && !memcmp(two->value[1],scroll,8));
     links_available=false;CHECK(directed_poll(&hid) && !two->ready && two->fd[0]<0);
     links_available=true;
-    close(ak);close(ap);close(bk);close(bp);
+    close(ak);close(ap);close(at);close(bk);close(bp);close(bt);
     otg_ble_route_unbind(two);CHECK(otg_ble_hid_set_session(&hid,false));
     close_ble(&hid);directed_free(one);directed_free(two);directed_free(three);g_free(hid.directed_owner);
     g_free(hid.peer_path);g_clear_object(&hid.devices);
@@ -504,38 +530,53 @@ int main(void)
     b.original_alias=g_strdup(mock.alias);
     node_info=g_dbus_node_info_new_for_xml(xml,NULL);CHECK(node_info);
     CHECK(register_objects(&b));
-    GVariant *advertisement=props(&b.objects[11],"org.bluez.LEAdvertisement1");
+    GVariant *advertisement=props(&b.objects[BLE_OBJECT_COUNT-1],"org.bluez.LEAdvertisement1");
     const char *local_name=NULL;
     CHECK(g_variant_lookup(advertisement,"LocalName","&s",&local_name) &&
           !strcmp(local_name,"original-host"));
     g_variant_unref(advertisement);
-    uint8_t map[]={1,2,3,4,5,6,7,8};b.report_map=map;b.report_map_size=sizeof(map);
+    b.resident=true;b.adapter="hci0";b.adapter_path="/org/bluez/hci0";
+    const uint8_t keys_desc[]={5,1,9,6,0xa1,1,0xc0};
+    const uint8_t puck_desc[]={5,0x0d,9,1,0xa1,1,9,0x21,0xc0};
+    const uint8_t touch_desc[]={5,0x0d,9,4,0xa1,1,0x85,1,0xc0};
+    CHECK(reg(&b,1,keys_desc,sizeof(keys_desc)) && reg(&b,2,puck_desc,sizeof(puck_desc)));
+    CHECK(!b.app_registered && reg(&b,OTG_HID_ID_TOUCH,touch_desc,sizeof(touch_desc)) && b.app_registered);
+    const uint8_t map[]={5,1,9,6,0xa1,1,0x85,1,0xc0, 5,0x0c,9,1,0xa1,1,0x85,2,5,0x0d,9,0x21,0xc0,
+                         5,0x0d,9,4,0xa1,1,0x85,OTG_HID_ID_TOUCH,0xc0};
+    CHECK(b.report_map_size==sizeof(map) && !memcmp(b.report_map,map,sizeof(map)));
     GVariant *result=invoke(&b,ROOT,"org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,true);
     GVariant *objects=g_variant_get_child_value(result,0);
-    CHECK(g_variant_n_children(objects)==10);g_variant_unref(objects);g_variant_unref(result);
+    CHECK(g_variant_n_children(objects)==12);g_variant_unref(objects);g_variant_unref(result);
     result=invoke(&b,ROOT "/hid/keys","org.freedesktop.DBus.Properties","GetAll",
         g_variant_new("(s)","org.bluez.GattCharacteristic1"),true);
     GVariant *props_value=g_variant_get_child_value(result,0);guint16 handle=0;
     CHECK(g_variant_lookup(props_value,"Handle","q",&handle) && handle==0x106);
     g_variant_unref(props_value);g_variant_unref(result);
     b.legacy_handles=true;
-    for(unsigned report=0;report<2;report++) {
-        result=invoke(&b,report?ROOT "/hid/pointer":ROOT "/hid/keys",
+    for(unsigned report=0;report<BLE_INPUT_COUNT;report++) {
+        result=invoke(&b,path_for(&(struct ble_object){&b,BLE_REPORT,(int)report}),
             "org.freedesktop.DBus.Properties","GetAll",
             g_variant_new("(s)","org.bluez.GattCharacteristic1"),true);
         props_value=g_variant_get_child_value(result,0);
         /* Truncating a low value handle on an older host preserves its CCCD lookup. */
         CHECK(g_variant_lookup(props_value,"Handle","q",&handle));
-        CHECK(handle==(report?0x004a:0x0046) && (uint8_t)handle==handle);
+        const uint16_t expected[]={0x0046,0x004a,0x0053};
+        CHECK(handle==expected[report] && (uint8_t)handle==handle);
         g_variant_unref(props_value);g_variant_unref(result);
     }
     b.legacy_handles=false;
+    result=invoke(&b,ROOT "/hid/touch/reference","org.bluez.GattDescriptor1","ReadValue",
+                  g_variant_new("(@a{sv})",g_variant_new_array(G_VARIANT_TYPE("{sv}"),NULL,0)),true);
+    GVariant *ref=g_variant_get_child_value(result,0);gsize ref_size=0;
+    const uint8_t *ref_bytes=g_variant_get_fixed_array(ref,&ref_size,1);
+    CHECK(ref_size==2 && ref_bytes[0]==OTG_HID_ID_TOUCH && ref_bytes[1]==1);
+    g_variant_unref(ref);g_variant_unref(result);
     result=read_at(&b,ROOT "/hid/map",3,true);
     GVariant *value=g_variant_get_child_value(result,0);gsize size;
     const uint8_t *data=g_variant_get_fixed_array(value,&size,1);
-    CHECK(size==5 && !memcmp(data,map+3,5));g_variant_unref(value);g_variant_unref(result);
-    result=read_at(&b,ROOT "/hid/map",8,true);g_variant_unref(result);
-    CHECK(!read_at(&b,ROOT "/hid/map",9,false));
+    CHECK(size==sizeof(map)-3 && !memcmp(data,map+3,size));g_variant_unref(value);g_variant_unref(result);
+    result=read_at(&b,ROOT "/hid/map",sizeof(map),true);g_variant_unref(result);
+    CHECK(!read_at(&b,ROOT "/hid/map",sizeof(map)+1,false));
     result=read_at(&b,ROOT "/hid/keys",0,true);
     value=g_variant_get_child_value(result,0);data=g_variant_get_fixed_array(value,&size,1);
     CHECK(size==8 && data[2]==0);g_variant_unref(value);g_variant_unref(result);
@@ -546,19 +587,25 @@ int main(void)
     write_byte(&b,ROOT "/hid/keys",4,false);
     /* Real private D-Bus lifecycle: session teardown removes advertising, not
      * the registered GATT service; a second session needs no new StartNotify. */
-    b.resident=true;b.adapter="hci0";b.adapter_path="/org/bluez/hci0";
-    CHECK(register_blueZ(&b));CHECK(b.app_registered && !b.adv_registered);
+    CHECK(b.app_registered && !b.adv_registered);
     CHECK(otg_ble_hid_set_session(&b,true));
     CHECK(!strcmp(mock.alias,"original-host"));
     b.peer_connected=true;update_channel_state(&b);CHECK(!b.channel_ready);
     result=invoke(&b,ROOT "/hid/keys","org.bluez.GattCharacteristic1","StartNotify",NULL,true);g_variant_unref(result);
     result=invoke(&b,ROOT "/hid/pointer","org.bluez.GattCharacteristic1","StartNotify",NULL,true);g_variant_unref(result);
+    update_channel_state(&b);CHECK(!b.channel_ready);
+    result=invoke(&b,ROOT "/hid/touch","org.bluez.GattCharacteristic1","StartNotify",NULL,true);g_variant_unref(result);
     update_channel_state(&b);CHECK(b.channel_ready);
+    const uint8_t down[8]={1,1,0,35,12,44,8,1};
+    CHECK(send_report(&b,OTG_HID_ID_TOUCH,down,sizeof(down)));
+    result=read_at(&b,ROOT "/hid/touch",0,true);
+    value=g_variant_get_child_value(result,0);data=g_variant_get_fixed_array(value,&size,1);
+    CHECK(size==7 && !memcmp(data,down+1,size));g_variant_unref(value);g_variant_unref(result);
     b.values[0][2]=4;b.values[1][1]=1;b.pointer_pending=true;
     CHECK(otg_ble_hid_set_session(&b,false));
     CHECK(b.app_registered && !b.adv_registered && !b.channel_ready);
     CHECK(b.notifying[0] && b.notifying[1]);
-    CHECK(!b.values[0][2] && !b.values[1][1] && !b.pointer_pending);
+    CHECK(!b.values[0][2] && !b.values[1][1] && !b.values[BLE_TOUCH][7] && !b.pointer_pending);
     CHECK(!g_atomic_int_get(&mock.unregistered));
     CHECK(otg_ble_hid_set_session(&b,true));CHECK(b.channel_ready);
     CHECK(g_atomic_int_get(&mock.registered)==1 && g_atomic_int_get(&mock.advertised)==2);
@@ -608,6 +655,8 @@ int main(void)
     CHECK(!result);
     close_ble(&b);
     CHECK(g_atomic_int_get(&mock.unregistered)==1);
+    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) free(b.pending_desc[i]);
+    free(b.report_map);
     g_free(b.original_alias);
     g_clear_object(&b.devices);g_free(b.peer_path);
     test_mixed_links(b.bus,&mock);

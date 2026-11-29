@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "ble_session.h"
 #include "ble_hid.h"
+#include "ble_reports.h"
 #include <glib.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -29,7 +30,8 @@ static const char *recovery_base="/run";
 enum operation {
     ATTACH=1, REGISTER, REPORT, POLL_SESSION, DETACH, STATUS, REPLY, SELECT_PEER,
     STOP_SERVICE, ATTACH_LEGACY, STATUS_WITH_LAYOUT, ATTACH_DIRECTED, ATTACH_DIRECTED_BLE_ONLY,
-    GET_IDENTITY, ATTACH_DIRECTED_DISCOVERY, POLL_DIRECTED_SESSION, GET_IDENTITY_WITH_NAME
+    GET_IDENTITY, ATTACH_DIRECTED_DISCOVERY, POLL_DIRECTED_SESSION, GET_IDENTITY_WITH_NAME,
+    ATTACH_TOUCH, ATTACH_TOUCH_DIRECTED, ATTACH_TOUCH_DISCOVERY
 };
 #define STATUS_READY 1u
 #define STATUS_LEGACY_HANDLES 2u
@@ -38,6 +40,10 @@ enum operation {
 #define STATUS_DISCOVERY 16u
 #define STATUS_WAITING_FOR_SUBSCRIPTIONS 32u
 #define STATUS_IDENTITY_WITH_NAME 64u
+#define STATUS_TOUCH 128u
+/* Bit 0 of the attach ID selects low handles. Old touch-click services
+ * reject bit 1, preventing a new client from reusing their touchpad map. */
+#define TOUCH_HOVER_LAYOUT 2u
 #define BLE_NAME_MAX_BYTES 248
 /* Local native ABI only. Version and datagram length are always checked. */
 struct message {
@@ -52,8 +58,8 @@ struct service {
     unsigned registered;
     bool active, clean, shutdown, legacy_handles;
     gint64 last_request;
-    uint8_t descriptors[2][MAX_DESC];
-    uint16_t sizes[2];
+    uint8_t descriptors[BLE_INPUT_COUNT][MAX_DESC];
+    uint16_t sizes[BLE_INPUT_COUNT];
     const char *adapter;
     char peer[18];
     struct directed_service *directed;
@@ -65,6 +71,7 @@ struct otg_ble_session {
     gint64 last_supervisor_note;
     bool in_flight, have_pointer_state;
     uint8_t pointer_state[2];
+    uint8_t last_touch[8];
     gint64 request_deadline, last_request;
     uint64_t interval_us;
     char identity[18];
@@ -156,9 +163,8 @@ static void expire_client(struct service *s,gint64 now)
 
 static bool register_descriptor(struct service *s,const struct message *m)
 {
-    if(m->id!=AOA_HID_ID_KEYBOARD && m->id!=AOA_HID_ID_MOUSE)return false;
-    if(m->size<6 || s->active)return false;
-    unsigned index=m->id==AOA_HID_ID_MOUSE;
+    int index=ble_input_index(m->id);
+    if(index<0 || m->size<6 || s->active)return false;
     if(s->hid) {
         if(s->sizes[index]!=m->size || memcmp(s->descriptors[index],m->data,m->size)) {
             fprintf(stderr,"ERROR: resident BLE report schema differs; stop the service explicitly to change it (CCC continuity will be lost)\n");
@@ -168,15 +174,18 @@ static bool register_descriptor(struct service *s,const struct message *m)
         memcpy(s->descriptors[index],m->data,m->size);s->sizes[index]=m->size;
     }
     s->registered|=1u<<index;
-    if(s->registered!=3)return true;
+    if(s->registered!=(1u<<BLE_INPUT_COUNT)-1)return true;
     if(!s->hid) {
         s->hid=otg_ble_hid_create_resident(s->adapter,s->legacy_handles);
         if(!s->hid)return false;
-        if(s->peer[0] && !otg_ble_hid_set_peer(s->hid,s->peer))return false;
-        const struct otg_hid_transport_ops *ops=otg_ble_hid_ops();
-        if(!ops->register_report(s->hid,AOA_HID_ID_KEYBOARD,s->descriptors[0],s->sizes[0]) ||
-           !ops->register_report(s->hid,AOA_HID_ID_MOUSE,s->descriptors[1],s->sizes[1])) {
+        if(s->peer[0] && !otg_ble_hid_set_peer(s->hid,s->peer)) {
             otg_ble_hid_destroy(s->hid);s->hid=NULL;return false;
+        }
+        const struct otg_hid_transport_ops *ops=otg_ble_hid_ops();
+        for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+            if (!ops->register_report(s->hid,ble_report_id(i),s->descriptors[i],s->sizes[i])) {
+                otg_ble_hid_destroy(s->hid);s->hid=NULL;return false;
+            }
         }
     }
     s->active=otg_ble_hid_set_session(s->hid,true);
@@ -237,8 +246,7 @@ static bool handle_session(struct service *s,const struct message *m)
         return true;
     case REGISTER:return register_descriptor(s,m);
     case REPORT:
-        if(!s->active || m->size!=8 ||
-           (m->id!=AOA_HID_ID_KEYBOARD && m->id!=AOA_HID_ID_MOUSE))return false;
+        if(!s->active || !ble_valid_report(m->id,m->data,m->size))return false;
         /* The client can have observed readiness just before a disconnect.
          * Drop this stale report without caching it or killing the session;
          * the reply carries ready=false and Deskflow will release its screen. */
@@ -269,17 +277,17 @@ static void handle_pending(struct service *s,struct pending_peer *p)
         p->fd=-1;
         return;
     }
-    if(result==1 && !m.size && !m.id) {
-        if(m.operation==STATUS)(void)reply_status(s,p->fd,true);
-        else if(m.operation==STATUS_WITH_LAYOUT)
-            (void)reply_status_with_flags(s,p->fd,true,s->legacy_handles?STATUS_LEGACY_HANDLES:0);
-        else if(m.operation==STOP_SERVICE && p->owner) {
+    if(result==1 && !m.size) {
+        if(m.operation==STATUS && !m.id)(void)reply_status(s,p->fd,true);
+        else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT))
+            (void)reply_status_with_flags(s,p->fd,true,STATUS_TOUCH | (s->legacy_handles?STATUS_LEGACY_HANDLES:0));
+        else if(m.operation==STOP_SERVICE && !m.id && p->owner) {
             bool ok=s->client<0 && !s->active && s->clean;
             if(reply_status(s,p->fd,ok) && ok)s->shutdown=true;
         }
-        else if((m.operation==ATTACH || m.operation==ATTACH_LEGACY) && p->owner) {
+        else if(m.operation==ATTACH_TOUCH && p->owner) {
             bool ok=s->client<0 && s->clean && !s->shutdown &&
-                    s->legacy_handles==(m.operation==ATTACH_LEGACY);
+                     (m.id & ~TOUCH_HOVER_LAYOUT)==(unsigned)s->legacy_handles;
             if(ok){s->client=p->fd;s->registered=0;s->last_request=g_get_monotonic_time();}
             bool sent=reply_status_with_flags(s,p->fd,ok,STATUS_IDENTITY_WITH_NAME);
             if(ok && sent){p->fd=-1;return;}
@@ -481,17 +489,17 @@ static struct otg_ble_session *session_open(const char *adapter,bool legacy_hand
     struct message reply;
     uint8_t identity[17+255];
     size_t length=0;
-    uint16_t operation=legacy_handles?ATTACH_LEGACY:ATTACH;
+    uint16_t operation=ATTACH_TOUCH;
     if (screen) {
         if ((peer && strlen(peer)!=17) || !*screen || strlen(screen)>255) {close(fd);return NULL;}
-        operation=peer?ATTACH_DIRECTED_BLE_ONLY:ATTACH_DIRECTED_DISCOVERY;
+        operation=peer?ATTACH_TOUCH_DIRECTED:ATTACH_TOUCH_DISCOVERY;
         if (peer) {memcpy(identity,peer,17);length=17;}
         memcpy(identity+length,screen,strlen(screen));
         length+=strlen(screen);
     }
     if(!request(fd,operation,
-                screen && legacy_handles,identity,(uint16_t)length,&reply)) {
-        fprintf(stderr,"ERROR: resident BLE service busy, unavailable, or incompatible with the requested handle layout; stop the idle service before changing layouts\n");
+                TOUCH_HOVER_LAYOUT | (unsigned)legacy_handles,identity,(uint16_t)length,&reply)) {
+        fprintf(stderr,"ERROR: resident BLE service busy, unavailable, or incompatible with the touchscreen or handle layout. Stop the old service when idle and start the updated version.\n");
         close(fd);return NULL;
     }
     struct session_owner *owner=g_new0(struct session_owner,1);
@@ -604,6 +612,7 @@ static bool session_pump(struct otg_ble_session *s,bool poll_status)
         s->waiting_for_subscriptions=(reply.data[0]&STATUS_WAITING_FOR_SUBSCRIPTIONS)!=0;
         if(!s->ready) {
             s->count=0;s->have_pointer_state=false;s->interval_us=0;s->identity[0]=0;s->peer_name[0]=0;
+            memset(s->last_touch,0,sizeof(s->last_touch));
         }
     }
     uint16_t op=s->directed_status?POLL_DIRECTED_SESSION:POLL_SESSION,id=0,size=0;
@@ -625,12 +634,13 @@ static bool session_pump(struct otg_ble_session *s,bool poll_status)
 static bool session_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size)
 {
     struct otg_ble_session *s=ctx;
-    if(size!=8 || (id!=AOA_HID_ID_KEYBOARD && id!=AOA_HID_ID_MOUSE))return false;
+    if(!ble_valid_report(id,data,size))return false;
     if(!session_pump(s,false))return false;
     if(!s->ready)return true; /* A reply just reported a phone disconnect. */
     bool pointer=id==AOA_HID_ID_MOUSE;
     bool motion=pointer && s->have_pointer_state &&
         !memcmp(s->pointer_state,data,2) && !data[6] && !data[7];
+    if (id==OTG_HID_ID_TOUCH) motion=ble_drag_motion(s->last_touch,data);
     struct queued_report *last=s->count ? &s->reports[(s->head+s->count-1)%MAX_REPORTS] : NULL;
     if(motion && last && last->motion && last->id==id && !memcmp(last->data,data,2)) {
         memcpy(last->data,data,size);
@@ -640,6 +650,7 @@ static bool session_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size
         r->id=id;r->motion=motion;memcpy(r->data,data,size);
     }
     if(pointer){memcpy(s->pointer_state,data,2);s->have_pointer_state=true;}
+    if(id==OTG_HID_ID_TOUCH)memcpy(s->last_touch,data,size);
     return session_pump(s,false);
 }
 static bool session_ready(void *ctx){return ((struct otg_ble_session *)ctx)->ready;}
@@ -704,30 +715,33 @@ bool otg_ble_service_wait_idle(uid_t uid,const char *adapter)
     return false;
 }
 
+static bool query_service(const char *adapter, uint16_t operation, uint16_t layout, struct message *reply)
+{
+    int fd=connect_service(getuid(),adapter);
+    if (fd<0) return false;
+    bool ok=request(fd,operation,layout,NULL,0,reply);
+    close(fd);
+    return ok;
+}
+
 int otg_ble_service_status(const char *adapter)
 {
     char token[300]={0};
     otg_ble_verified_instance(token,sizeof(token));
-    int fd=connect_service(getuid(),adapter);
     struct message reply;
-    bool ok=fd>=0 && request(fd,STATUS_WITH_LAYOUT,0,NULL,0,&reply);
-    if(fd>=0)close(fd);
-    if(fd>=0 && !ok) {
-        /* Older v2 services support only the standard layout. */
-        fd=connect_service(getuid(),adapter);
-        ok=fd>=0 && request(fd,STATUS,0,NULL,0,&reply);
-        if(fd>=0)close(fd);
-    }
-    if(!ok) {
+    bool hover=query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
+    if (!hover && !query_service(adapter,STATUS_WITH_LAYOUT,0,&reply) &&
+        !query_service(adapter,STATUS,0,&reply)) {
         printf("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%s\"}\n",token);
         return 1;
     }
-    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"verifiedInstance\":\"%s\"}\n",
+    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"verifiedInstance\":\"%s\"}\n",
            (reply.data[0]&STATUS_READY)?"true":"false",reply.data[1]?"true":"false",
            (reply.data[0]&STATUS_LEGACY_HANDLES)?"true":"false",
            (reply.data[0]&STATUS_DIRECTED)?"true":"false",
            (reply.data[0]&STATUS_BLE_ONLY)?"true":"false",
-           (reply.data[0]&STATUS_DISCOVERY)?"true":"false",token);
+            (reply.data[0]&STATUS_DISCOVERY)?"true":"false",(reply.data[0]&STATUS_TOUCH)?"true":"false",
+            hover?"true":"false",token);
     return 0;
 }
 
