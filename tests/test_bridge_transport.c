@@ -8,27 +8,33 @@
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}} while(0)
 static uint16_t last_id,last_size;
 static uint8_t report[8];
+static uint8_t mouse_report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE];
+static uint8_t touch_report[8];
 static int registrations,reports,closes;
 static unsigned unregistrations;
+static uint16_t fail_registration;
 static uint8_t keyboard_reports[256][8];
 static unsigned keyboard_count;
 static int fail_keyboard_report = -1;
 bool aoa_hid_init(struct aoa_hid *a){memset(a,0,sizeof(*a));return true;}
 bool aoa_hid_open(struct aoa_hid *a,const char *serial){(void)a;CHECK(!strcmp(serial,"mock"));return true;}
-void aoa_hid_destroy(struct aoa_hid *a){(void)a;closes++;}
+void aoa_hid_destroy(struct aoa_hid *a)
+{
+    if (a->registered) aoa_hid_unregister_all(a);
+    ++closes;
+}
 bool aoa_hid_register(struct aoa_hid *a,uint16_t id,const uint8_t *desc,uint16_t size)
 {
     CHECK(id == AOA_HID_ID_KEYBOARD || id == AOA_HID_ID_MOUSE || id == OTG_HID_ID_TOUCH);
     CHECK(!(a->registered & (1U << id)));
     CHECK(size > 6 && desc[0] == 5);
+    if (id == fail_registration) return false;
     a->registered |= 1U << id;
     ++registrations;
     return true;
 }
 bool aoa_hid_unregister_all(struct aoa_hid *a)
 {
-    CHECK(a->registered && last_id == AOA_HID_ID_KEYBOARD);
-    CHECK(!memcmp(report, (const uint8_t[8]){0}, sizeof(report)));
     a->registered = 0;
     ++unregistrations;
     return true;
@@ -41,30 +47,65 @@ bool aoa_hid_send(struct aoa_hid *a,uint16_t id,const uint8_t *data,uint16_t siz
         CHECK(size == 8 && keyboard_count < 256);
         memcpy(keyboard_reports[keyboard_count++], data, size);
         if ((int)keyboard_count == fail_keyboard_report) return false;
+    } else if (id == AOA_HID_ID_MOUSE) {
+        memcpy(mouse_report, data, size);
+    } else if (id == OTG_HID_ID_TOUCH) {
+        CHECK(size == sizeof(touch_report));
+        memcpy(touch_report, data, size);
     }
     return true;
 }
 bool aoa_hid_poll(struct aoa_hid *a){return !a->disconnected;}
 bool aoa_hid_is_disconnected(const struct aoa_hid *a){return a->disconnected;}
 
-static void test_usb_touch_lifecycle(void)
+static void test_usb_absolute_mouse_lifecycle(enum otg_mouse_mode mode)
 {
     struct otg_bridge b;
+    const bool touch = mode == OTG_MOUSE_ABSOLUTE_TOUCH;
+    const unsigned devices = (1U << AOA_HID_ID_KEYBOARD) | (1U << AOA_HID_ID_MOUSE) |
+                             (touch ? 1U << OTG_HID_ID_TOUCH : 0);
+    const unsigned previous_unregistrations = unregistrations;
     registrations = 0;
-    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH));
-    CHECK(!registrations && otg_bridge_ready(&b));
-    for (unsigned entry = 1; entry <= 2; ++entry) {
-        otg_bridge_enter(&b, 0, 0, 0);
-        CHECK(b.active && registrations == (int)(3 * entry));
+    keyboard_count = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, mode));
+    CHECK(b.aoa.registered == devices && otg_bridge_ready(&b));
+    for (int entry = 0; entry < 3; ++entry) {
+        int before = reports;
+        otg_bridge_key(&b, 'b', true);
+        otg_bridge_mouse_button(&b, 1, true);
+        otg_bridge_mouse_move(&b, 40, 50);
+        CHECK(reports == before);
+
+        otg_bridge_enter(&b, 20, 30, DF_MOD_SHIFT);
+        CHECK(b.active && mouse_report[0] == 2 && mouse_report[1] == 0);
+        CHECK(last_id == AOA_HID_ID_KEYBOARD && report[0] == HID_MOD_LSHIFT && !report[2]);
         otg_bridge_mouse_button(&b, 1, true);
         otg_bridge_mouse_move(&b, 1079, 2339);
-        CHECK(b.touch_down && last_id == OTG_HID_ID_TOUCH && report[0] == 1 && report[7] == 1);
+        if (touch) {
+            CHECK(b.touch_down && touch_report[1] == 1 && touch_report[7] == 1);
+        } else {
+            CHECK(mouse_report[0] == 3 && mouse_report[1] == 1);
+        }
         otg_bridge_key(&b, 'a', true);
         otg_bridge_leave(&b);
-        CHECK(!b.active && !b.touch_down && !b.keys[HID_KEY_A] && !b.aoa.registered);
-        CHECK(unregistrations == entry && otg_bridge_ready(&b));
+        CHECK(!b.active && !b.touch_down && !mouse_report[0] && !mouse_report[1]);
+        if (touch) CHECK(!touch_report[1] && !touch_report[7]);
+        CHECK(last_id == AOA_HID_ID_KEYBOARD && !memcmp(report, (const uint8_t[8]){0}, sizeof(report)));
+        CHECK(b.aoa.registered == devices && unregistrations == previous_unregistrations);
+        CHECK(registrations == (touch ? 3 : 2) && otg_bridge_ready(&b));
     }
     otg_bridge_close(&b);
+    CHECK(!b.aoa.registered && unregistrations == previous_unregistrations + 1);
+}
+
+static void test_usb_partial_registration(void)
+{
+    struct otg_bridge b;
+    const unsigned before = unregistrations;
+    fail_registration = OTG_HID_ID_TOUCH;
+    CHECK(otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH) != 0);
+    CHECK(!b.aoa.registered && !otg_bridge_ready(&b) && unregistrations == before + 1);
+    fail_registration = 0;
 }
 
 static bool report_has_key(const uint8_t *data, uint8_t key)
@@ -611,7 +652,9 @@ int main(void)
     test_sensitivity();
     test_absolute_per_axis();
     test_us_symbol_mapping();
-    test_usb_touch_lifecycle();
+    test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_MOUSE);
+    test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_TOUCH);
+    test_usb_partial_registration();
     puts("PASS: default USB descriptors, absolute coordinates, buttons, wheel, keyboard, Home/Back shortcuts, side-button swipes, unlock mouse suppression/cursor tracking/resize and close lifecycle");
     return 0;
 }
