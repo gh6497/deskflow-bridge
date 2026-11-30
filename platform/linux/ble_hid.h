@@ -28,6 +28,7 @@ char *otg_ble_route_dup_peer_name(const struct otg_ble_hid *ble, const struct ot
 void otg_ble_route_unbind(struct otg_ble_route *route);
 bool otg_ble_route_ready(const struct otg_ble_route *route, uint64_t *generation);
 bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *route);
+unsigned otg_ble_route_progress(const struct otg_ble_hid *hid, const struct otg_ble_route *route);
 void otg_ble_route_send(struct otg_ble_route *route, uint16_t id, const uint8_t data[8]);
 bool otg_ble_hid_set_peer(struct otg_ble_hid *b, const char *address);
 const char *otg_ble_hid_identity(const struct otg_ble_hid *b);

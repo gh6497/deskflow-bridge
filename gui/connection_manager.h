@@ -22,6 +22,8 @@ public:
     bool hasBleProvider() const;
     int activeBleSessions() const;
     int reservedBleSessions() const;
+    bool canAttachBle(const QString &id) const;
+    QStringList startingBleSessions() const;
     const char *bleProviderStatusId() const;
     DeskflowServer::State serverState() const { return m_server.state(); }
     bool start(const QString &id, const ConnectionOptions &options);

@@ -2282,12 +2282,14 @@ private slots:
         qputenv("OTG_TEST_BLE_STATUS", "directed");
 #endif
         qputenv("OTG_TEST_BLE_DISCOVERY_QUEUE", queue.fileName().toUtf8());
+        qputenv("OTG_TEST_BLE_PARTIAL", "1");
         qputenv("OTG_TEST_BLE_STOP_MARKER", stopMarker.toUtf8());
         const auto restore = qScopeGuard([] {
             qunsetenv("OTG_TEST_BLE_WINDOWS");
             qunsetenv("OTG_TEST_BLE_STATUS");
             qunsetenv("OTG_TEST_BLE_DISCOVERY_QUEUE");
             qunsetenv("OTG_TEST_BLE_STOP_MARKER");
+            qunsetenv("OTG_TEST_BLE_PARTIAL");
             qunsetenv("OTG_TEST_CLIENT_PEM");
         });
         AutoConnectTestWindow window;
@@ -2306,8 +2308,24 @@ private slots:
             list->setCurrentItem(matches.first()); // The new profile has no shared TLS fields.
         });
         window.show();
-        auto *shared = openSharedServices(window);
-        window.findChild<QPushButton *>("startBleService")->click();
+        ConnectionOptions usb;
+        usb.manageServer = false;
+        usb.bridge = testPeerPath();
+        usb.serial = "test-usb";
+        usb.deskflow = window.findChild<QLineEdit *>("deskflowExecutable")->text();
+        usb.tls = true;
+        usb.tlsCertificate = certificate;
+        usb.tlsFingerprint = fingerprint;
+        QVERIFY2(manager->start("initial", usb), qPrintable(manager->status("initial")));
+        QTRY_COMPARE(manager->state("initial"), Session::State::Connected);
+        QTimer::singleShot(0, &window, [&window] {
+            auto *entry = window.findChild<QPushButton *>("addBluetoothPhone");
+            QVERIFY(entry && entry->isVisible() && entry->isEnabled());
+            entry->click();
+        });
+        window.findChild<QPushButton *>("addDeviceButton")->click();
+        auto *shared = window.findChild<QDialog *>("sharedServicesDialog");
+        QVERIFY(shared && shared->isVisible());
         shared->close();
         QTRY_COMPARE(list->count(), 4);
         const auto findPhone = [list](const QString &screenName) -> const QListWidgetItem * {
@@ -2339,18 +2357,9 @@ private slots:
             if (list->item(i)->data(Qt::UserRole).toString() == ids.front()) list->setCurrentRow(i);
         window.findChild<QPushButton *>("connectButton")->click();
         QTRY_COMPARE(manager->state(ids.front()), Session::State::Connected);
-        ConnectionOptions usb;
-        usb.manageServer = false;
-        usb.bridge = testPeerPath();
-        usb.serial = "test-usb";
-        usb.deskflow = window.findChild<QLineEdit *>("deskflowExecutable")->text();
-        usb.tls = true;
-        usb.tlsCertificate = certificate;
-        usb.tlsFingerprint = fingerprint;
-        QVERIFY2(manager->start("initial", usb), qPrintable(manager->status("initial")));
-        QTRY_COMPARE(manager->state("initial"), Session::State::Connected);
-
         QCOMPARE(openSharedServices(window), shared);
+        auto *progress = window.findChild<QLabel *>("bleConnectionProgress");
+        QTRY_VERIFY(progress->text().contains(qtTrId("otg.ble.missing_inputs").arg(qtTrId("otg.ble.touchscreen"))));
         auto *stop = window.findChild<QPushButton *>("stopBleService");
         QVERIFY(stop && stop->isEnabled());
         QVERIFY(stop->isVisible());
@@ -2371,7 +2380,86 @@ private slots:
         QVERIFY(!settings.contains("sharedBle/multiDevice"));
 #endif
     }
+    void manualAttachAfterDiscovery()
+    {
+#if !defined(OTG_GUI_HAVE_BLE) && !defined(OTG_GUI_HAVE_BLE_WIN)
+        QSKIP("BLE-enabled GUI only");
+#endif
+        QTemporaryDir dir;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        QSettings settings;
+        settings.setValue("manageServer", false);
+        settings.beginWriteArray("devices", 1);
+        settings.setArrayIndex(0);
+        settings.setValue("id", "phone");
+        settings.setValue("profile", QVariantMap{{"transport", "ble"}, {"phone", "Pixel"},
+            {"bleIdentity", "AA:BB:CC:DD:EE:FF"}, {"bleAutoAttach", false}});
+        settings.endArray();
+#ifdef Q_OS_LINUX
+        qputenv("OTG_TEST_BLE_STATUS", "directed");
+        const auto restore = qScopeGuard([] { qunsetenv("OTG_TEST_BLE_STATUS"); });
+#endif
+        AutoConnectTestWindow window;
+        auto *manager = window.findChild<ConnectionManager *>();
+        window.findChild<QPushButton *>("startBleService")->click();
+        QTRY_VERIFY(manager->canAttachBle("phone"));
+        auto *button = window.findChild<QPushButton *>("connectButton");
+        QVERIFY(button->isEnabled());
+        QCOMPARE(button->text(), qtTrId("otg.ble.attach_once"));
+        auto *autoAttach = window.findChild<QCheckBox *>("bleAutoAttach");
+        QVERIFY(!autoAttach->isChecked());
+        button->click();
+        QTRY_COMPARE(manager->state("phone"), Session::State::Connected);
+        QVERIFY(!autoAttach->isChecked());
+        window.findChild<QAction *>("trayQuit")->trigger();
+        QTRY_VERIFY(manager->settled());
+    }
 #ifdef OTG_GUI_HAVE_BLE_WIN
+    void windowsBleAddressHandoffWhileRunning()
+    {
+        QTemporaryDir dir;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        QSettings settings;
+        settings.setValue("manageServer", false);
+        const QString oldAddress = "45:A6:BC:2D:C2:01", newAddress = "5B:A2:67:DA:74:02";
+        const QString publicAddress = "20:30:40:50:60:70";
+        QFile queue(dir.filePath("phones")), offline(dir.filePath("offline"));
+        QVERIFY(queue.open(QIODevice::WriteOnly));
+        queue.write((oldAddress + "\tPixel\n" + newAddress + "\tPixel\n11:22:33:44:55:66\tSecond\n").toUtf8());
+        queue.close();
+        qputenv("OTG_TEST_BLE_DISCOVERY_QUEUE", queue.fileName().toUtf8());
+        qputenv("OTG_TEST_BLE_OFFLINE_TRIGGER", offline.fileName().toUtf8());
+        const auto restore = qScopeGuard([] {
+            qunsetenv("OTG_TEST_BLE_DISCOVERY_QUEUE"); qunsetenv("OTG_TEST_BLE_OFFLINE_TRIGGER");
+        });
+        AutoConnectTestWindow window;
+        window.bleIdentities.insert(oldAddress, {QUuid::createUuid(), publicAddress});
+        window.bleIdentities.insert(newAddress, {QUuid::createUuid(), publicAddress});
+        auto *manager = window.findChild<ConnectionManager *>();
+        auto *list = window.findChild<QListWidget *>("deviceSidebar");
+        window.findChild<QPushButton *>("startBleService")->click();
+        QTRY_COMPARE(list->findItems("Second\n*", Qt::MatchWildcard).size(), 1);
+        const auto first = list->findItems("Pixel\n*", Qt::MatchWildcard).first()->data(Qt::UserRole).toString();
+        const auto second = list->findItems("Second\n*", Qt::MatchWildcard).first()->data(Qt::UserRole).toString();
+        QTRY_COMPARE(manager->state(second), Session::State::Connected);
+        auto *old = manager->session(first);
+        QCOMPARE(manager->state(first), Session::State::Connected);
+        QVERIFY(window.findChild<QLabel *>("bleConnectionProgress")->text().contains(qtTrId("otg.ble.waiting_handoff").arg("Pixel")));
+        manager->stop(first);
+        QTRY_COMPARE(manager->state(first), Session::State::Idle);
+        QVERIFY(old->hasBleProvider()); // Pausing Deskflow alone must not replace a live endpoint.
+        QVERIFY(offline.open(QIODevice::WriteOnly));
+        offline.write(oldAddress.toLatin1()); offline.close();
+        QTRY_VERIFY(manager->session(first) != old);
+        QTRY_COMPARE(manager->state(first), Session::State::Connected);
+        QCOMPARE(manager->state(second), Session::State::Connected);
+        QCOMPARE(list->findItems("Pixel\n*", Qt::MatchWildcard).size(), 1);
+        window.findChild<QAction *>("trayQuit")->trigger();
+        QTRY_VERIFY(manager->settled());
+    }
+
     void windowsBleReusesProfileAfterAddressChange()
     {
         QTemporaryDir dir;
@@ -3088,7 +3176,7 @@ private slots:
         QVERIFY(settingsDir.isValid());
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
-        const QString peer = QCoreApplication::applicationDirPath() + "/test_peer";
+        const auto peer = testPeerPath();
         for (const auto &language : {QStringLiteral("en"), QStringLiteral("zh_CN")}) {
             QSettings settings;
             settings.clear();

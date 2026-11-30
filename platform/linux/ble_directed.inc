@@ -167,6 +167,19 @@ bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *r)
     return r && r->paired && (r->fd[BLE_KEYBOARD]<0 || r->fd[BLE_POINTER]<0 || r->fd[BLE_TOUCH]<0);
 }
 
+unsigned otg_ble_route_progress(const struct otg_ble_hid *b, const struct otg_ble_route *route)
+{
+    for (unsigned i = 0; i < G_N_ELEMENTS(b->routes); ++i) {
+        const struct otg_ble_route *r = b->routes[i];
+        if (!r || !r->paired || (route ? r != route : !r->candidate || r->bound)) continue;
+        unsigned progress = OTG_BLE_SUBSCRIPTIONS_KNOWN;
+        for (unsigned input = 0; input < BLE_INPUT_COUNT; ++input)
+            if (r->fd[input] >= 0) progress |= 1u << input;
+        return progress; /* Never combine subscriptions from different phones. */
+    }
+    return 0;
+}
+
 static bool directed_take_motion_slot(struct otg_ble_route *r, uint64_t now)
 {
     uint64_t interval = r->pointer_interval_ns ? r->pointer_interval_ns : BLE_POINTER_INTERVAL_NS;

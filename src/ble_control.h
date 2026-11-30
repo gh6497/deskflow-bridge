@@ -1,7 +1,7 @@
-/* GUI-owned Windows BLE session control; no Bluetooth or OS dependencies.
+/* GUI discovery/attach and parked Windows BLE session control.
  * SPDX-License-Identifier: Apache-2.0 */
-#ifndef OTG_BLE_WIN_CONTROL_H
-#define OTG_BLE_WIN_CONTROL_H
+#ifndef OTG_BLE_CONTROL_H
+#define OTG_BLE_CONTROL_H
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -10,6 +10,7 @@ struct otg_ble_control {
     enum otg_ble_control_phase phase;
     bool stop;
     bool discover;
+    bool attached;
     char host[1025], name[256], line[1536];
     unsigned port, width, height, sensitivity_centi;
     bool absolute_per_axis;
@@ -26,6 +27,8 @@ struct otg_ble_control {
  * <TAB>sensitivity-hundredths [<TAB>per-axis]].
  * Legacy commands without the optional fields default to normal actions and
  * a 17 percent swipe distance, 1x sensitivity and common axis scaling.
+ * attach uses the same settings on both platforms. A legacy attach with only
+ * host, port, screen, width, height and optional per-axis keeps the launch mappings.
  * discover uses the same fields as resume and requests the identity/attach
  * handshake again. Both are accepted only after the release/drain acknowledgement. The peer
  * and HID descriptors are deliberately immutable for this provider lifetime. */

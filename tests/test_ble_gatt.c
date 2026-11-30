@@ -432,6 +432,7 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     observe_devices(&hid,mock,11,0,true); /* Pairing resolves the same handle's private address. */
     CHECK(directed_poll(&hid));
     CHECK(!otg_ble_route_claim_discovered(&hid));
+    CHECK(otg_ble_route_progress(&hid,NULL)==(OTG_BLE_SUBSCRIPTIONS_KNOWN | 3u));
     int ct=get_report_fd(&hid,mock->bus,c,BLE_TOUCH);CHECK(ct>=0);
     struct otg_ble_route *three=otg_ble_route_claim_discovered(&hid);
     CHECK(three && !strcmp(otg_ble_route_identity(three),"22:33:44:55:66:77"));

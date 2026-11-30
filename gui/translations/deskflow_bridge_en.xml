@@ -3,6 +3,15 @@
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
   <name></name>
+  <message id="otg.ble.waiting_handoff"><source>%1 · Waiting for the previous Bluetooth connection to end</source><translation>%1 · Waiting for the previous Bluetooth connection to end</translation></message>
+  <message id="otg.ble.add_phone"><source>Add via Bluetooth…</source><translation>Add via Bluetooth…</translation></message>
+  <message id="otg.ble.attach_once"><source>Connect to Deskflow</source><translation>Connect to Deskflow</translation></message>
+  <message id="otg.ble.ready_attach"><source>Bluetooth ready. Connect to Deskflow when you are ready.</source><translation>Bluetooth ready. Connect to Deskflow when you are ready.</translation></message>
+  <message id="otg.ble.missing_inputs"><source>Waiting for subscriptions to %1</source><translation>Waiting for subscriptions to %1</translation></message>
+  <message id="otg.ble.verifying_phone"><source>All three inputs subscribed. Verifying the phone.</source><translation>All three inputs subscribed. Verifying the phone.</translation></message>
+  <message id="otg.ble.keyboard"><source>keyboard</source><translation>keyboard</translation></message>
+  <message id="otg.ble.mouse"><source>mouse</source><translation>mouse</translation></message>
+  <message id="otg.ble.touchscreen"><source>touchscreen</source><translation>touchscreen</translation></message>
   <message id="otg.ble.reconnect"><source>Reconnect to Deskflow</source><translation>Reconnect to Deskflow</translation></message>
   <message id="otg.multi.stop_single_service"><source>Disconnect all devices, stop the idle Bluetooth service, then start the multi-device service.</source><translation>Disconnect all devices, stop the idle Bluetooth service, then start the multi-device service.</translation></message>
   <message id="otg.multi.directed_required"><source>Multiple Bluetooth phones need a verified shared service on the same adapter, with a separate identity for each phone.</source><translation>Multiple Bluetooth phones need a verified shared service on the same adapter, with a separate identity for each phone.</translation></message>

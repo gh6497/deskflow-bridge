@@ -1,5 +1,5 @@
-/* GUI control parser, independent of WinRT. SPDX-License-Identifier: Apache-2.0 */
-#include "ble_win_control.h"
+/* Deskflow Bridge private GUI control stream. SPDX-License-Identifier: Apache-2.0 */
+#include "ble_control.h"
 #include <string.h>
 
 static unsigned number(const char *text, unsigned max)
@@ -17,7 +17,6 @@ static unsigned number(const char *text, unsigned max)
 static bool command(struct otg_ble_control *c)
 {
     if (!strcmp(c->line, "stop")) { c->stop = true; return true; }
-    if (!strncmp(c->line, "attach\t", 7)) return true;
     if (!strcmp(c->line, "pause")) {
         if (c->phase == OTG_BLE_ACTIVE) c->phase = OTG_BLE_PAUSING;
         return true;
@@ -26,21 +25,27 @@ static bool command(struct otg_ble_control *c)
     for (unsigned i = 0; i < 13; ++i) {
         fields[i] = p;
         char *tab = strchr(p, '\t');
-        if (!tab) { if (i < 6) return false; break; }
+        if (!tab) { if (i < 5) return false; break; }
         if (i == 12) return false;
         *tab = 0; p = tab + 1;
     }
     const bool discover = !strcmp(fields[0], "discover");
-    if ((!discover && strcmp(fields[0], "resume")) || c->phase != OTG_BLE_IDLE ||
-        !*fields[1] || strlen(fields[1]) >= sizeof(c->host) ||
+    const bool attach = !strcmp(fields[0], "attach");
+    const bool legacy_attach = attach && (!fields[6] || (!fields[7] && !strcmp(fields[6], "per-axis")));
+    if (attach) {
+        if (!c->discover || c->attached || c->phase != OTG_BLE_ACTIVE) return false;
+    } else if ((!discover && strcmp(fields[0], "resume")) || c->phase != OTG_BLE_IDLE) {
+        return false;
+    }
+    if (!*fields[1] || strlen(fields[1]) >= sizeof(c->host) ||
         !*fields[3] || strlen(fields[3]) >= sizeof(c->name)) return false;
     for (const char *n = fields[3]; *n; ++n)
         if (!((*n >= 'a' && *n <= 'z') || (*n >= 'A' && *n <= 'Z') ||
               (*n >= '0' && *n <= '9') || *n == '_' || *n == '.' || *n == '-')) return false;
     unsigned port = number(fields[2], 65535), width = number(fields[4], 32767),
              height = number(fields[5], 32767);
+    if (!legacy_attach && (!fields[6] || (strcmp(fields[6], "normal") && strcmp(fields[6], "home")))) return false;
     if (!port || !width || !height ||
-        (strcmp(fields[6], "normal") && strcmp(fields[6], "home")) ||
         (fields[7] && strcmp(fields[7], "normal") && strcmp(fields[7], "back")) ||
         (fields[8] && strcmp(fields[8], "normal") && strcmp(fields[8], "swipe-up") &&
             strcmp(fields[8], "swipe-down")) ||
@@ -51,6 +56,13 @@ static bool command(struct otg_ble_control *c)
         (fields[12] && strcmp(fields[12], "per-axis"))) return false;
     strcpy(c->host, fields[1]); strcpy(c->name, fields[3]);
     c->port = port; c->width = width; c->height = height;
+    c->attached = attach;
+    c->discover = discover;
+    c->phase = OTG_BLE_ACTIVE;
+    if (legacy_attach) {
+        c->absolute_per_axis = fields[6] != NULL;
+        return true;
+    }
     c->middle_button_home = !strcmp(fields[6], "home");
     c->right_button_back = fields[7] && !strcmp(fields[7], "back");
     c->side_button_1_action = fields[8] && !strcmp(fields[8], "swipe-up") ? 1 :
@@ -60,8 +72,6 @@ static bool command(struct otg_ble_control *c)
     c->side_swipe_distance_percent = fields[10] ? number(fields[10], 100) : 17;
     c->sensitivity_centi = fields[11] ? number(fields[11], 1000) : 100;
     c->absolute_per_axis = fields[12] != NULL;
-    c->phase = OTG_BLE_ACTIVE;
-    c->discover = discover;
     return true;
 }
 

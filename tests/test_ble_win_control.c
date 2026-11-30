@@ -1,6 +1,6 @@
 /* GUI control framing/state regression; no Windows/Bluetooth access.
  * SPDX-License-Identifier: Apache-2.0 */
-#include "ble_win_control.h"
+#include "ble_control.h"
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
@@ -69,6 +69,18 @@ int main(void)
         memset(&c, 0, sizeof(c)); c.phase = OTG_BLE_IDLE;
         assert(!feed(&c, invalid[i])); assert(c.phase == OTG_BLE_IDLE);
     }
+    memset(&c, 0, sizeof(c));
+    c.discover = true;
+    assert(feed(&c, "attach\tlocalhost\t24800\tPixel\t720\t1600\tnormal\tnormal\tswipe-down\tnormal\t37\t240\tper-axis\n"));
+    assert(c.attached && !c.discover && c.width == 720 && c.height == 1600);
+    assert(!c.right_button_back && c.side_button_1_action == 2 && !c.side_button_2_action);
+    assert(c.side_swipe_distance_percent == 37 && c.sensitivity_centi == 240 && c.absolute_per_axis);
+    assert(!feed(&c, "attach\tx\t12\tPhone\t2\t3\n"));
+    memset(&c, 0, sizeof(c));
+    c.discover = c.right_button_back = true;
+    c.sensitivity_centi = 350;
+    assert(feed(&c, "attach\tx\t12\tPhone\t2\t3\tper-axis\n"));
+    assert(c.attached && c.right_button_back && c.sensitivity_centi == 350 && c.absolute_per_axis);
     memset(&c, 0, sizeof(c));
     char long_line[sizeof(c.line) + 1]; memset(long_line, 'x', sizeof(long_line));
     assert(!otg_ble_control_feed(&c, long_line, sizeof(long_line)));

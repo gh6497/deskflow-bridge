@@ -62,6 +62,7 @@ private:
     void addTranslatedRow(QFormLayout *form, const char *id, QWidget *field);
     void retranslateUi();
     void setupMenus();
+    void showSharedServices();
     void setupTray();
     void restoreWindow();
     void requestExit();
@@ -79,12 +80,16 @@ private:
     void stopBleService();
     void finishBleServiceStop();
     void updateBleServiceControls(bool sharedIdle);
+    void updateBleProgress();
+    bool canStartBleDiscovery() const;
     void saveSettings();
     void saveSharedBleSettings(QSettings &settings) const;
     QVariantMap deviceProfile() const;
     void applyDeviceProfile(const QVariantMap &profile);
     void setProfileTransport(const QString &transport);
     void acceptBleIdentity(const QString &sourceId, const QString &identity, const QString &name);
+    void bindBlePhone(const QString &sourceId, const QString &id, const QString &identity, const QString &name,
+                      const QUuid &container, const QString &publicAddress);
     bool lockConnectedUhidUsbSerial(const QString &id);
     void rememberDevice(const QVariantMap &profile);
     void autoConnectDevice(const QString &transport, const QString &serial);
@@ -126,7 +131,11 @@ private:
     QMap<QString, QVariantMap> m_records;
     QSet<QString> m_unsavedDevices;
     QMap<QString, QVariantMap> m_pendingProfiles;
-    QMap<QString, QString> m_pendingBleIdentities;
+#ifdef OTG_GUI_HAVE_BLE_WIN
+    struct BleReplacement { QString targetId, identity, name; QUuid container; QString publicAddress; };
+    QMap<QString, BleReplacement> m_bleReplacements;
+    void finishBleReplacements();
+#endif
     QString m_discoveryId;
     bool m_loadingDevice = false;
     QListWidget *m_deviceSidebar;
@@ -177,6 +186,7 @@ private:
     QPushButton *m_stopBleService = nullptr;
     QPushButton *m_startBleService = nullptr;
     QLabel *m_bleServiceStatus = nullptr;
+    QLabel *m_bleProgress = nullptr;
     QTimer *m_bleStatusTimer = nullptr;
     quint64 m_bleStatusGeneration = 0;
     bool m_bleStatusPending = false;

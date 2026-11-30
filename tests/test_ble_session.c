@@ -41,6 +41,8 @@ char *otg_ble_route_dup_peer_name(const struct otg_ble_hid *b, const struct otg_
 void otg_ble_route_unbind(struct otg_ble_route *r) {if(r)r->bound=false;}
 bool otg_ble_route_ready(const struct otg_ble_route *r,uint64_t *gen) {*gen=r->gen;return r->bound && !r->waiting;}
 bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *r) {return r && r->waiting;}
+unsigned otg_ble_route_progress(const struct otg_ble_hid *b, const struct otg_ble_route *r)
+{ (void)b; return r && r->waiting ? OTG_BLE_SUBSCRIPTIONS_KNOWN | 3u : 0; }
 void otg_ble_route_send(struct otg_ble_route *r,uint16_t id,const uint8_t data[8])
 {
     CHECK(r->bound && id==1 && data[2]==(uint8_t)(r-fake_routes+4));
@@ -523,7 +525,7 @@ static void test_multi_stale_reports(void)
     CHECK(receive_message(a[1],&reply)==1 && valid_reply(&reply) && !reply.data[0]);
     CHECK(send_message(a[1],POLL_DIRECTED_SESSION,0,NULL,0));multi_tick(&s);
     CHECK(receive_message(a[1],&reply)==1 && valid_reply(&reply) &&
-          reply.data[0]==STATUS_WAITING_FOR_SUBSCRIPTIONS);
+          reply.data[0]==(STATUS_WAITING_FOR_SUBSCRIPTIONS | ((OTG_BLE_SUBSCRIPTIONS_KNOWN | 3u) << 1)));
     close(a[0]);close(a[1]);close(b[0]);close(b[1]);
 }
 

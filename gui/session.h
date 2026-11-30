@@ -95,6 +95,8 @@ public:
     void shutdown();
     void stopBleProvider();
     bool configureBle(const ConnectionOptions &options);
+    bool canAttachBle() const { return m_state == State::Starting && m_bleDiscovery && m_bleIdentified && m_bleReady; }
+    bool blePeerOffline() const { return m_blePeerOffline; }
     bool hasBleProvider() const { return m_bleProvider.state() != QProcess::NotRunning; }
     const char *bleProviderStatusId() const;
 
@@ -137,6 +139,7 @@ private:
     QStringList m_bleFixedSettings;
     bool m_bleActive = false, m_shutdown = false, m_stoppingBleProvider = false;
     bool m_bleDiscovery = false;
+    bool m_bleIdentified = false, m_bleReady = false, m_blePeerOffline = false;
     bool m_audioReady = false;
     bool m_directedBle = false;
     std::shared_ptr<BleStartupCoordinator> m_bleStartup;

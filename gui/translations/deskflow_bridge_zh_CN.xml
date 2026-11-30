@@ -3,6 +3,15 @@
 <TS version="2.1" language="zh_CN" sourcelanguage="en">
 <context>
   <name></name>
+  <message id="otg.ble.waiting_handoff"><source>%1 · Waiting for the previous Bluetooth connection to end</source><translation>%1 · 正在等待旧蓝牙连接结束</translation></message>
+  <message id="otg.ble.add_phone"><source>Add via Bluetooth…</source><translation>通过蓝牙添加…</translation></message>
+  <message id="otg.ble.attach_once"><source>Connect to Deskflow</source><translation>接入 Deskflow</translation></message>
+  <message id="otg.ble.ready_attach"><source>Bluetooth ready. Connect to Deskflow when you are ready.</source><translation>蓝牙已就绪，可以接入 Deskflow。</translation></message>
+  <message id="otg.ble.missing_inputs"><source>Waiting for subscriptions to %1</source><translation>正在等待%1订阅</translation></message>
+  <message id="otg.ble.verifying_phone"><source>All three inputs subscribed. Verifying the phone.</source><translation>三路输入均已订阅，正在核验手机。</translation></message>
+  <message id="otg.ble.keyboard"><source>keyboard</source><translation>键盘</translation></message>
+  <message id="otg.ble.mouse"><source>mouse</source><translation>鼠标</translation></message>
+  <message id="otg.ble.touchscreen"><source>touchscreen</source><translation>触屏</translation></message>
   <message id="otg.ble.reconnect"><source>Reconnect to Deskflow</source><translation>重新接入 Deskflow</translation></message>
   <message id="otg.multi.stop_single_service"><source>Disconnect all devices, stop the idle Bluetooth service, then start the multi-device service.</source><translation>请先断开所有设备，停止空闲蓝牙服务，再启动多设备服务。</translation></message>
   <message id="otg.multi.directed_required"><source>Multiple Bluetooth phones need a verified shared service on the same adapter, with a separate identity for each phone.</source><translation>多台蓝牙手机须使用同一个适配器上的已核验共享服务，每台手机使用独立的身份。</translation></message>

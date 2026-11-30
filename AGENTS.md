@@ -222,7 +222,7 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   `--adapter/--ble-session`，不与 `--background` 合用；隐藏托盘保留进程，退出停止
   自己的 GATT。断开使用有界 stdin `pause`，停止 TCP、丢弃待发动作，等待在途通知与释放报告
   处理完才回 `ble-idle`；空闲保留原 provider/订阅，下次 `resume` 更新 host/port/name/尺寸。
-  `platform/windows/ble_win_control.c` 校验协议/状态，目标手机与描述符固定；换目标前显式停止空闲服务。
+  `src/ble_control.c` 统一校验 Linux/Windows 的发现接入参数与 Windows 暂停/恢复状态。端点和描述符固定；Windows 换址通过独立的新端点核验和旧会话释放交接。
   USB 会话可并存一个空闲 provider；GUI 退出/EOF 才停止，8 秒释放超时失败关闭并提示连续性丢失。
   不保留独立常驻服务、不触碰其他 CLI 实例。`test_ble_win_control` 测试解析，GUI 用真实
   main/bridge + fake BLE/Deskflow 验证创建次数、重复连接、更新参数、释放确认、超时及 EOF，均不访问硬件。

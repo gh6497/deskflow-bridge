@@ -433,6 +433,19 @@ int main(int argc, char **argv)
                 QJsonObject event{{"event", "ble-device"}, {"identity", QString::fromLatin1(identity)}};
                 if (!name.isEmpty()) event["name"] = name;
                 output(QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n');
+                const auto trigger = qEnvironmentVariable("OTG_TEST_BLE_OFFLINE_TRIGGER");
+                if (!trigger.isEmpty()) {
+                    auto *timer = new QTimer(&app);
+                    QObject::connect(timer, &QTimer::timeout, &app, [timer, trigger, identity] {
+                        QFile file(trigger);
+                        if (!file.open(QIODevice::ReadOnly) || file.readAll() != identity) return;
+                        timer->stop();
+                        output("{\"event\":\"disconnected\"}\n{\"event\":\"ble-progress\",\"ready\":false,\"offline\":true,\"subscriptions\":-1}\n");
+                    });
+                    timer->start(30);
+                }
+            } else if (qEnvironmentVariableIsSet("OTG_TEST_BLE_PARTIAL")) {
+                output("{\"event\":\"ble-progress\",\"ready\":false,\"offline\":false,\"subscriptions\":3}\n");
             }
             std::thread([&app, bleLog] {
                 char bytes[1600];

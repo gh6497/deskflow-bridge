@@ -40,12 +40,18 @@ public:
             metadata_active = false;
         }
         if (delayed) { metadata.start(Clock::now(), epoch); metadata_active = true; return; }
-        if (!InterlockedCompareExchange(&test_shared->online[i], 0, 0)) { invalidate(s, "fake link lost"); return; }
+        if (!InterlockedCompareExchange(&test_shared->online[i], 0, 0)) {
+            { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_PEER_OFFLINE; }
+            invalidate(s, "fake link lost");
+            return;
+        }
         if (InterlockedCompareExchange(&test_shared->keyboard_unsubscribed[i], 0, 0)) {
+            { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | 6u; }
             invalidate(s, "fake keyboard subscription lost");
             return;
         }
         std::lock_guard<std::mutex> lock(s->mutex);
+        s->progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | OTG_BLE_ALL_SUBSCRIPTIONS;
         if (!s->ready) {
             s->queue.clear();
             s->queue.push({1, {}, false, s->epoch});
