@@ -11,6 +11,7 @@
 
 #include <QCheckBox>
 #include <QAction>
+#include <QActionGroup>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -27,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -43,7 +45,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QListWidget>
-#include <QTabWidget>
 #include <QUuid>
 #include <QWheelEvent>
 #include <algorithm>
@@ -285,21 +286,68 @@ void MainWindow::retranslateUi()
     m_uhidAccess->setItemText(1, qtTrId("otg.uhid.wireless_access"));
     if (m_uhidUsbSerial->isReadOnly()) m_uhidUsbSerial->setToolTip(qtTrId("otg.uhid.usb_serial_locked"));
     setProfileTransport(m_transport);
-    QSignalBlocker languageBlocker(m_language);
-    m_language->setItemText(0, qtTrId("otg.language.chinese"));
-    m_language->setItemText(1, qtTrId("otg.language.english"));
+    const auto language = LanguageManager::instance().language();
+    for (auto *action : m_languageActions->actions()) {
+        if (action->data() == language) action->setChecked(true);
+    }
     if (m_sessionStatus)
         m_status->setText(m_connections.status(m_selectedId));
     updateConnectionStatus();
-    if (m_tabs) {
-        m_tabs->setTabText(0, qtTrId("otg.multi.device_tab"));
-        m_tabs->setTabText(1, qtTrId("otg.multi.server_tab"));
-        updateDeviceList();
-    }
+    updateDeviceList();
     updateVirtualSize();
     if (m_session) m_clipboardStatus->setText(m_session->clipboardStatusMessage());
     updateCompanionStatus();
     updateTray();
+}
+
+void MainWindow::setupMenus()
+{
+    auto *bar = menuBar();
+    bar->setNativeMenuBar(false); // Keep the same in-window menu paths on every desktop.
+    auto *settings = translated(bar->addMenu(QString()), "title", "otg.menu.settings");
+    auto *shared = translated(settings->addAction(QString()), "text", "otg.menu.shared_services");
+    shared->setObjectName("openSharedServices");
+    connect(shared, &QAction::triggered, this, [this] {
+        if (m_closing) return;
+        if (m_sharedServices->isMinimized())
+            m_sharedServices->showNormal();
+        else
+            m_sharedServices->show();
+        m_sharedServices->raise();
+        m_sharedServices->activateWindow();
+    });
+
+    auto *language = translated(settings->addMenu(QString()), "title", "otg.menu.language");
+    m_languageActions = new QActionGroup(language);
+    auto *chinese = translated(language->addAction(QString()), "text", "otg.language.chinese");
+    chinese->setData(QStringLiteral("zh_CN"));
+    auto *english = translated(language->addAction(QString()), "text", "otg.language.english");
+    english->setData(QStringLiteral("en"));
+    for (auto *action : {chinese, english}) {
+        action->setObjectName("language_" + action->data().toString());
+        action->setCheckable(true);
+        m_languageActions->addAction(action);
+    }
+    connect(m_languageActions, &QActionGroup::triggered, this, [this](QAction *action) {
+        const auto language = action->data().toString();
+        if (LanguageManager::instance().setLanguage(language))
+            QSettings().setValue("language", language);
+        retranslateUi();
+    });
+
+    auto *help = translated(bar->addMenu(QString()), "title", "otg.menu.help");
+    auto *about = translated(help->addAction(QString()), "text", "otg.action.about");
+    about->setObjectName("aboutAction");
+    connect(about, &QAction::triggered, this, [this] {
+        QMessageBox dialog(QMessageBox::Information, qtTrId("otg.about.title"),
+                           qtTrId("otg.about.text").arg(OTG_VERSION, OTG_COMMIT),
+                           QMessageBox::Ok, this);
+        auto *github = dialog.addButton(qtTrId("otg.about.github"), QMessageBox::ActionRole);
+        connect(github, &QAbstractButton::clicked, this, [] {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/gh6497/deskflow-bridge")));
+        });
+        dialog.exec();
+    });
 }
 
 bool MainWindow::trayAvailable() const
@@ -460,7 +508,7 @@ QWidget *MainWindow::pathField(QLineEdit *&field, const char *placeholderId, con
     layout->addWidget(browse);
     connect(browse, &QPushButton::clicked, this, [this, field, dialogId] {
         const auto title = qtTrId(dialogId ? dialogId : "otg.dialog.select_executable");
-        const auto path = QFileDialog::getOpenFileName(this, title, field->text());
+        const auto path = QFileDialog::getOpenFileName(field->window(), title, field->text());
         if (!path.isEmpty())
             field->setText(path);
     });
@@ -500,29 +548,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     titleFont.setPointSize(20);
     titleFont.setBold(true);
     heading->setFont(titleFont);
-    auto *headingRow = new QHBoxLayout;
-    headingRow->addWidget(heading, 1);
-    headingRow->addWidget(translated(new QLabel, "text", "otg.label.language"));
-    m_language = new NoWheelWidget<QComboBox>;
-    m_language->setObjectName("languageSelector");
-    m_language->addItem(qtTrId("otg.language.chinese"), "zh_CN");
-    m_language->addItem(qtTrId("otg.language.english"), "en");
-    m_language->setCurrentIndex(m_language->findData(languages.language()));
-    headingRow->addWidget(m_language);
-    auto *about = translated(new QPushButton, "text", "otg.action.about");
-    about->setObjectName("aboutButton");
-    connect(about, &QPushButton::clicked, this, [this] {
-        QMessageBox dialog(QMessageBox::Information, qtTrId("otg.about.title"),
-                           qtTrId("otg.about.text").arg(OTG_VERSION, OTG_COMMIT),
-                           QMessageBox::Ok, this);
-        auto *github = dialog.addButton(qtTrId("otg.about.github"), QMessageBox::ActionRole);
-        connect(github, &QAbstractButton::clicked, this, [] {
-            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/gh6497/deskflow-bridge")));
-        });
-        dialog.exec();
-    });
-    headingRow->addWidget(about);
-    root->addLayout(headingRow);
+    root->addWidget(heading);
     auto *intro = translated(new QLabel, "text", "otg.window.intro");
     root->addWidget(intro);
 
@@ -553,9 +579,16 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     auto *right = new QWidget;
     auto *rightLayout = new QVBoxLayout(right);
     rightLayout->setContentsMargins(0, 0, 0, 0);
-    m_tabs = new QTabWidget;
-    m_tabs->setObjectName("deviceTabs");
-    rightLayout->addWidget(m_tabs, 1);
+    auto *deviceHeading = translated(new QLabel, "text", "otg.multi.device_settings");
+    QFont deviceHeadingFont = deviceHeading->font();
+    deviceHeadingFont.setBold(true);
+    deviceHeading->setFont(deviceHeadingFont);
+    rightLayout->addWidget(deviceHeading);
+    auto *deviceScroll = new QScrollArea;
+    deviceScroll->setObjectName("deviceSettingsScroll");
+    deviceScroll->setWidgetResizable(true);
+    deviceScroll->setFrameShape(QFrame::NoFrame);
+    rightLayout->addWidget(deviceScroll, 1);
     splitter->addWidget(right);
     splitter->setStretchFactor(1, 1);
     root->addWidget(splitter, 3);
@@ -564,7 +597,6 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     auto *formLayout = new QVBoxLayout(m_form);
     formLayout->setContentsMargins(0, 0, 0, 0);
     auto *deviceBox = translated(new QGroupBox, "title", "otg.section.device");
-    m_deviceBox = deviceBox;
     auto *deviceForm = new QFormLayout(deviceBox);
     m_deviceForm = deviceForm;
     deviceForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -892,7 +924,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     clientCertificateLayout->addWidget(browseClientCertificate);
     addTranslatedRow(serverForm, "otg.tls.certificate", clientCertificateRow);
     connect(browseClientCertificate, &QPushButton::clicked, this, [this] {
-        const auto path = QFileDialog::getSaveFileName(this, qtTrId("otg.tls.select_certificate"),
+        const auto path = QFileDialog::getSaveFileName(m_sharedServices, qtTrId("otg.tls.select_certificate"),
                                                        m_tlsCert->text(),
                                                        QStringLiteral("PEM (*.pem);;All files (*)"), nullptr,
                                                        QFileDialog::DontConfirmOverwrite);
@@ -922,8 +954,18 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     addTranslatedRow(serverForm, "otg.tls.fingerprint_file", m_tlsFingerprintFile);
     connect(m_tls, &QCheckBox::toggled, this, [this] { updateEnabled(); });
     connect(m_tlsRegenerateCertificate, &QPushButton::clicked, this, &MainWindow::regenerateTlsCertificate);
-    m_sharedBox = new QWidget;
-    auto *sharedLayout = new QVBoxLayout(m_sharedBox);
+    m_sharedServices = translated(new QDialog(this), "windowTitle", "otg.shared.title");
+    m_sharedServices->setObjectName("sharedServicesDialog");
+    m_sharedServices->resize(780, 680);
+    auto *dialogLayout = new QVBoxLayout(m_sharedServices);
+    auto *sharedScroll = new QScrollArea;
+    sharedScroll->setWidgetResizable(true);
+    sharedScroll->setFrameShape(QFrame::NoFrame);
+    auto *sharedForm = new QWidget;
+    auto *sharedLayout = new QVBoxLayout(sharedForm);
+    sharedLayout->setContentsMargins(0, 0, 0, 0);
+    sharedScroll->setWidget(sharedForm);
+    dialogLayout->addWidget(sharedScroll, 1);
     sharedLayout->addWidget(serverBox);
 
     auto *advancedBox = translated(new QGroupBox, "title", "otg.section.programs");
@@ -977,14 +1019,15 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
 #endif
     sharedLayout->addWidget(advancedBox);
     sharedLayout->addStretch();
+    auto *sharedButtons = new QDialogButtonBox;
+    auto *closeShared = translated(new QPushButton, "text", "otg.action.close");
+    closeShared->setObjectName("closeSharedServices");
+    closeShared->setAutoDefault(false);
+    sharedButtons->addButton(closeShared, QDialogButtonBox::RejectRole);
+    dialogLayout->addWidget(sharedButtons);
+    connect(sharedButtons, &QDialogButtonBox::rejected, m_sharedServices, &QDialog::reject);
     formLayout->addStretch();
-    for (auto *page : {m_form, m_sharedBox}) {
-        auto *scroll = new QScrollArea;
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidget(page);
-        m_tabs->addTab(scroll, QString());
-    }
+    deviceScroll->setWidget(m_form);
 
     auto *buttons = new QHBoxLayout;
     m_status = translated(new QLabel, "text", m_session ? "otg.status.not_connected" : "otg.multi.add_first");
@@ -1353,13 +1396,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
         updateDeviceList();
         updateEnabled();
     });
-    connect(m_language, &QComboBox::currentIndexChanged, this, [this] {
-        const QString language = m_language->currentData().toString();
-        if (LanguageManager::instance().setLanguage(language)) {
-            QSettings().setValue("language", language);
-            retranslateUi();
-        }
-    });
+    setupMenus();
     m_uiReady = true;
     setupTray();
     retranslateUi();
@@ -2362,7 +2399,7 @@ void MainWindow::regenerateTlsCertificate()
         path = defaultTlsClientCertificate();
 
     if (QFileInfo::exists(path) &&
-        QMessageBox::question(this, qtTrId("otg.tls.regenerate_confirm_title"),
+        QMessageBox::question(m_sharedServices, qtTrId("otg.tls.regenerate_confirm_title"),
                               qtTrId("otg.tls.regenerate_confirm").arg(path),
                               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
         return;
@@ -2372,7 +2409,7 @@ void MainWindow::regenerateTlsCertificate()
         return;
     QString error;
     if (!TlsCertificate::generate(path, m_tlsKeyLength->currentData().toInt(), &error)) {
-        QMessageBox::critical(this, qtTrId("otg.tls.generate_failed_title"),
+        QMessageBox::critical(m_sharedServices, qtTrId("otg.tls.generate_failed_title"),
                               qtTrId("otg.tls.generate_failed").arg(error));
         return;
     }
@@ -2380,7 +2417,7 @@ void MainWindow::regenerateTlsCertificate()
     m_tlsCert->setText(path);
     saveSettings();
     const auto newFingerprint = TlsCertificate::fingerprint(path);
-    QMessageBox::information(this, qtTrId("otg.tls.generated_title"),
+    QMessageBox::information(m_sharedServices, qtTrId("otg.tls.generated_title"),
                              qtTrId("otg.tls.generated").arg(newFingerprint));
 }
 
@@ -2491,7 +2528,7 @@ void MainWindow::continueBleDiscovery()
 
 void MainWindow::refreshBleServiceStatus()
 {
-    if (!m_adapter || !m_bleServiceStatus->isVisible() || isMinimized() || m_closing ||
+    if (!m_adapter || !m_bleServiceStatus->isVisible() || m_sharedServices->isMinimized() || m_closing ||
         m_stoppingBleService || m_bleStatusPending)
         return;
     const auto adapter = m_adapter->text().trimmed();
@@ -2551,7 +2588,8 @@ void MainWindow::updateBleServiceControls(bool sharedEditable)
 
 bool MainWindow::confirmSharedBleService(const QString &adapter)
 {
-    return QMessageBox::warning(this, qtTrId("otg.ble.confirm_title"),
+    QWidget *parent = m_sharedServices->isVisible() ? static_cast<QWidget *>(m_sharedServices) : this;
+    return QMessageBox::warning(parent, qtTrId("otg.ble.confirm_title"),
         qtTrId("otg.ble.confirm").arg(adapter), QMessageBox::Ok | QMessageBox::Cancel,
         QMessageBox::Cancel) == QMessageBox::Ok;
 }
@@ -2678,7 +2716,7 @@ void MainWindow::connectDevice()
 void MainWindow::stopBleService()
 {
     if (m_closing || !m_stopBleService->isEnabled()) return;
-    if (QMessageBox::warning(this, qtTrId("otg.ble.stop_service"), qtTrId("otg.ble.stop_confirm"),
+    if (QMessageBox::warning(m_sharedServices, qtTrId("otg.ble.stop_service"), qtTrId("otg.ble.stop_confirm"),
                              QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok ||
         m_closing || !m_stopBleService->isEnabled())
         return;
@@ -2899,6 +2937,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     if (m_closing)
         ++m_request; // Invalidate outstanding discovery/ADB callbacks before child teardown.
     saveSettings();
+    m_sharedServices->hide();
     if (!m_closing && m_tray->isVisible() && trayAvailable()) {
         event->ignore();
         hide();

@@ -98,10 +98,10 @@ Wireless ADB and Bluetooth are different connection types. macOS currently has n
 
 - **Device list on the left**: select the phone to view, configure or connect. Buttons below add devices, connect all or disconnect all.
 - **Device settings** shows the connection type chosen in **Add device** and lets you edit the target, dimensions and input features. **Scroll down inside the right-hand panel** to reach the screen settings, mouse buttons and companion app.
-- **Shared server** holds Deskflow connection settings, executable paths and Bluetooth service settings. Arrange screens in Deskflow. The **Bluetooth service** section appears in builds that support BLE.
+- **Settings → Shared services…** opens a separate window for Deskflow, program paths and Bluetooth. You can keep using the main window while it is open. Closing the settings window keeps connections and services running. The **Bluetooth service** section appears in builds that support BLE.
 - The **Connect**, **Disconnect**, **Copy phone screenshot** and **Manual clipboard** buttons at the bottom right apply to the selected device. **Files & sharing** opens the file transfer window.
 - **Runtime logs below**: read connection errors and filter by device.
-- **Language at the top right**: switch between English and Chinese at any time. Appearance follows the system theme.
+- Use **Settings → Interface language** to switch between English and Chinese. Find the version under **Help → About**. Appearance follows the system theme.
 
 <a id="first-connection"></a>
 
@@ -120,13 +120,13 @@ In Deskflow, add a screen named `android` or choose your own name. Place it next
 
 ### Step 3: Set up the server connection
 
-Start the server in Deskflow. In Deskflow Bridge, open **Shared server** and enter the server address and port. For a local server, the defaults are `127.0.0.1` and `24800`.
+Start the server in Deskflow. In Deskflow Bridge, open **Settings → Shared services…** and enter the server address and port. For a local server, the defaults are `127.0.0.1` and `24800`.
 
 If your server uses TLS, enable TLS and enter its server fingerprint. If it also requires client authentication, generate a client certificate and trust that client fingerprint in Deskflow. See the [TLS notes](DEVELOPMENT.md#security-and-tls).
 
-![Shared server showing the address, automatic startup option, program paths and Bluetooth service settings](screenshots/server-en.png)
+![Shared services window showing the address, automatic startup option, program paths and Bluetooth service settings](screenshots/server-en.png)
 
-**Optional automatic startup.** In Deskflow, use **Export server configuration** after arranging the screens. In the bridge, check **Start local Deskflow automatically**, select the exported **Deskflow configuration file**, and enter the computer screen name used in that file. Under **Programs and mode**, select `deskflow-core` or `deskflow-server` if the program was not found automatically. Stop any Deskflow server already listening on the same port. The bridge starts its server on Connect, using the exported file as-is. After changing the layout, export it again and restart the connection after all devices disconnect.
+**Optional automatic startup.** In Deskflow, use **Export server configuration** after arranging the screens. In the bridge, check **Start local Deskflow automatically**, select the exported **Deskflow configuration file**, and enter the computer screen name used in that file. Under **Program paths**, select `deskflow-core` or `deskflow-server` if the program was not found automatically. Stop any Deskflow server already listening on the same port. The bridge starts its server on Connect, using the exported file as-is. After changing the layout, export it again and restart the connection after all devices disconnect.
 
 ### Step 4: Add and connect the device
 
@@ -155,7 +155,7 @@ This mode can provide keyboard and mouse control with a data cable, without ADB 
 
 ![USB AOA configuration with a USB serial and ADB enhancements disabled](screenshots/aoa-en.png)
 
-1. Set the phone's position in Deskflow and configure **Shared server** as above.
+1. Set the phone's position in Deskflow and configure **Settings → Shared services…** as above.
 2. Click **Add device** and choose **USB (AOA HID)**.
 3. Plug in the phone, click **Refresh devices** and select the matching USB device. The list shows the USB product name alongside the serial when the phone supplies a readable name. If the phone is not found, check the cable and USB permissions. You can also enter its USB serial manually.
 4. Enter the phone's width and height for its current orientation, then click **Connect** in the same window. The device appears in the list after Deskflow connects.
@@ -244,7 +244,7 @@ The phone must already be online in ADB and have authorized the computer. For AO
 
 On Linux/macOS/Windows, enable **Forward audio** under **ADB enhancements** to play phone audio through the computer. This option is saved per device and is off by default. Android 11 or later and authorized ADB are required. Keep Android 11 unlocked when starting capture. Calls, protected content and apps that disallow capture may be silent.
 
-**If the forwarded sound is too quiet:** disconnect the device, keep **Forward audio** checked, and set **Forwarded audio gain** just below it. Try `3 dB` or `6 dB` first, then reconnect and listen. The `0–12 dB` setting is saved per device; `0 dB` leaves playback unchanged. Boosting affects only sound played on the computer, does not change the phone's media volume, and cannot restore sound that was not captured. In Windows BLE mode, click **Stop Bluetooth service** under **Shared server → Bluetooth service** before reconnecting with a different gain.
+**If the forwarded sound is too quiet:** disconnect the device, keep **Forward audio** checked, and set **Forwarded audio gain** just below it. Try `3 dB` or `6 dB` first, then reconnect and listen. The `0–12 dB` setting is saved per device; `0 dB` leaves playback unchanged. Boosting affects only sound played on the computer, does not change the phone's media volume, and cannot restore sound that was not captured. In Windows BLE mode, open **Settings → Shared services…** and click **Stop Bluetooth service** before reconnecting with a different gain.
 
 On macOS, audio plays through the system default output (speakers or headphones), without microphone permission or an extra audio driver. If there is no sound, check the output device and volume in System Settings, then disconnect and reconnect after selecting an available output. An audio-output failure is logged and keyboard/mouse control remains available. Audio must be included in the build; older macOS packages may not show the switch.
 
@@ -314,14 +314,14 @@ If your phone supports wireless debugging (usually Android 11+), UHID can work o
 
 ![Device settings for the second phone, showing its screen name android2](screenshots/multiple-devices-en.png)
 
-1. Add a screen in Deskflow for each phone and arrange them. If you use automatic startup, export the updated configuration from Deskflow and select it in **Shared server**.
+1. Add a screen in Deskflow for each phone and arrange them. If you use automatic startup, export the updated configuration from Deskflow and select it under **Settings → Shared services…**.
 2. For each phone, choose **Add device**, enter a matching screen name such as `android2` or `android3`, select the target and click **Connect** in that window. Other phones can stay connected.
 3. To use AOA and ADB + UHID for the same phone, create a second profile using its existing screen name. Give the profiles distinct **Display names** if helpful.
 4. Reconnect saved devices individually or with **Connect all**.
 
 Only one profile can use a Deskflow screen at a time. Only one profile for that screen can have USB auto-connect enabled. If several profiles for the same screen are ready, **Connect all** uses the one with USB auto-connect enabled, or asks you to connect one manually.
 
-To remove a device, select it in the list and click **Remove device** after it has disconnected. Other phones can stay connected. Keep at least one device in the list. If Windows is still keeping the device's Bluetooth service running, click **Stop Bluetooth service** first. To change **Shared server** settings, disconnect all devices first.
+To remove a device, select it in the list and click **Remove device** after it has disconnected. Other phones can stay connected. Keep at least one device in the list. If Windows is still keeping the device's Bluetooth service running, click **Stop Bluetooth service** first. You can check service status and stop Bluetooth while connections are active. Disconnect all devices before editing shared settings.
 
 Multiple AOA/UHID devices can connect together. Linux and Windows Bluetooth use a shared multi-device service by default and support up to eight BLE phone sessions on one adapter. Actual capacity depends on the controller. Linux has been tested with two phones; Windows multi-device input still needs hardware validation. Each phone has its own screen. Input follows the pointer.
 
@@ -329,7 +329,7 @@ Multiple AOA/UHID devices can connect together. Linux and Windows Bluetooth use 
 
 ![Windows shared Bluetooth service](screenshots/server-windows-en.png)
 
-1. Stop any existing Bluetooth service. Under **Shared server → Bluetooth service**, click **Start Bluetooth service**. The GUI starts the shared multi-device service by default.
+1. Stop any existing Bluetooth service. Open **Settings → Shared services…** and click **Start Bluetooth service**. The GUI starts the shared multi-device service by default.
 2. Pair or connect each phone to the PC from its Bluetooth settings. The GUI discovers each phone and gives it a separate profile and Deskflow screen name. Add those screens in Deskflow if prompted.
 3. Disconnect and reconnect individual phones with their device controls. The shared service stays running; other phones and USB/UHID sessions keep working. **Stop Bluetooth service** stops all Bluetooth sessions. Exiting the GUI also stops its shared service.
 
@@ -343,7 +343,7 @@ Windows uses the default adapter and its existing name. A stopped device session
    sudo sh scripts/ble-verified-instance.sh "$FIXED_DAEMON"
    ```
 
-2. Disconnect all devices and stop any idle Bluetooth service. Under **Shared server → Bluetooth service**, select the adapter and click **Start Bluetooth service**. If any phone needs **Keyboard and mouse compatibility for older Android**, enable it before starting. The shared service requests administrator authentication and temporarily disconnects Bluetooth devices on the selected adapter to switch it to BLE-only mode.
+2. Disconnect all devices and stop any idle Bluetooth service. Open **Settings → Shared services…**, select the adapter under **Bluetooth service**, then click **Start Bluetooth service**. If any phone needs **Keyboard and mouse compatibility for older Android**, enable it before starting. The shared service requests administrator authentication and temporarily disconnects Bluetooth devices on the selected adapter to switch it to BLE-only mode.
 3. From each phone's system Bluetooth settings, connect to the computer's existing Bluetooth name. The GUI creates or reuses a profile for each phone. Add its screen name to Deskflow if prompted. You can disconnect one phone without stopping the other sessions. The service continues to accept phones while there is capacity.
 4. Leave the shared service running. After turning Bluetooth back on or disconnecting in the phone's Bluetooth settings, reconnect to the computer. Once the keyboard and mouse are ready, the bridge reuses the saved screen. If you clicked **Disconnect** in the GUI, the phone stays detached on the current Bluetooth link. Click **Reconnect to Deskflow** to resume now, or reconnect Bluetooth on the phone to trigger discovery again. A rediscovered phone follows its **Automatically connect discovered phones to Deskflow** setting.
 
@@ -359,11 +359,11 @@ BLE lets the phone treat the computer as a Bluetooth keyboard/mouse without USB 
 
 **BLE on Linux and Windows uses Absolute (touch clicks, experimental) for every phone.** Move the pointer with all buttons released and use the wheel to scroll. Left-clicking a text field or dragging works like tapping or dragging with one finger. Moving back to the computer lifts the finger and ends hover. With Bluetooth alone, use the phone in its natural orientation (usually portrait). Absolute mouse positioning on older Android versions depends on the device.
 
-- On **Linux**, set the adapter (usually `hci0`) under **Shared server → Bluetooth service** and click **Start Bluetooth service**. The service uses the shared directed path for one or more phones. Pair or connect to the adapter's existing Bluetooth name from each phone.
-- On **Windows**, click **Start Bluetooth service** under **Shared server** in a build with experimental BLE, then pair or connect to the PC from the phone. Windows uses the default adapter.
+- On **Linux**, open **Settings → Shared services…**, set the adapter (usually `hci0`), and click **Start Bluetooth service**. The service uses the shared directed path for one or more phones. Pair or connect to the adapter's existing Bluetooth name from each phone.
+- On **Windows**, open **Settings → Shared services…** and click **Start Bluetooth service** in a build with experimental BLE, then pair or connect to the PC from the phone. Windows uses the default adapter.
 - **macOS**: no BLE backend currently; consider wireless ADB + UHID for wireless control.
 
-Check **Service status** under **Shared server → Bluetooth service**. On Linux, it refreshes about every two seconds while the page is visible and shows whether the selected adapter's service is available, idle, in use, or ready to send keyboard and mouse input. On Windows, it shows the service started by this app, including when it is kept idle after disconnecting or when its session has connected to Deskflow.
+Check **Service status** under **Bluetooth service** in the **Shared services** window. On Linux, it refreshes about every two seconds while the window is visible and shows whether the selected adapter's service is available, idle, in use, or ready to send keyboard and mouse input. On Windows, it shows the service started by this app, including when it is kept idle after disconnecting or when its session has connected to Deskflow.
 
 **If the phone cannot find a Windows computer**, check **Device Manager → Bluetooth**. If the adapter shows up as **Generic Bluetooth Adapter**, look for the driver matching your adapter from the computer manufacturer or Windows Update. After updating, restart the bridge's Bluetooth service and scan again with the companion app. If the phone is already paired but the bridge keeps waiting for keyboard and mouse input, try connecting from the companion app's BLE scan result. If the phone keeps reconnecting over classic Bluetooth, you can remove this pairing on both devices and pair again from the BLE scan result. [Windows Bluetooth driver case study](WINDOWS_BLE.md#windows-ble-driver)
 
@@ -375,11 +375,11 @@ On Windows, the bridge uses the phone's fixed Bluetooth address when Windows sup
 
 To change a connected phone's screen dimensions or mouse buttons, select it in the device list, click **Disconnect** and wait for disconnection to finish. After editing, click **Reconnect to Deskflow** for the selected phone. This button also works with automatic connection turned off. If the phone has lost its Bluetooth link, reconnect to the computer in the phone's Bluetooth settings.
 
-Use **Stop Bluetooth service** under **Shared server → Bluetooth service** to end discovery and disconnect the Bluetooth sessions in this window. USB and ADB + UHID connections remain active. On Linux, the app also stops the resident service once it is idle. On Windows, use this button before reconnecting with changed TLS or ADB settings. Phones may need to reconnect through their Bluetooth settings after a service restart.
+Open **Settings → Shared services…** and click **Stop Bluetooth service** to end discovery and disconnect the app's Bluetooth sessions. USB and ADB + UHID connections remain active. On Linux, the app also stops the resident service once it is idle. On Windows, use this button before reconnecting with changed TLS or ADB settings. Phones may need to reconnect through their Bluetooth settings after a service restart.
 
-If an older Android phone pairs on Linux but its keyboard and mouse stay unavailable, use **Stop Bluetooth service** under **Shared server → Bluetooth service**, then enable **Keyboard and mouse compatibility for older Android** and reconnect. This setting applies to every phone using the shared adapter. If the phone still uses cached Bluetooth settings, turn its Bluetooth off and on. If necessary, remove the pairing on both devices and pair again. The shared service uses BLE-only mode on its selected adapter.
+If an older Android phone pairs on Linux but its keyboard and mouse stay unavailable, open **Settings → Shared services…** and click **Stop Bluetooth service**. Enable **Keyboard and mouse compatibility for older Android** and reconnect. This setting applies to every phone using the shared adapter. If the phone still uses cached Bluetooth settings, turn its Bluetooth off and on. If necessary, remove the pairing on both devices and pair again. The shared service uses BLE-only mode on its selected adapter.
 
-When you upgrade from an older version on Linux, the shared Bluetooth settings start with those of the first saved Bluetooth device. If your old device settings differed, check the new shared values under **Shared server**.
+When you upgrade from an older version on Linux, the shared Bluetooth settings start with those of the first saved Bluetooth device. If your old device settings differed, check the new shared values under **Settings → Shared services…**.
 
 On Windows 11, the app automatically requests a faster Bluetooth connection for each verified phone, aiming for about 15 ms between connection events. The request stays active while the app keeps that phone's Bluetooth session, including when Deskflow is paused, and is renewed after Bluetooth reconnects. The app checks the actual interval once per second. If an accepted request leaves it above 15 ms for three seconds, including a later slowdown, the app releases that phone's parameter request and submits it again after one second, up to three retries per Bluetooth connection. A 15 ms or faster connection is kept as-is. Retries keep keyboard/mouse sessions running; sending follows the actual interval. If the log reports that retries are exhausted and movement is still choppy, disconnect and reconnect Bluetooth on that phone to try again. An unreadable interval, unsupported API or rejected request does not trigger repeated requests. The phone and Windows decide the actual interval. Faster connections can use more power and reduce how many devices the adapter can handle at once.
 
@@ -387,7 +387,7 @@ On Linux, the shared service requests 7.5–15 ms for each verified encrypted pe
 
 **If the pointer moves in steps**, check the connection interval in the log, if available. A longer interval gives the phone fewer opportunities to receive new positions. On Windows, look for `BLE negotiated connection interval` (`15000us` means 15 ms); the line includes the phone's address. A message saying the low latency request was accepted only confirms Windows received it; check the negotiated interval too. On Linux, look for `BLE actual interval` and include that line when reporting the problem. Say whether you see the steps when moving, dragging, or both.
 
-**If clicks work but the pointer moves only while you hold the left button**, the phone may still recognize the older Bluetooth mouse as a touchpad. When all phones can disconnect, stop the old service under **Shared server → Bluetooth service**, start the updated service, and reconnect from the phone. Follow the same steps when upgrading from the older stylus profile. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
+**If clicks work but the pointer moves only while you hold the left button**, the phone may still recognize the older Bluetooth mouse as a touchpad. When all phones can disconnect, open **Settings → Shared services…**, stop the old Bluetooth service, start the updated service, and reconnect from the phone. Follow the same steps when upgrading from the older stylus profile. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
 
 ### Find the computer with the companion app
 
@@ -406,10 +406,10 @@ The phone can open and check the Bluetooth link without ADB. Its home screen sho
 | Connection rejected with a configuration error | The status and runtime log identify the first invalid field and its requirement (for example, port 1–65535, width/height 1–32767, missing ADB target or conflicting TLS fingerprint settings). Correct that field and connect again; any remaining error is shown on the next attempt. PIN values are never included in these messages |
 | No phone after refreshing | Try a data-capable cable/USB port. UHID: debugging authorization and ADB driver. AOA: USB permissions and driver |
 | Unauthorized or Offline | Unlock and approve the computer, then refresh. For wireless, check the current IP, connection port and network |
-| Deskflow not found | Install Deskflow and select `deskflow-core` / `deskflow-server` under Shared server, rather than its GUI |
-| Automatic startup asks for a Deskflow configuration file | Arrange the screens in Deskflow, export the server configuration and select it under **Shared server**. You can also turn off automatic startup and start the server in Deskflow |
+| Deskflow not found | Install Deskflow and select `deskflow-core` / `deskflow-server` under **Settings → Shared services…** |
+| Automatic startup asks for a Deskflow configuration file | Arrange the screens in Deskflow, export the server configuration and select it under **Settings → Shared services…**. You can also turn off automatic startup and start the server in Deskflow |
 | Port already in use | Check for a manually started Deskflow server. Use existing-server mode or another free port for automatic startup |
-| Linux Bluetooth service unavailable | Check **Service status** for the selected adapter under **Shared server → Bluetooth service**. If starting the service fails, open the service log at the path shown in the runtime log |
+| Linux Bluetooth service unavailable | Open **Settings → Shared services…** and check **Service status** for the selected adapter. If starting the service fails, open the service log at the path shown in the runtime log |
 | Windows multi-phone log says `verify multi subscriber: timed out` | Use the updated desktop build: identity checks wait and retry automatically while keeping the Bluetooth service. Input for that phone may pause while its identity is checked; other phones keep their own sessions. If the bridge still exits, save the complete log from startup to the error. |
 | Deskflow asks to add the phone screen on first connection | Accept the prompt on the server, place the screen in its layout, and apply the changes. The bridge retries automatically for USB AOA, ADB + UHID and Bluetooth. If it keeps waiting, check that the screen name shown in the bridge matches the server layout exactly. Click **Disconnect** to cancel. |
 | Connected, but cannot move onto the phone | Check the screen name and layout in Deskflow. If using automatic startup, make sure it uses the latest export. Also check Deskflow's input-capture/Accessibility permissions and any screen-switch lock |
@@ -422,7 +422,7 @@ The phone can open and check the Bluetooth link without ADB. Its home screen sho
 
 The app's own runtime messages use the selected interface language. External output under labels such as `[ADB output]` and `[Deskflow output]` is left untranslated for troubleshooting. Switching languages affects new entries, not the ones already displayed.
 
-**To report a problem**, check the version under **About**, note the computer OS, phone model/Android version, connection type and steps, and include relevant runtime logs or screenshots in [project Issues](https://github.com/gh6497/deskflow-bridge/issues). Remove device identifiers or paths you do not want public, and do not attach a PIN or private-key file.
+**To report a problem**, check the version under **Help → About**, note the computer OS, phone model/Android version, connection type and steps, and include relevant runtime logs or screenshots in [project Issues](https://github.com/gh6497/deskflow-bridge/issues). Remove device identifiers or paths you do not want public, and do not attach a PIN or private-key file.
 
 <a id="more"></a>
 

@@ -28,7 +28,7 @@ BLE 用 Consumer Control Application 承载指针，在 Report ID 2 后切回 Di
 旧版 AOSP HID Host 查找输入通知的 CCCD 时，把 16 位特征句柄截为 8 位。见
 [Android 10 源码](https://android.googlesource.com/platform/system/bt/+/android-10.0.0_r1/bta/hh/bta_hh_le.cc#671)。常规布局的键鼠值分别为
 `0x0106`、`0x010a`，兼容布局改用 `0x0046`、`0x004a`。触屏值追加在 `0x0113` 或 `0x0053`，对应布局末端为 `0x0115` 或 `0x0055`。
-GUI 在「共享服务 → 蓝牙服务」统一配置「兼容旧版 Android 蓝牙键鼠」。CLI 常驻模式须在服务和会话两端传相同选项。
+GUI 在「设置 → 共享服务…」的「蓝牙服务」中统一配置「兼容旧版 Android 蓝牙键鼠」。CLI 常驻模式须在服务和会话两端传相同选项。
 
 ```bash
 deskflow-bridge --ble-service --adapter hci0 --ble-legacy-handles
