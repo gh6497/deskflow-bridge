@@ -82,7 +82,7 @@ extern "C" int otg_ble_win_multi_service_run(const char *token)
         auto owner = std::make_shared<State>();
         owner->router = std::make_shared<Router>();
         const otg_hid_transport_ops collect{collect_descriptor, descriptor_send, descriptor_poll,
-            descriptor_poll, descriptor_close, nullptr};
+            descriptor_poll, descriptor_close, nullptr, nullptr};
         otg_bridge descriptor_bridge{};
         if (otg_bridge_open_transport(&descriptor_bridge, &collect, owner.get(), 1080, 1920, OTG_MOUSE_ABSOLUTE_TOUCH))
             throw std::runtime_error("cannot construct multi-phone HID descriptor");

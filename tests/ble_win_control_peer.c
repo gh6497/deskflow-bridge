@@ -49,7 +49,7 @@ const char *otg_ble_win_peer_name(struct otg_ble_win *b)
 { (void)b; return "Pixel \"Test\" \\ BLE\nPhone"; }
 const struct otg_hid_transport_ops *otg_ble_win_ops(void)
 {
-    static const struct otg_hid_transport_ops ops = {reg, send_report, poll_report, ready, close_report, identity};
+    static const struct otg_hid_transport_ops ops = {reg, send_report, poll_report, ready, close_report, identity, NULL};
     return &ops;
 }
 void otg_ble_win_destroy(struct otg_ble_win *b) { (void)b; trace("provider-closed"); }

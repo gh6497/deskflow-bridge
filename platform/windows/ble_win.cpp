@@ -1420,7 +1420,7 @@ extern "C" otg_ble_win *otg_ble_win_create(const char *peer)
 }
 extern "C" const otg_hid_transport_ops *otg_ble_win_ops(void)
 {
-    static const otg_hid_transport_ops ops = {register_report, send_report, poll_transport, ready, close_transport, identity_transport};
+    static const otg_hid_transport_ops ops = {register_report, send_report, poll_transport, ready, close_transport, identity_transport, nullptr};
     return &ops;
 }
 

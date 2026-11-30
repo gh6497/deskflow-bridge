@@ -696,7 +696,7 @@ static void session_close(void *ctx)
         fprintf(stderr,"WARN: resident BLE detach was not acknowledged\n");
     close(s->fd);s->fd=-1;s->alive=s->ready=false;
 }
-static const struct otg_hid_transport_ops SESSION_OPS={session_register,session_send,session_poll,session_ready,session_close,session_identity};
+static const struct otg_hid_transport_ops SESSION_OPS={session_register,session_send,session_poll,session_ready,session_close,session_identity,NULL};
 const struct otg_hid_transport_ops *otg_ble_session_ops(void){return &SESSION_OPS;}
 void otg_ble_session_destroy(struct otg_ble_session *s)
 {if(s){session_close(s);if(s->latency_fd>=0)close(s->latency_fd);g_free(s);}}
