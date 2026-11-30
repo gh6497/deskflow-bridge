@@ -25,6 +25,7 @@ They accompany [the English guide](../USER_GUIDE.md) and [中文指南](../USER_
 - Refreshed both `server-windows` screenshots on 2026-11-27 from the worktree based on `98a36c3`, using the same Windows capture hook and environment. The multi-phone toggle is removed; Windows now starts the shared multi-device service by default.
 - Refreshed both languages of `aoa`, `device`, `input`, `multiple-devices` and `server` from the worktree based on `8638cd1`. The main window has the **Settings** and **Help** menus. `server` captures the separate **Shared services** window via `guideSharedServiceScreenshot`. The device views use `guideSharedServiceScreenshot` and `guidePointerScreenshot` with Qt 6.8.3 offscreen on Linux.
 - Refreshed both `server-windows` screenshots from the same source using `guideWindowsBleScreenshot`. The Windows Qt 6.8.3 test executable was cross-compiled with MinGW and captured offscreen under Wine with Microsoft YaHei. The screenshots show the system default adapter and the stopped service.
+- Refreshed the English and Chinese `aoa`, `device`, `input` and `multiple-devices` screenshots from the worktree based on `f14433a` after removing the heading and tagline above the connection summary. Capture used the same Linux Qt screenshot hooks.
 - Main window at 1100 × 955 (1100 × 880 for `aoa`), shared services window at 800 × 740, and file window at 760 × 460.
 - `-en` / `-zh-CN` suffixes select the interface language.
 - `device` shows UHID setup. `input` shows screen dimensions and button settings.
@@ -67,3 +68,4 @@ update both guides when controls move or change.
 2026-11-27 基于 `98a36c3` 的工作区，使用相同 Windows 采集工具和环境更新中英文 `server-windows` 截图。多手机开关已移除，Windows 默认启动共享多设备服务。
 基于 `8638cd1` 的工作区更新中英文 `aoa`、`device`、`input`、`multiple-devices` 和 `server`。主窗口显示「设置」和「帮助」菜单，`server` 展示独立的「共享服务」窗口。使用 Linux 上的 Qt 6.8.3 离屏环境，通过 `guideSharedServiceScreenshot` 和 `guidePointerScreenshot` 采集。
 基于同一工作区更新两张 `server-windows`。使用 MinGW 交叉编译 Windows Qt 6.8.3 测试程序，在 Wine 中以微软雅黑通过 `guideWindowsBleScreenshot` 离屏采集。截图显示系统默认适配器和服务已停止的状态。
+基于 `f14433a` 的工作区移除连接概览上方的标题和标语后，使用相同的 Linux Qt 截图测试重新采集了中英文 `aoa`、`device`、`input` 和 `multiple-devices`。

@@ -543,14 +543,6 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     auto *central = new QWidget;
     auto *root = new QVBoxLayout(central);
     root->setContentsMargins(20, 16, 20, 16);
-    auto *heading = new QLabel("Deskflow Bridge");
-    QFont titleFont = heading->font();
-    titleFont.setPointSize(20);
-    titleFont.setBold(true);
-    heading->setFont(titleFont);
-    root->addWidget(heading);
-    auto *intro = translated(new QLabel, "text", "otg.window.intro");
-    root->addWidget(intro);
 
     m_summary = new QLabel;
     m_summary->setObjectName("connectionSummary");
