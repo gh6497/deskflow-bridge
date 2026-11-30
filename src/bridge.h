@@ -63,8 +63,10 @@ struct otg_bridge {
 
     /* keyboard state */
     uint8_t hid_mods;         /* HID modifier byte (bits 0..7) */
-    bool keys[0x74];          /* pressed non-modifier HID usages (0x00..0x73) */
-    uint16_t key_buttons[0x74]; /* Deskflow button used to release by physical identity */
+    /* A main key and its keypad alias can hold the same HID usage. Bit 0
+     * tracks the main key and bit 1 the keypad. Each has its own release ID. */
+    uint8_t keys[0x74];
+    uint16_t key_buttons[0x74][2];
 
     /* mouse state */
     enum otg_mouse_mode mouse_mode;

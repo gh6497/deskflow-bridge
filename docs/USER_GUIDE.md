@@ -142,7 +142,8 @@ If your server uses TLS, enable TLS and enter its server fingerprint. If it also
 
 1. For a right-side layout, move the mouse to the computer's right edge and keep moving right. You should see a movable pointer on the phone.
 2. Click a text field on the phone and type a few characters with the computer keyboard. Try scrolling, dragging and Back.
-3. Move out of the phone screen toward the computer to return. With the phone on the right, leave through the phone screen's left edge.
+3. If your keyboard has a numeric keypad, turn on Num Lock on the computer and type `246.8` in the same field. The app receives these digits like the number row above the letters. Turn Num Lock off and press keypad `4` or `6` to move the text cursor left or right.
+4. Move out of the phone screen toward the computer to return. With the phone on the right, leave through the phone screen's left edge.
 
 After the app says Connected, also check that the phone actually responds. If there is no pointer, see [Troubleshooting](#troubleshooting).
 

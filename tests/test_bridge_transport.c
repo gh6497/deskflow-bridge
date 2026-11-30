@@ -114,6 +114,77 @@ static bool report_has_key(const uint8_t *data, uint8_t key)
     return false;
 }
 
+static void test_keypad(void)
+{
+    /* Deskflow KeyIDs for each physical key with Num Lock on and off. */
+    static const struct {
+        uint16_t number, navigation;
+        uint8_t number_usage, navigation_usage;
+    } keys[] = {
+        {0xEFB0, 0xEF9E, HID_KEY_0, HID_KEY_INSERT},
+        {0xEFB1, 0xEF9C, HID_KEY_1, HID_KEY_END},
+        {0xEFB2, 0xEF99, HID_KEY_1 + 1, HID_KEY_DOWN},
+        {0xEFB3, 0xEF9B, HID_KEY_1 + 2, HID_KEY_PAGEDOWN},
+        {0xEFB4, 0xEF96, HID_KEY_1 + 3, HID_KEY_LEFT},
+        {0xEFB5, 0xEF9D, HID_KEY_1 + 4, 0}, /* KP_Begin has no arrow. */
+        {0xEFB6, 0xEF98, HID_KEY_1 + 5, HID_KEY_RIGHT},
+        {0xEFB7, 0xEF95, HID_KEY_1 + 6, HID_KEY_HOME},
+        {0xEFB8, 0xEF97, HID_KEY_1 + 7, HID_KEY_UP},
+        {0xEFB9, 0xEF9A, HID_KEY_1 + 8, HID_KEY_PAGEUP},
+        {0xEFAE, 0xEF9F, 0x37, HID_KEY_DELETE},
+    };
+    struct otg_bridge b;
+    keyboard_count = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE));
+    otg_bridge_enter(&b, 0, 0, 0x2000); /* Computer Num Lock already on. */
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        otg_bridge_key_event(&b, keys[i].number, 42, 0x2000, false, true);
+        CHECK(last_id == AOA_HID_ID_KEYBOARD && !report[0] && report[2] == keys[i].number_usage);
+        otg_bridge_key_event(&b, keys[i].navigation, 42, 0, false, false);
+        CHECK(!report[2]); /* Num Lock changed before release. */
+        otg_bridge_key_event(&b, keys[i].navigation, 42, 0, true, true);
+        CHECK(!report[0] && report[2] == keys[i].navigation_usage);
+        otg_bridge_key_event(&b, keys[i].number, 42, 0, false, false);
+        CHECK(!report[2]);
+    }
+
+    /* Both physical keys may hold the same Android usage. */
+    otg_bridge_key_event(&b, '2', 3, 0, false, true);
+    otg_bridge_key_event(&b, 0xEFB2, 80, 0, false, true);
+    CHECK(report[2] == HID_KEY_1 + 1 && !report[3]);
+    otg_bridge_key_event(&b, '2', 3, 0, false, false);
+    CHECK(report[2] == HID_KEY_1 + 1);
+    otg_bridge_key_event(&b, 0xEF99, 80, 0, false, false);
+    CHECK(!report[2]);
+
+    /* A legacy keypad digit still means a digit when Shift is held. */
+    otg_bridge_key(&b, 0xEFE1, true);
+    unsigned before = keyboard_count;
+    otg_bridge_key_event(&b, 0xEFB2, 80, DF_MOD_SHIFT, false, true);
+    CHECK(keyboard_count == before + 3);
+    CHECK(!keyboard_reports[before + 1][0] && keyboard_reports[before + 1][2] == HID_KEY_1 + 1);
+    CHECK(report[0] == HID_MOD_LSHIFT);
+    otg_bridge_key_event(&b, 0xEFB2, 80, 0, false, false);
+    otg_bridge_key_event(&b, 0xEF96, 80, DF_MOD_SHIFT, true, true);
+    CHECK(report[0] == HID_MOD_LSHIFT && report[2] == HID_KEY_LEFT);
+    otg_bridge_key_event(&b, 0xEF96, 80, 0, false, false);
+    otg_bridge_key(&b, 0xEFE1, false);
+
+    otg_bridge_key(&b, 0xEFE3, true);
+    otg_bridge_key_event(&b, 0xEFB2, 80, DF_MOD_CONTROL, true, true);
+    CHECK(report[0] == HID_MOD_LCTRL && report[2] == HID_KEY_1 + 1);
+    otg_bridge_key_event(&b, 0xEFB2, 80, 0, false, false);
+    otg_bridge_key(&b, 0xEFE3, false);
+    otg_bridge_key(&b, 0xEFAC, true); /* KP_Separator is a comma on the US layout. */
+    CHECK(!report[0] && report[2] == 0x36);
+    otg_bridge_key(&b, 0xEFAC, false);
+    otg_bridge_key(&b, 0xEF8D, true);
+    CHECK(report[2] == HID_KEY_KP_ENTER);
+    otg_bridge_key(&b, 0xEF8D, false);
+    otg_bridge_close(&b);
+    keyboard_count = 0;
+}
+
 static void test_us_symbol_mapping(void)
 {
     struct otg_bridge b;
@@ -156,15 +227,15 @@ static void test_us_symbol_mapping(void)
     otg_bridge_key_event(&b, '#', 4, 0, false, false);
     otg_bridge_key_event(&b, '@', 5, 0, true, true);
     otg_bridge_release_keyboard(&b);
-    CHECK(!b.keys[0x20] && !b.key_buttons[0x20]);
-    CHECK(!b.keys[0x1f] && !b.key_buttons[0x1f]);
+    CHECK(!b.keys[0x20] && !b.key_buttons[0x20][0]);
+    CHECK(!b.keys[0x1f] && !b.key_buttons[0x1f][0]);
     otg_bridge_close(&b);
 }
 
 static void check_shortcut(struct otg_bridge *b, uint8_t button, uint8_t usage)
 {
     unsigned before = keyboard_count;
-    bool physical_keys[sizeof(b->keys)];
+    uint8_t physical_keys[sizeof(b->keys)];
     memcpy(physical_keys, b->keys, sizeof(physical_keys));
     uint8_t physical_mods = b->hid_mods;
     otg_bridge_mouse_button(b, button, true);
@@ -652,6 +723,7 @@ int main(void)
     test_sensitivity();
     test_absolute_per_axis();
     test_us_symbol_mapping();
+    test_keypad();
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_MOUSE);
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_TOUCH);
     test_usb_partial_registration();
