@@ -233,9 +233,15 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         otg_bridge_set_touch_rotation(&bridge, (uint8_t)entry);
         otg_bridge_enter(&bridge, 0, 0, 0);
         read_create(fds[1], 2, mode);
+        if (touch) {
+            /* A click without mouse movement must restore hover at the same position. */
+            otg_bridge_mouse_button(&bridge, 1, true);
+            otg_bridge_mouse_button(&bridge, 1, false);
+        }
         otg_bridge_mouse_button(&bridge, 1, true);
         otg_bridge_mouse_move(&bridge, 1079, 2339);
-        otg_bridge_leave(&bridge); /* Release a held contact before detaching the mouse. */
+        if (touch && entry) otg_bridge_mouse_button(&bridge, 1, false);
+        otg_bridge_leave(&bridge); /* Also release the held contact on the first entry. */
         CHECK(otg_bridge_ready(&bridge));
         for (unsigned poll = 0; poll < 100 && otg_control_channel_pending(&channel); ++poll) {
 #ifdef _WIN32
@@ -248,8 +254,22 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         CHECK(!otg_control_channel_pending(&channel));
 
         uint8_t report[8];
-        read_input(fds[1], 2, report); CHECK(report[0] == 2 && !report[1]);
+        const uint8_t hover_at_origin[8] = {2};
+        read_input(fds[1], 2, report);
+        CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
         read_input(fds[1], 1, report);
+        if (touch) {
+            read_input(fds[1], OTG_HID_ID_TOUCH, report);
+            CHECK(report[1] == 1 && report[7] == 1);
+            read_input(fds[1], 2, report);
+            CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
+            read_input(fds[1], OTG_HID_ID_TOUCH, report);
+            CHECK(report[1] == 0 && report[7] == 0);
+            read_input(fds[1], 2, report);
+            CHECK(!memcmp(report, (const uint8_t[8]){0}, sizeof(report)));
+            read_input(fds[1], 2, report);
+            CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
+        }
         if (touch) {
             read_input(fds[1], OTG_HID_ID_TOUCH, report);
             CHECK(report[0] == 1 && report[1] == 1 && report[7] == 1);
@@ -268,6 +288,7 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
             CHECK(report[0] == 3 && report[1] == 1);
         }
         read_input(fds[1], 2, report); CHECK(report[0] == 2 && !report[1]);
+        CHECK(report[4] == 0xff && report[5] == 0x7f);
         read_input(fds[1], 2, report); CHECK(!report[0] && !report[1]);
         CHECK(io_read_full(fds[1], report, 3) == 1 && report[0] == 14 && be16(report + 1) == 2);
         CHECK(!df_socket_wait_timeout(fds[1], 0));

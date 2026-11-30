@@ -30,6 +30,8 @@ struct otg_hid_transport_ops {
     bool (*ready)(void *ctx);
     void (*close)(void *ctx);
     const char *(*identity)(void *ctx);
+    /* Optional: end the screen visit after sending the final pointer report. */
+    bool (*end_pointer)(void *ctx);
 };
 
 enum otg_mouse_mode {
@@ -73,6 +75,7 @@ struct otg_bridge {
     bool absolute_per_axis;
     bool touch_down;
     uint8_t touch_rotation;
+    uint8_t last_absolute_mouse_state[6]; /* range, buttons and X/Y */
     enum otg_middle_button_action middle_button_action;
     bool middle_button_home_down;
     enum otg_right_button_action right_button_action;

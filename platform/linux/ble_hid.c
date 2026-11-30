@@ -1025,7 +1025,7 @@ static void close_ble(void *ctx)
         b->registrations[i]=0;
     }
 }
-static const struct otg_hid_transport_ops OPS={reg,send_report,poll_ble,ready_ble,close_ble,identity_ble};
+static const struct otg_hid_transport_ops OPS={reg,send_report,poll_ble,ready_ble,close_ble,identity_ble,NULL};
 const struct otg_hid_transport_ops*otg_ble_hid_ops(void){return &OPS;}
 static bool init_mode(struct otg_ble_hid *b,const char *adapter,bool resident,bool legacy_handles)
 {

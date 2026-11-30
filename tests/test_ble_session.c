@@ -67,7 +67,7 @@ static bool fake_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size)
     memcpy(((struct otg_ble_hid *)ctx)->report[ble_input_index(id)],data,size);return true;
 }
 static bool fake_poll(void *ctx){(void)ctx;return true;}
-static const struct otg_hid_transport_ops FAKE_OPS={fake_register,fake_send,fake_poll,fake_ready,NULL,NULL};
+static const struct otg_hid_transport_ops FAKE_OPS={fake_register,fake_send,fake_poll,fake_ready,NULL,NULL,NULL};
 const struct otg_hid_transport_ops *otg_ble_hid_ops(void){return &FAKE_OPS;}
 static bool last_created_legacy_handles;
 struct otg_ble_hid *otg_ble_hid_create_resident(const char *adapter,bool legacy_handles)

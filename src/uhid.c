@@ -100,8 +100,15 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t si
     uint8_t message[5 + 4096] = {13};
     put16(message + 1, id); put16(message + 3, size);
     memcpy(message + 5, data, size);
-    if (otg_control_channel_send(hid->channel, message, 5 + size)) return false;
-    return !temporary_mouse || in_range || destroy_device(hid, id);
+    return otg_control_channel_send(hid->channel, message, 5 + size) == 0;
+}
+
+static bool end_pointer(void *ctx)
+{
+    struct otg_uhid *hid = ctx;
+    /* A range change can also refresh hover during the same screen visit. */
+    return !deferred_mouse(hid) || !(hid->registered & (1U << AOA_HID_ID_MOUSE)) ||
+           destroy_device(hid, AOA_HID_ID_MOUSE);
 }
 
 static bool poll_transport(void *ctx)
@@ -165,7 +172,7 @@ bool otg_uhid_wake(struct otg_uhid *hid)
 const struct otg_hid_transport_ops *otg_uhid_ops(void)
 {
     static const struct otg_hid_transport_ops ops = {
-        register_report, send_report, poll_transport, ready, close_transport, NULL
+        register_report, send_report, poll_transport, ready, close_transport, NULL, end_pointer
     };
     return &ops;
 }

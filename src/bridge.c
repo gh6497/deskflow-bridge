@@ -461,7 +461,8 @@ static void send_relative_mouse_report(struct otg_bridge *b, uint8_t buttons,
 
 /* Every absolute report is self-contained, including clicks and wheel events.
  * A lost move therefore cannot leave the next click at an old location. */
-static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
+static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, int8_t hs,
+                                              bool restore_hover)
 {
     if (!b->transport_ops->ready(b->transport_ctx)) {
         return;
@@ -479,6 +480,7 @@ static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
     uint16_t x = absolute_axis(b->mouse_x, width);
     uint16_t y = absolute_axis(b->mouse_y, height);
     uint8_t buttons = b->active ? b->mouse_buttons : 0;
+    bool touch_released = false;
     if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
         bool down = (buttons & 1) != 0;
         buttons &= (uint8_t)~1;
@@ -496,6 +498,8 @@ static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
                                      (uint8_t)ty, (uint8_t)(ty >> 8), down};
             if (!b->transport_ops->send(b->transport_ctx, OTG_HID_ID_TOUCH, touch, sizeof(touch))) {
                 LOG_WARN("failed to send touch report\n");
+            } else {
+                touch_released = !down;
             }
             bool was_down = b->touch_down;
             b->touch_down = down;
@@ -509,9 +513,37 @@ static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
         flags, buttons, (uint8_t)x, (uint8_t)(x >> 8),
         (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)vs, (uint8_t)hs,
     };
+    /* Android hides the cursor on touch down. evdev drops an unchanged hover
+     * after touch up, so explicitly re-enter range at the same coordinates.
+     * A changed position already generates an event and must reach older
+     * Android mouse mappers without a range reset so they can apply the delta. */
+    if (restore_hover && touch_released && b->active && !buttons && !vs && !hs &&
+        !memcmp(report, b->last_absolute_mouse_state, sizeof(b->last_absolute_mouse_state))) {
+        report[0] = 0;
+        if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report, sizeof(report))) {
+            LOG_WARN("failed to end hover before restoring mouse cursor\n");
+        }
+        report[0] = flags;
+    }
     if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report,
                                 sizeof(report))) {
         LOG_WARN("failed to send absolute mouse report\n");
+    } else if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
+        memcpy(b->last_absolute_mouse_state, report, sizeof(b->last_absolute_mouse_state));
+    }
+}
+
+static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
+{
+    send_mouse_state_with_touch_hover(b, vs, hs, false);
+}
+
+static void end_pointer(struct otg_bridge *b)
+{
+    send_mouse_state(b, 0, 0);
+    if (otg_bridge_ready(b) && b->transport_ops->end_pointer &&
+        !b->transport_ops->end_pointer(b->transport_ctx)) {
+        LOG_WARN("failed to end HID pointer session\n");
     }
 }
 
@@ -815,7 +847,7 @@ void otg_bridge_reset_input(struct otg_bridge *b)
     b->unlock_swipe_step = 0;
     if (b->transport_ops && otg_bridge_ready(b)) {
         send_keyboard_report(b);
-        send_mouse_state(b, 0, 0);
+        end_pointer(b);
     }
 }
 
@@ -932,7 +964,7 @@ void otg_bridge_leave(struct otg_bridge *b)
     bool was_active = b->active;
     b->active = false;
     if (was_active && b->mouse_mode != OTG_MOUSE_RELATIVE) {
-        send_mouse_state(b, 0, 0); /* end hover after releasing buttons */
+        end_pointer(b); /* end hover after releasing buttons */
     }
     if (was_active && usb_uses_puck(b)) {
         otg_bridge_release_keyboard(b);
@@ -1285,7 +1317,7 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     } else {
         b->mouse_buttons &= (uint8_t)~bit;
     }
-    send_mouse_state(b, 0, 0);
+    send_mouse_state_with_touch_hover(b, 0, 0, button == 1 && !press);
 }
 
 void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y)
