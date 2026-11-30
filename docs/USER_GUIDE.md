@@ -156,11 +156,13 @@ This mode can provide keyboard and mouse control with a data cable, without ADB 
 ![USB AOA configuration with a USB serial and ADB enhancements disabled](screenshots/aoa-en.png)
 
 1. Set the phone's position in Deskflow and configure **Shared server** as above.
-2. Click **Add device**, choose **USB (AOA HID)** and enter the matching screen name.
-3. Plug in the phone, click **Refresh devices** and select the matching USB device. If it is not found, check the cable and USB permissions. You can also enter the phone's USB serial manually.
+2. Click **Add device** and choose **USB (AOA HID)**.
+3. Plug in the phone, click **Refresh devices** and select the matching USB device. The list shows the USB product name alongside the serial when the phone supplies a readable name. If the phone is not found, check the cable and USB permissions. You can also enter its USB serial manually.
 4. Enter the phone's width and height for its current orientation, then click **Connect** in the same window. The device appears in the list after Deskflow connects.
 
-If an online ADB device with the same USB serial is available when you refresh, its model is used to suggest names. Without a matching model, use the default screen name or enter your own.
+The USB product name fills **Display name** and suggests a **Phone screen name**, even with USB debugging off. For example, `Pixel Test` becomes `Pixel_Test` for Deskflow. If the suggested screen name is already in use, the suggestion adds a numeric suffix. You can edit both names. Use the exact same screen name in Deskflow.
+
+If the USB product name is unavailable, the list shows the serial alone. An online ADB device with that serial can still provide name suggestions.
 
 Linux needs USB access permissions; see [Linux USB permissions](../README.md#rootless-usb-access-on-linux-udev-rule). Allow accessory access if macOS requests it. Windows AOA needs a libusb-compatible driver, which may conflict with existing ADB/file-transfer drivers. Read [Windows USB guidance](WINDOWS_USB.md) before changing drivers, or use ADB + UHID instead.
 

@@ -188,10 +188,14 @@ private slots:
     {
         QTest::addColumn<QString>("transport");
         QTest::addColumn<QString>("target");
-        QTest::newRow("aoa") << QStringLiteral("usb") << QStringLiteral("TEST123");
+        QTest::addColumn<bool>("usbProduct");
+        QTest::addColumn<bool>("adbAvailable");
+        QTest::newRow("aoa-adb-fallback") << QStringLiteral("usb") << QStringLiteral("TEST123") << false << true;
+        QTest::newRow("aoa-product") << QStringLiteral("usb") << QStringLiteral("TEST123") << true << false;
+        QTest::newRow("aoa-product-with-adb") << QStringLiteral("usb") << QStringLiteral("TEST123") << true << true;
 #ifdef OTG_GUI_HAVE_UHID
-        QTest::newRow("wired") << QStringLiteral("uhid") << QStringLiteral("TEST123");
-        QTest::newRow("wireless") << QStringLiteral("uhid") << QStringLiteral("192.0.2.10:5555");
+        QTest::newRow("wired") << QStringLiteral("uhid") << QStringLiteral("TEST123") << false << true;
+        QTest::newRow("wireless") << QStringLiteral("uhid") << QStringLiteral("192.0.2.10:5555") << false << true;
 #endif
     }
 
@@ -199,19 +203,32 @@ private slots:
     {
         QFETCH(QString, transport);
         QFETCH(QString, target);
+        QFETCH(bool, usbProduct);
+        QFETCH(bool, adbAvailable);
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QSettings settings;
-        settings.setValue("adb", testPeerPath());
+        settings.setValue("adb", adbAvailable ? testPeerPath() : QString());
         settings.setValue("computer", "pixel_test");
         settings.setValue("phone", "Pixel_Test-2");
         settings.setValue("manageServer", false);
         const QByteArray devices = "List of devices attached\n";
-        const auto entry = target.toUtf8() + " device model:Pixel_Test\n";
+        const auto entry = target.toUtf8() + (usbProduct ? " device model:Different_ADB_Model\n" : " device model:Pixel_Test\n");
         qputenv("OTG_TEST_ADB_DEVICES", devices + entry);
-        const auto cleanup = qScopeGuard([] { qunsetenv("OTG_TEST_ADB_DEVICES"); });
+        const auto cleanup = qScopeGuard([] {
+            qunsetenv("OTG_TEST_ADB_DEVICES");
+            qunsetenv("OTG_TEST_USB_SNAPSHOT");
+        });
+        if (usbProduct) {
+            QFile snapshot(dir.filePath("usb.json"));
+            QVERIFY(snapshot.open(QIODevice::WriteOnly));
+            QVERIFY(snapshot.write(R"({"version":1,"devices":[{"id":"1:2","serial":"TEST123","product":"Pixel Test"}]})") > 0);
+            qputenv("OTG_TEST_USB_SNAPSHOT", snapshot.fileName().toUtf8());
+        }
+        const QString savedScreen = usbProduct ? "Pixel_Test-3" : "Pixel_Test-2";
+        const QString savedAlias = usbProduct ? "Pixel Test" : "My phone";
         AutoConnectTestWindow window;
         auto *list = window.findChild<QListWidget *>("deviceSidebar");
         const auto initialCount = list->count();
@@ -233,18 +250,24 @@ private slots:
             QCOMPARE(field->text(), target);
             QCOMPARE(screen->currentText(), "Pixel_Test-3");
             QCOMPARE(alias->text(), "Pixel Test");
+            if (usbProduct) {
+                auto *selector = dialog->findChild<QComboBox *>("newDeviceSelector");
+                QVERIFY(selector->currentText().startsWith(QStringLiteral("Pixel Test · TEST123")));
+            }
 
             field->setText(wireless ? "192.0.2.11:5555" : "UNMATCHED");
             QCOMPARE(screen->currentText(), fallback);
             QVERIFY(alias->text().isEmpty());
             field->setText(target);
-            screen->setCurrentIndex(screen->findText("Pixel_Test-2"));
-            alias->selectAll();
-            QTest::keyClicks(alias, "My phone");
+            if (!usbProduct) {
+                screen->setCurrentIndex(screen->findText(savedScreen));
+                alias->selectAll();
+                QTest::keyClicks(alias, savedAlias);
+            }
             refresh->click();
             QTRY_VERIFY(refresh->isEnabled());
-            QCOMPARE(screen->currentText(), "Pixel_Test-2");
-            QCOMPARE(alias->text(), "My phone");
+            QCOMPARE(screen->currentText(), savedScreen);
+            QCOMPARE(alias->text(), savedAlias);
 
             auto *connect = dialog->findChild<QPushButton *>("newDeviceConnect");
             QVERIFY(connect->isEnabled());
@@ -254,14 +277,14 @@ private slots:
         });
         window.findChild<QPushButton *>("addDeviceButton")->click();
         QCOMPARE(list->count(), initialCount + 1);
-        QCOMPARE(window.findChild<QLineEdit *>("screenName")->text(), "Pixel_Test-2");
-        QCOMPARE(window.findChild<QLineEdit *>("deviceAlias")->text(), "My phone");
+        QCOMPARE(window.findChild<QLineEdit *>("screenName")->text(), savedScreen);
+        QCOMPARE(window.findChild<QLineEdit *>("deviceAlias")->text(), savedAlias);
         QCOMPARE(settings.beginReadArray("devices"), initialCount + 1);
         settings.setArrayIndex(initialCount);
         const auto profile = settings.value("profile").toMap();
         settings.endArray();
-        QCOMPARE(profile.value("phone").toString(), "Pixel_Test-2");
-        QCOMPARE(profile.value("alias").toString(), "My phone");
+        QCOMPARE(profile.value("phone").toString(), savedScreen);
+        QCOMPARE(profile.value("alias").toString(), savedAlias);
         window.findChild<QAction *>("trayQuit")->trigger();
         QTRY_VERIFY(window.findChild<ConnectionManager *>()->settled());
     }

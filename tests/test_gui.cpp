@@ -1418,12 +1418,20 @@ private slots:
         QCOMPARE(devices.size(), 6);
         QCOMPARE(devices[0].serial, "ABC");
         QCOMPARE(devices[0].model, "Pixel 8");
-        QCOMPARE(screenNameForAdbModel(devices[0].model), "Pixel_8");
+        QCOMPARE(screenNameForDeviceModel(devices[0].model), "Pixel_8");
         QCOMPARE(devices[1].state, "unauthorized");
         QCOMPARE(devices[4].serial, "192.168.1.2:5555");
         QCOMPARE(devices[4].model, "Pixel 7");
-        QCOMPARE(screenNameForAdbModel(".Phone / Pro"), "_Phone___Pro");
-        QCOMPARE(screenNameForAdbModel(QString(70, 'x')), QString(63, 'x'));
+        QCOMPARE(screenNameForDeviceModel(".Phone / Pro"), "_Phone___Pro");
+        QCOMPARE(screenNameForDeviceModel(QString(70, 'x')), QString(63, 'x'));
+
+        const auto usbDevices = parseUsbScanDevices(QStringLiteral(R"({"version":1,"devices":[
+            {"serial":"USB1","product":"  Pixel  \u624b\u673a  "}, {"serial":"USB2"},
+            {"serial":"","product":"Unreadable serial"}]})"));
+        QCOMPARE(usbDevices.size(), 2);
+        QCOMPARE(usbDevices[0].serial, "USB1");
+        QCOMPARE(usbDevices[0].model, QStringLiteral("Pixel 手机"));
+        QVERIFY(usbDevices[1].model.isEmpty());
     }
 
     void wirelessMdnsServices()
