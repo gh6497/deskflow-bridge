@@ -159,7 +159,6 @@
   <message id="otg.action.browse"><source>Browse…</source><translation>Browse…</translation></message>
   <message id="otg.dialog.select_executable"><source>Select executable</source><translation>Select executable</translation></message>
   <message id="otg.window.title"><source>Deskflow Bridge · keyboard and mouse bridge</source><translation>Deskflow Bridge · keyboard and mouse bridge</translation></message>
-  <message id="otg.window.intro"><source>Share your computer's keyboard and mouse</source><translation>Share your computer's keyboard and mouse</translation></message>
   <message id="otg.section.device"><source>Connection</source><translation>Connection</translation></message>
   <message id="otg.section.display"><source>Screen and display</source><translation>Screen and display</translation></message>
   <message id="otg.section.features"><source>Input and features</source><translation>Input and features</translation></message>

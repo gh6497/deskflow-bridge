@@ -96,6 +96,7 @@ Wireless ADB and Bluetooth are different connection types. macOS currently has n
 
 ![Device settings: device list on the left, connection and ADB settings on the right, connection actions and logs below](screenshots/device-en.png)
 
+- **Connection summary below the menu bar** shows how many devices are connected and whether Deskflow uses an external or local server.
 - **Device list on the left**: select the phone to view, configure or connect. Buttons below add devices, connect all or disconnect all.
 - **Device settings** shows the connection type chosen in **Add device** and lets you edit the target, dimensions and input features. **Scroll down inside the right-hand panel** to reach the screen settings, mouse buttons and companion app.
 - **Settings → Shared services…** opens a separate window for Deskflow, program paths and Bluetooth. You can keep using the main window while it is open. Closing the settings window keeps connections and services running. The **Bluetooth service** section appears in builds that support BLE.
