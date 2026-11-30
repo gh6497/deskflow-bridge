@@ -294,10 +294,20 @@ void MainWindow::retranslateUi()
         m_status->setText(m_connections.status(m_selectedId));
     updateConnectionStatus();
     updateDeviceList();
+    updateBleProgress();
     updateVirtualSize();
     if (m_session) m_clipboardStatus->setText(m_session->clipboardStatusMessage());
     updateCompanionStatus();
     updateTray();
+}
+
+void MainWindow::showSharedServices()
+{
+    if (m_closing) return;
+    if (m_sharedServices->isMinimized()) m_sharedServices->showNormal();
+    else m_sharedServices->show();
+    m_sharedServices->raise();
+    m_sharedServices->activateWindow();
 }
 
 void MainWindow::setupMenus()
@@ -307,15 +317,7 @@ void MainWindow::setupMenus()
     auto *settings = translated(bar->addMenu(QString()), "title", "otg.menu.settings");
     auto *shared = translated(settings->addAction(QString()), "text", "otg.menu.shared_services");
     shared->setObjectName("openSharedServices");
-    connect(shared, &QAction::triggered, this, [this] {
-        if (m_closing) return;
-        if (m_sharedServices->isMinimized())
-            m_sharedServices->showNormal();
-        else
-            m_sharedServices->show();
-        m_sharedServices->raise();
-        m_sharedServices->activateWindow();
-    });
+    connect(shared, &QAction::triggered, this, &MainWindow::showSharedServices);
 
     auto *language = translated(settings->addMenu(QString()), "title", "otg.menu.language");
     m_languageActions = new QActionGroup(language);
@@ -986,6 +988,11 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     m_bleServiceStatus->setObjectName("bleServiceStatus");
     m_bleServiceStatus->setWordWrap(true);
     addTranslatedRow(bleForm, "otg.ble.status_label", m_bleServiceStatus);
+    m_bleProgress = new QLabel;
+    m_bleProgress->setObjectName("bleConnectionProgress");
+    m_bleProgress->setTextFormat(Qt::PlainText);
+    m_bleProgress->setWordWrap(true);
+    bleForm->addRow(m_bleProgress);
     if (m_adapter) {
         m_bleStatusTimer = new QTimer(this);
         m_bleStatusTimer->setInterval(2000);
@@ -1274,8 +1281,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
         if (m_loadingDevice) return;
         storeDevice();
         persistDevices();
-        if (enabled && m_pendingBleIdentities.contains(m_selectedId) &&
-            m_connections.state(m_selectedId) == Session::State::Starting) {
+        if (enabled && m_connections.canAttachBle(m_selectedId)) {
             auto profile = deviceProfile();
             auto options = connectionOptions(profile);
             options.bleDiscovery = false;
@@ -1365,6 +1371,9 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
         updateEnabled();
         updateDeviceList();
         if (m_stoppingBleService) QTimer::singleShot(0, this, &MainWindow::finishBleServiceStop);
+#ifdef OTG_GUI_HAVE_BLE_WIN
+        if (!m_bleReplacements.isEmpty()) QTimer::singleShot(0, this, &MainWindow::finishBleReplacements);
+#endif
         if (m_discoverMultipleBle && m_discoveryId.isEmpty() && m_records.contains(id) &&
             m_records.value(id).value("transport") == "ble" && m_connections.state(id) == Session::State::Idle)
             QTimer::singleShot(0, this, &MainWindow::continueBleDiscovery);
@@ -1380,6 +1389,9 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     connect(m_connectAll, &QPushButton::clicked, this, &MainWindow::connectAll);
     connect(m_disconnectAll, &QPushButton::clicked, this, [this] {
         m_discoverMultipleBle = false;
+#ifdef OTG_GUI_HAVE_BLE_WIN
+        m_bleReplacements.clear();
+#endif
         m_connections.stopAll();
     });
     connect(m_phone, &QLineEdit::editingFinished, this, [this] {
@@ -1617,6 +1629,12 @@ void MainWindow::addDevice()
     status->setWordWrap(true);
     form->addRow(status);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    enum { AddViaBluetooth = QDialog::Accepted + 1 };
+    auto *bluetooth = m_startBleService ? buttons->addButton(qtTrId("otg.ble.add_phone"), QDialogButtonBox::ActionRole) : nullptr;
+    if (bluetooth) {
+        bluetooth->setObjectName("addBluetoothPhone");
+        connect(bluetooth, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(AddViaBluetooth); });
+    }
     auto *connectButton = buttons->button(QDialogButtonBox::Ok);
     connectButton->setText(qtTrId("otg.action.connect"));
     connectButton->setObjectName("newDeviceConnect");
@@ -1675,6 +1693,7 @@ void MainWindow::addDevice()
     };
     const auto updateDialog = [&] {
         const bool idle = m_connections.state(id) == Session::State::Idle && !probing && !canceling;
+        if (bluetooth) bluetooth->setEnabled(idle && !m_closing && !m_stoppingBleService);
         const auto text = screen->currentText().trimmed();
         const auto value = target();
         const bool targetValid = wireless() ? isWirelessAdbTarget(value) :
@@ -1916,8 +1935,13 @@ void MainWindow::addDevice()
         updateDialog();
     });
     updateDialog();
-    if (dialog.exec() != QDialog::Accepted) {
+    const int result = dialog.exec();
+    if (result != QDialog::Accepted) {
         m_connections.removeDevice(id);
+        if (result == AddViaBluetooth) {
+            showSharedServices();
+            startBleService();
+        }
         return;
     }
 
@@ -1935,7 +1959,6 @@ void MainWindow::removeDevice()
     m_records.remove(m_selectedId);
     m_unsavedDevices.remove(m_selectedId);
     m_pendingProfiles.remove(m_selectedId);
-    m_pendingBleIdentities.remove(m_selectedId);
     m_selectedId.clear();
     m_loadingDevice = true;
     selectDevice(m_records.firstKey());
@@ -2199,9 +2222,10 @@ void MainWindow::updateEnabled()
                              !m_companion.busy() && m_connections.serverState() != DeskflowServer::State::Stopping);
     m_disconnectAll->setEnabled(m_connections.busy() && !m_closing);
     const bool knownBle = ble && m_startBleService && !m_records.value(m_selectedId).value("bleIdentity").toString().isEmpty();
-    setTranslatedProperty(m_connect, "text", knownBle ? "otg.ble.reconnect" : "otg.action.connect");
-    m_connect->setEnabled(hasDevice && supportsTransport(m_transport) && idle && !m_scanning && !m_closing &&
-                          !m_stoppingBleService && !m_companion.busy() && !screenInUse(screenKey(deviceProfile())) &&
+    const bool attach = knownBle && m_connections.canAttachBle(m_selectedId);
+    setTranslatedProperty(m_connect, "text", attach ? "otg.ble.attach_once" : knownBle ? "otg.ble.reconnect" : "otg.action.connect");
+    m_connect->setEnabled(hasDevice && supportsTransport(m_transport) && (idle || attach) && !m_scanning && !m_closing &&
+                          !m_stoppingBleService && !m_companion.busy() && (attach || !screenInUse(screenKey(deviceProfile()))) &&
                           m_connections.serverState() != DeskflowServer::State::Stopping &&
                           (ble ? knownBle : uhid ? !adbTargetForCurrentDevice().isEmpty() :
                            !m_serial->text().trimmed().isEmpty()));
@@ -2496,10 +2520,17 @@ void MainWindow::readDisplayFromAdb()
     });
 }
 
+bool MainWindow::canStartBleDiscovery() const
+{
+    return m_startBleService && !m_closing && !m_stoppingBleService && !m_companion.busy() &&
+        m_connections.serverState() != DeskflowServer::State::Stopping &&
+        (m_discoveryId.isEmpty() || m_connections.state(m_discoveryId) == Session::State::Idle) &&
+        m_connections.reservedBleSessions() < OTG_BLE_MAX_PHONES;
+}
+
 void MainWindow::startBleService()
 {
-    if (!m_startBleService || m_closing || m_stoppingBleService || m_companion.busy() || m_connections.busy())
-        return;
+    if (!canStartBleDiscovery()) return;
     storeDevice();
     m_discoverMultipleBle = true;
     continueBleDiscovery();
@@ -2563,10 +2594,32 @@ void MainWindow::refreshBleServiceStatus()
     }, 7000);
 }
 
+void MainWindow::updateBleProgress()
+{
+    if (!m_bleProgress) return;
+    QStringList messages;
+    for (const auto &id : m_connections.startingBleSessions()) {
+#ifdef OTG_GUI_HAVE_BLE_WIN
+        const auto replacement = m_bleReplacements.constFind(id);
+        if (replacement != m_bleReplacements.cend()) {
+            messages << qtTrId("otg.ble.waiting_handoff").arg(m_records.value(replacement->targetId).value("phone").toString());
+            continue;
+        }
+#endif
+        const auto screen = m_records.value(id).value("phone").toString();
+        const auto message = m_connections.status(id);
+        messages << (screen.isEmpty() ? message : screen + QStringLiteral(" · ") + message);
+    }
+    messages.removeDuplicates();
+    m_bleProgress->setText(messages.join('\n'));
+    m_bleProgress->setVisible(!messages.isEmpty() && !m_stoppingBleService);
+}
+
 void MainWindow::updateBleServiceControls(bool sharedEditable)
 {
     if (!m_bleServiceStatus) return;
-    m_startBleService->setEnabled(sharedEditable);
+    m_startBleService->setEnabled(canStartBleDiscovery());
+    updateBleProgress();
     if (m_adapter) {
         m_adapter->setEnabled(sharedEditable);
         m_bleLegacyHandles->setEnabled(sharedEditable);
@@ -2603,33 +2656,89 @@ void MainWindow::acceptBleIdentity(const QString &sourceId, const QString &ident
     const QUuid container;
     const QString publicAddress;
 #endif
-    QString id;
-    QString containerMatch;
-    QString addressMatch;
+    QStringList publicMatches, containerMatches, addressMatches;
     for (auto it = m_records.cbegin(); it != m_records.cend(); ++it) {
         if (it->value("transport") != "ble") continue;
         const auto savedPublicAddress = it->value("bleWindowsPublicAddress").toString();
         if (!publicAddress.isEmpty() && !savedPublicAddress.isEmpty()) {
-            if (!publicAddress.compare(savedPublicAddress, Qt::CaseInsensitive)) {
-                id = it.key();
-                break;
-            }
+            if (!publicAddress.compare(savedPublicAddress, Qt::CaseInsensitive)) publicMatches << it.key();
             continue;
         }
         const QUuid savedContainer(it->value("bleWindowsContainer").toString());
-        if (containerMatch.isEmpty() && !container.isNull() && container == savedContainer)
-            containerMatch = it.key();
-        if (addressMatch.isEmpty() && (container.isNull() || savedContainer.isNull()) &&
+        if (!container.isNull() && container == savedContainer) containerMatches << it.key();
+        if ((container.isNull() || savedContainer.isNull()) &&
             !it->value("bleIdentity").toString().compare(identity, Qt::CaseInsensitive))
-            addressMatch = it.key();
+            addressMatches << it.key();
     }
-    if (id.isEmpty()) id = containerMatch;
-    if (id.isEmpty()) id = addressMatch;
+    const auto &matches = !publicMatches.isEmpty() ? publicMatches : !containerMatches.isEmpty() ? containerMatches : addressMatches;
+    QString id;
+    if (matches.size() == 1) id = matches.first();
+    else {
+        // Old profiles can contain duplicate identities. Only the exact current
+        // endpoint can break a tie; never retire an arbitrary saved session.
+        for (const auto &match : matches) {
+            if (m_records.value(match).value("bleIdentity").toString().compare(identity, Qt::CaseInsensitive)) continue;
+            if (!id.isEmpty()) { id.clear(); break; }
+            id = match;
+        }
+    }
     if (id.isEmpty()) {
         const auto source = m_records.value(sourceId);
         id = source.isEmpty() || source.value("bleIdentity").toString().isEmpty() ?
             sourceId : QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
+#ifdef OTG_GUI_HAVE_BLE_WIN
+    auto *old = m_connections.session(id);
+    if (old && sourceId != id && matches.size() == 1 &&
+        m_records.value(id).value("bleIdentity").toString().compare(identity, Qt::CaseInsensitive) &&
+        (old->hasBleProvider() || m_connections.state(id) != Session::State::Idle)) {
+        // The verified new endpoint owns its own route. Keep it pending until
+        // the old endpoint goes offline and its worker has finished releasing.
+        m_bleReplacements.insert(sourceId, {id, identity, name, container, publicAddress});
+        updateBleProgress();
+        if (sourceId == m_discoveryId) m_discoveryId.clear();
+        QTimer::singleShot(0, this, &MainWindow::finishBleReplacements);
+        QTimer::singleShot(0, this, &MainWindow::continueBleDiscovery);
+        return;
+    }
+#endif
+    bindBlePhone(sourceId, id, identity, name, container, publicAddress);
+}
+
+#ifdef OTG_GUI_HAVE_BLE_WIN
+void MainWindow::finishBleReplacements()
+{
+    if (m_closing || m_stoppingBleService || !m_discoverMultipleBle) return;
+    for (const auto &source : m_bleReplacements.keys()) {
+        const auto next = m_bleReplacements.value(source);
+        if (m_connections.state(source) == Session::State::Idle) {
+            m_bleReplacements.remove(source);
+            if (!m_records.contains(source)) m_connections.removeDevice(source);
+            QTimer::singleShot(0, this, &MainWindow::continueBleDiscovery);
+            continue;
+        }
+        auto *candidate = m_connections.session(source);
+        if (candidate && candidate->blePeerOffline()) {
+            candidate->stopBleProvider();
+            continue;
+        }
+        if (!m_connections.canAttachBle(source)) continue;
+        auto *old = m_connections.session(next.targetId);
+        if (old && old->hasBleProvider()) {
+            if (old->blePeerOffline()) old->stopBleProvider();
+            continue;
+        }
+        if (m_connections.state(next.targetId) != Session::State::Idle) continue;
+        m_bleReplacements.remove(source);
+        storeDevice();
+        bindBlePhone(source, next.targetId, next.identity, next.name, next.container, next.publicAddress);
+    }
+}
+#endif
+
+void MainWindow::bindBlePhone(const QString &sourceId, const QString &id, const QString &identity,
+                              const QString &name, const QUuid &container, const QString &publicAddress)
+{
     if (!m_connections.bindBleDiscovery(sourceId, id)) return;
     m_session = m_connections.session(m_selectedId);
     if (!m_records.contains(id)) m_unsavedDevices.insert(id);
@@ -2670,7 +2779,6 @@ void MainWindow::acceptBleIdentity(const QString &sourceId, const QString &ident
     if (!publicAddress.isEmpty()) profile["bleWindowsPublicAddress"] = publicAddress;
     if (!container.isNull()) profile["bleWindowsContainer"] = container.toString(QUuid::WithoutBraces);
     if (m_discoveryId == sourceId) m_discoveryId.clear();
-    m_pendingBleIdentities[id] = identity;
     if (m_selectedId.isEmpty()) selectDevice(id);
     else if (id == m_selectedId) applyDeviceProfile(profile);
     persistDevices();
@@ -2683,9 +2791,14 @@ void MainWindow::acceptBleIdentity(const QString &sourceId, const QString &ident
 
 void MainWindow::connectDevice()
 {
-    if (!m_session || !supportsTransport(m_transport) || m_closing || m_scanning || m_stoppingBleService || m_companion.busy() ||
-        m_connections.state(m_selectedId) != Session::State::Idle)
+    if (!m_session || !supportsTransport(m_transport) || m_closing || m_scanning || m_stoppingBleService || m_companion.busy())
         return;
+    if (m_connections.canAttachBle(m_selectedId)) {
+        storeDevice();
+        m_connections.attachBle(m_selectedId, connectionOptions(deviceProfile()));
+        return;
+    }
+    if (m_connections.state(m_selectedId) != Session::State::Idle) return;
     saveSettings();
     auto options = connectionOptions(deviceProfile());
     if (options.transport == "uhid" && options.adbSerial.isEmpty()) return;
@@ -2714,6 +2827,9 @@ void MainWindow::stopBleService()
         return;
     m_stoppingBleService = true;
     m_discoverMultipleBle = false;
+#ifdef OTG_GUI_HAVE_BLE_WIN
+    m_bleReplacements.clear();
+#endif
     ++m_bleStatusGeneration;
     setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_stopping");
     updateEnabled();

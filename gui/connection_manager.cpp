@@ -207,6 +207,21 @@ int ConnectionManager::reservedBleSessions() const
     return count;
 }
 
+bool ConnectionManager::canAttachBle(const QString &id) const
+{
+    auto it = m_devices.constFind(id);
+    return it != m_devices.cend() && it->waitingForBleAttach && it->options.bleDiscovery && it->session->canAttachBle();
+}
+
+QStringList ConnectionManager::startingBleSessions() const
+{
+    QStringList ids;
+    for (auto it = m_devices.cbegin(); it != m_devices.cend(); ++it) {
+        if (it->options.transport == "ble" && state(it.key()) == Session::State::Starting) ids << it.key();
+    }
+    return ids;
+}
+
 const char *ConnectionManager::bleProviderStatusId() const
 {
     for (const auto &entry : m_devices)
@@ -367,6 +382,12 @@ bool ConnectionManager::attachBle(const QString &id, const ConnectionOptions &op
         state(id) != Session::State::Starting || !m_devices[id].waitingForBleAttach)
         return false;
     if (m_server.state() == DeskflowServer::State::Stopping) return false;
+    for (auto it = m_devices.cbegin(); it != m_devices.cend(); ++it) {
+        if (it.key() != id && state(it.key()) != Session::State::Idle &&
+            options.phone.compare(it->options.phone, Qt::CaseInsensitive) == 0)
+            return reject(id, "otg.multi.duplicate_device");
+    }
+    m_devices[id].errorId.clear();
     m_devices[id].options = options;
     if (options.preferDirectedBle) m_devices[id].options.windowsBleToken = m_windowsBleToken;
     if (options.manageServer && m_server.state() == DeskflowServer::State::Idle) {

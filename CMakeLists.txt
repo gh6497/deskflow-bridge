@@ -223,7 +223,7 @@ if(BUILD_BLE_WIN)
     message(FATAL_ERROR "BUILD_BLE_WIN requires Windows, MSVC and a Windows SDK with C++/WinRT")
   endif()
   enable_language(CXX)
-  target_sources(deskflow-bridge PRIVATE platform/windows/ble_win.cpp platform/windows/ble_win_control.c)
+  target_sources(deskflow-bridge PRIVATE platform/windows/ble_win.cpp src/ble_control.c)
   target_include_directories(deskflow-bridge PRIVATE platform/windows)
   # Coroutine support is confined to this adapter; core C and GUI stay C11/C++17.
   target_compile_features(deskflow-bridge PRIVATE cxx_std_20)
@@ -239,6 +239,7 @@ if(BUILD_BLE)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET gio-2.0)
   target_sources(deskflow-bridge PRIVATE
+    src/ble_control.c
     platform/linux/ble_hid.c
     platform/linux/ble_supervisor.c
     platform/linux/ble_link.c
@@ -274,11 +275,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(test_ble_win_control tests/test_ble_win_control.c platform/windows/ble_win_control.c)
-  target_include_directories(test_ble_win_control PRIVATE platform/windows)
+  add_executable(test_ble_win_control tests/test_ble_win_control.c src/ble_control.c)
+  target_include_directories(test_ble_win_control PRIVATE src)
   add_test(NAME ble_win_control COMMAND test_ble_win_control)
   if(BUILD_BLE_WIN)
-    add_executable(test_ble_win_control_peer src/main.c platform/windows/ble_win_control.c src/bridge.c
+    add_executable(test_ble_win_control_peer src/main.c src/ble_control.c src/bridge.c
       src/keymap.c src/aoa_hid.c src/usb_scan.c src/scrcpy_session_stub.c src/clipboard.c src/adb_display.c tests/ble_win_control_peer.c)
     target_compile_definitions(test_ble_win_control_peer PRIVATE OTG_HAVE_BLE_WIN=1)
     target_include_directories(test_ble_win_control_peer PRIVATE src platform/windows

@@ -123,6 +123,7 @@ struct State {
     bool ready = false, failed = false, closing = false, in_flight = false, worker_done = false;
     bool suspended = false, release_pending = false;
     uint64_t peer_address = 0, epoch = 0, link_generation = 0;
+    unsigned progress = 0;
     std::chrono::microseconds state_interval = otg_ble_win_detail::fallback_state_interval;
     std::chrono::microseconds motion_interval = otg_ble_win_detail::fallback_motion_interval;
     uint8_t protocol_mode = 1; // Report Protocol; Boot Protocol is not implemented.
@@ -497,6 +498,39 @@ class Service {
         return std::all_of(current.begin(), current.end(), [](const auto& client) { return bool(client); });
     }
 
+    unsigned subscription_progress(const Clients& current)
+    {
+        if (peer) {
+            if (peer.ConnectionStatus() == BluetoothConnectionStatus::Disconnected) return OTG_BLE_PEER_OFFLINE;
+            unsigned mask = OTG_BLE_SUBSCRIPTIONS_KNOWN;
+            for (unsigned i = 0; i < current.size(); ++i) if (current[i]) mask |= 1u << i;
+            return mask;
+        }
+        { std::lock_guard<std::mutex> lock(s->mutex); if (s->peer_address) return 0; }
+        // A phone can subscribe to the mouse or touchscreen before the keyboard.
+        // Observe one unclaimed subscriber. This snapshot never selects a target.
+        for (unsigned i = 0; i < BLE_INPUT_COUNT; ++i) {
+            for (const auto& client : inputs[i].SubscribedClients()) {
+                const auto id = client.Session().DeviceId().Id();
+                if (s->router && s->router->owned_by_other(id, s)) continue;
+                auto channels = subscribers_for(id);
+                unsigned mask = OTG_BLE_SUBSCRIPTIONS_KNOWN;
+                for (unsigned n = 0; n < channels.size(); ++n) if (channels[n]) mask |= 1u << n;
+                return mask;
+            }
+        }
+        return 0;
+    }
+
+    void record_subscription_progress(const Clients& current)
+    {
+        unsigned progress = 0;
+        try { progress = subscription_progress(current); }
+        catch (const hresult_error&) { /* A client can disappear during this diagnostic snapshot. */ }
+        std::lock_guard<std::mutex> lock(s->mutex);
+        s->progress = progress;
+    }
+
     bool multi_subscriber(uint64_t epoch, Clients& current, BluetoothLEDevice& resolved)
     {
         using namespace otg_ble_win_detail;
@@ -827,6 +861,7 @@ public:
                 if (!resolve_request.active()) resolving = nullptr;
             }
             if (!complete(current)) {
+                record_subscription_progress(current);
                 invalidate(s, "waiting for verified phone subscriptions");
                 { std::lock_guard<std::mutex> lock(s->mutex); epoch = s->epoch; }
                 if (!multi_subscriber(epoch, current, resolved)) return;
@@ -836,6 +871,7 @@ public:
             if (keys.Size() == 1) current = subscribers_for(keys.GetAt(0).Session().DeviceId().Id());
         }
         if (!complete(current)) {
+            record_subscription_progress(current);
             invalidate(s, "waiting for keyboard, pointer and touchscreen subscriptions from the same phone");
             return;
         }
@@ -868,7 +904,8 @@ public:
                         if (device.ConnectionStatus() != BluetoothConnectionStatus::Connected) {
                             {
                                 std::lock_guard<std::mutex> lock(state->mutex);
-                                ++state->link_generation;
+                                 ++state->link_generation;
+                                 state->progress = OTG_BLE_PEER_OFFLINE;
                                 state->state_interval = otg_ble_win_detail::fallback_state_interval;
                                 state->motion_interval = otg_ble_win_detail::fallback_motion_interval;
                             }
@@ -913,11 +950,13 @@ public:
             return;
         }
         if (peer.ConnectionStatus() != BluetoothConnectionStatus::Connected) {
+            { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_PEER_OFFLINE; }
             const auto reason = "phone disconnected; sessions keyboard=" + session_text(current[BLE_KEYBOARD].Session()) +
                 " pointer=" + session_text(current[BLE_POINTER].Session());
             invalidate(s, reason.c_str());
             return;
         }
+        { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | OTG_BLE_ALL_SUBSCRIPTIONS; }
         if (s->router && !multi_pairing(epoch)) {
             invalidate(s, "waiting for fresh phone pairing verification");
             return;
@@ -1227,6 +1266,7 @@ static void remote_worker(const std::shared_ptr<State>& s, const std::string& to
             {
                 std::lock_guard<std::mutex> lock(s->mutex);
                 const bool online = (packet.flags & Flag::online) != 0;
+                s->progress = packet.id;
                 if (s->ready && !online) {
                     ++s->epoch;
                     s->queue.clear();
@@ -1364,6 +1404,12 @@ static const char *identity_transport(void *ctx)
     }
     text = address ? address_text(address) : std::string();
     return text.empty() ? nullptr : text.c_str();
+}
+
+extern "C" unsigned otg_ble_win_progress(otg_ble_win *b)
+{
+    std::lock_guard<std::mutex> lock(b->state->mutex);
+    return b->state->progress;
 }
 
 extern "C" const char *otg_ble_win_peer_name(otg_ble_win *b)

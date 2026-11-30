@@ -113,9 +113,13 @@ static void multi_tick(struct service *s)
             break;
         }
         uint8_t flags = ready ? STATUS_READY : 0;
-        if (m.operation==POLL_DIRECTED_SESSION && !ready && c->active &&
-            otg_ble_route_waiting_for_subscriptions(c->route))
-            flags |= STATUS_WAITING_FOR_SUBSCRIPTIONS;
+        if (m.operation==POLL_DIRECTED_SESSION && !ready && c->active) {
+            const unsigned progress = otg_ble_route_progress(s->hid,c->route);
+            /* Bits 1..4 are unused in poll replies (layout flags only apply to STATUS). */
+            flags |= (uint8_t)(progress << 1);
+            if (progress && (progress & OTG_BLE_ALL_SUBSCRIPTIONS) != OTG_BLE_ALL_SUBSCRIPTIONS)
+                flags |= STATUS_WAITING_FOR_SUBSCRIPTIONS;
+        }
         if (!multi_reply(c->fd,ok,flags,false) || !ok) multi_drop(s,c,false);
         discovering|=c->active && !c->route;
     }

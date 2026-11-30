@@ -160,6 +160,7 @@ private slots:
         QTRY_COMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(1));
         InterlockedExchange(&data->keyboard_unsubscribed[ai], 1);
         QTRY_VERIFY(!ready(a));
+        QTRY_COMPARE(otg_ble_win_progress(a), unsigned(OTG_BLE_SUBSCRIPTIONS_KNOWN | 6u));
         QTRY_COMPARE(InterlockedCompareExchange(&data->contact[ai], 0, 0), LONG(0));
         QCOMPARE(key(bi), LONG(5));
         InterlockedExchange(&data->keyboard_unsubscribed[ai], 0);

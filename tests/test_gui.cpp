@@ -958,6 +958,36 @@ private slots:
         QTRY_VERIFY(manager.settled());
         if (scenario != 0) QVERIFY(manager.hasFailure("a"));
     }
+    void windowsBleRetryTiming_data()
+    {
+        QTest::addColumn<bool>("linkLoss");
+        QTest::newRow("recovered-phone") << true;
+        QTest::newRow("unavailable-server") << false;
+    }
+    void windowsBleRetryTiming()
+    {
+#ifdef OTG_TEST_NATIVE_BLE_PEER
+        QFETCH(bool, linkLoss);
+        const char *key = linkLoss ? "OTG_TEST_BLE_LINK_RETRY" : "OTG_TEST_BLE_SERVER_RETRY";
+        qputenv(key, "1");
+        const auto restore = qScopeGuard([key] { qunsetenv(key); });
+        ConnectionOptions options;
+        options.transport = "ble"; options.manageServer = false; options.bridge = OTG_TEST_NATIVE_BLE_PEER;
+        Session session;
+        QString logs;
+        connect(&session, &Session::log, this, [&](const QString &line) { logs += line + '\n'; });
+        session.start(options);
+        const QRegularExpression timing("retry-delay-ms=([0-9]+)");
+        QTRY_VERIFY(timing.match(logs).hasMatch());
+        const auto elapsed = timing.match(logs).captured(1).toUInt();
+        QVERIFY2(linkLoss ? elapsed < 750 : elapsed >= 950, qPrintable(logs));
+        session.shutdown();
+        QTRY_COMPARE(session.state(), Session::State::Idle);
+#else
+        QSKIP("Windows BLE native control harness only");
+#endif
+    }
+
     void windowsBleProviderReuse()
     {
 #ifdef OTG_TEST_NATIVE_BLE_PEER
@@ -972,6 +1002,7 @@ private slots:
             QCOMPARE(identity, "AA:BB:CC:DD:EE:FF");
             QCOMPARE(name, "Pixel \"Test\" \\ BLE\nPhone");
             options.blePeer = identity;
+            options.rightButtonAction = "normal"; // Saved profile differs from the discovery worker's launch arguments.
             QVERIFY(session.configureBle(options));
         });
         for (int i = 0; i < 3; ++i) {
@@ -981,7 +1012,7 @@ private slots:
             options.phone = QString("phone-%1").arg(i);
             options.width = 540 + i;
             options.height = 1170 + i;
-            options.rightButtonAction = i % 2 ? "back" : "normal";
+            options.rightButtonAction = "back";
             session.start(options);
             QTRY_COMPARE(session.state(), Session::State::Connected);
             QTRY_VERIFY(logs.contains(QString("session=%1,%2,%3,%4,%5")

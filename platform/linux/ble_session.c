@@ -68,6 +68,7 @@ struct otg_ble_session {
     int fd, latency_fd;
     bool ready, notified, alive;
     bool directed_status, waiting_for_subscriptions;
+    unsigned progress;
     gint64 last_supervisor_note;
     bool in_flight, have_pointer_state;
     uint8_t pointer_state[2];
@@ -544,6 +545,10 @@ bool otg_ble_session_waiting_for_subscriptions(const struct otg_ble_session *s)
 {
     return s->alive && s->waiting_for_subscriptions;
 }
+unsigned otg_ble_session_progress(const struct otg_ble_session *s)
+{
+    return s->alive ? s->progress : 0;
+}
 bool otg_ble_session_set_peer(struct otg_ble_session *s,const char *address)
 {
     if(!address)return session_rpc(s,SELECT_PEER,0,NULL,0);
@@ -610,6 +615,7 @@ static bool session_pump(struct otg_ble_session *s,bool poll_status)
         }
         s->in_flight=false;s->ready=(reply.data[0]&STATUS_READY)!=0;
         s->waiting_for_subscriptions=(reply.data[0]&STATUS_WAITING_FOR_SUBSCRIPTIONS)!=0;
+        s->progress = (reply.data[0] >> 1) & (OTG_BLE_SUBSCRIPTIONS_KNOWN | OTG_BLE_ALL_SUBSCRIPTIONS);
         if(!s->ready) {
             s->count=0;s->have_pointer_state=false;s->interval_us=0;s->identity[0]=0;s->peer_name[0]=0;
             memset(s->last_touch,0,sizeof(s->last_touch));

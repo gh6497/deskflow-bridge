@@ -126,6 +126,14 @@ QString Session::statusMessage() const
     if (m_statusId.isEmpty())
         return {};
     const auto message = qtTrId(m_statusId.constData());
+    if (m_statusId == "otg.ble.missing_inputs") {
+        const int mask = m_statusDetail.toInt();
+        QStringList missing;
+        if (!(mask & 1)) missing << qtTrId("otg.ble.keyboard");
+        if (!(mask & 2)) missing << qtTrId("otg.ble.mouse");
+        if (!(mask & 4)) missing << qtTrId("otg.ble.touchscreen");
+        return message.arg(missing.join(QStringLiteral(" / ")));
+    }
     return message.contains("%1") ? message.arg(m_statusDetail) : message;
 }
 
@@ -309,6 +317,8 @@ void Session::start(const ConnectionOptions &options)
     m_shutdown = false;
     m_options = options;
     m_bleDiscovery = options.bleDiscovery;
+    m_bleIdentified = m_bleReady = false;
+    if (!hasBleProvider()) m_blePeerOffline = false;
     m_audioReady = false;
     m_directedBle = false;
     m_adbServerStarted = false;
@@ -654,6 +664,16 @@ void Session::startConnection()
                     m_options.tls, m_options.tlsCertificate});
 }
 
+static QByteArray bleSettingsCommand(const QString &command, const ConnectionOptions &options)
+{
+    QStringList fields{command, options.manageServer ? QStringLiteral("127.0.0.1") : options.host,
+        QString::number(options.port), options.phone, QString::number(options.width), QString::number(options.height),
+        options.middleButtonAction, options.rightButtonAction, options.sideButton1Action, options.sideButton2Action,
+        QString::number(options.sideSwipeDistancePercent), QString::number(qRound(options.motionMultiplier * 100))};
+    if (options.absolutePerAxis) fields << QStringLiteral("per-axis");
+    return (fields.join('\t') + '\n').toUtf8();
+}
+
 void Session::launchBridge()
 {
     if (!windowsBle() && m_bridge.state() != QProcess::NotRunning)
@@ -730,14 +750,7 @@ void Session::launchBridge()
         m_bleActive = true;
         if (hasBleProvider()) {
             const auto command = m_options.bleDiscovery ? QStringLiteral("discover") : QStringLiteral("resume");
-            const auto resume = command + QString("\t%1\t%2\t%3\t%4\t%5\t%6\t%7\t%8\t%9\t%10\t%11")
-                .arg(m_options.manageServer ? "127.0.0.1" : m_options.host)
-                .arg(m_options.port).arg(m_options.phone).arg(m_options.width).arg(m_options.height)
-                .arg(m_options.middleButtonAction).arg(m_options.rightButtonAction)
-                .arg(m_options.sideButton1Action).arg(m_options.sideButton2Action)
-                .arg(m_options.sideSwipeDistancePercent)
-                .arg(qRound(m_options.motionMultiplier * 100.0));
-            m_bleProvider.write((resume + (m_options.absolutePerAxis ? "\tper-axis\n" : "\n")).toUtf8());
+            m_bleProvider.write(bleSettingsCommand(command, m_options));
             emit bleProviderChanged();
             emit log(qtTrId("otg.ble.provider_reused"));
         } else {
@@ -789,7 +802,7 @@ void Session::readBleEvents()
                 emit log(qtTrId("otg.ble.provider_retained"));
                 if (m_state == State::Stopping) stopServer();
             }
-        } else if (m_bleActive && windowsBle()) {
+        } else if ((m_bleActive && windowsBle()) || object.value("event") == "ble-progress") {
             handleBridgeEvent(object);
         }
     }
@@ -798,6 +811,24 @@ void Session::readBleEvents()
 void Session::handleBridgeEvent(const QJsonObject &object)
 {
     const auto event = object.value("event").toString();
+    if (event == "ble-progress") {
+        m_bleReady = object.value("ready").toBool();
+        m_blePeerOffline = !m_bleReady && object.value("offline").toBool();
+        if (m_state != State::Starting || m_options.transport != "ble") {
+            emit bleProviderChanged();
+            return;
+        }
+        const int mask = object.value("subscriptions").toInt(-1);
+        if (m_bleReady) {
+            if (canAttachBle()) setState(State::Starting, "otg.ble.ready_attach");
+            else emit bleProviderChanged();
+        } else if (mask >= 0 && mask < 7) {
+            // Keep translation IDs so a live language switch also updates the channel names.
+            setState(State::Starting, "otg.ble.missing_inputs", QString::number(mask));
+        } else if (mask == 7) setState(State::Starting, "otg.ble.verifying_phone");
+        else setState(State::Starting, mask == -2 ? "otg.ble.waiting_subscriptions" : "otg.ble.waiting");
+        return;
+    }
     if (m_state == State::Starting && m_options.transport == "ble") {
         if (event == "ble-waiting-for-subscriptions") {
             setState(State::Starting, "otg.ble.waiting_subscriptions");
@@ -822,7 +853,10 @@ void Session::handleBridgeEvent(const QJsonObject &object)
     if (event == "ble-device" && m_bleDiscovery && m_state == State::Starting) {
         const auto identity = object.value("identity").toString().trimmed().toUpper();
         if (!identity.isEmpty()) {
+            m_bleIdentified = m_bleReady = true;
+            m_blePeerOffline = false;
             if (windowsBle()) m_blePeer = identity;
+            setState(State::Starting, "otg.ble.ready_attach");
             emit bleIdentityDetected(identity, object.value("name").toString());
         }
         return;
@@ -873,25 +907,16 @@ void Session::handleBridgeEvent(const QJsonObject &object)
 bool Session::configureBle(const ConnectionOptions &options)
 {
     if (m_state != State::Starting || !m_bleDiscovery || options.transport != "ble") return false;
-    if (options.phone.isEmpty()) return false;
+    if (const auto error = connectionOptionsError(options)) { fail(error); return false; }
     const auto token = m_options.windowsBleToken;
     m_options = options;
     m_options.windowsBleToken = token;
-    const auto host = options.manageServer ? QStringLiteral("127.0.0.1") : options.host;
-    const auto command = QString("attach\t%1\t%2\t%3\t%4\t%5%6\n")
-        .arg(host).arg(options.port).arg(options.phone).arg(options.width).arg(options.height)
-        .arg(options.absolutePerAxis ? QStringLiteral("\tper-axis") : QString());
+    auto &process = windowsBle() ? m_bleProvider : m_bridge;
+    const auto command = bleSettingsCommand(QStringLiteral("attach"), options);
+    if (process.state() == QProcess::NotRunning || process.write(command) != command.size()) return false;
     m_bleDiscovery = false;
-    if (windowsBle() && hasBleProvider()) {
-        m_bleProvider.write(command.toUtf8());
-        return true;
-    }
-    if (m_bridge.state() != QProcess::NotRunning) {
-        m_bridge.write(command.toUtf8());
-        return true;
-    }
-    m_bleDiscovery = true;
-    return false;
+    setState(State::Starting, "otg.ble.connecting_deskflow");
+    return true;
 }
 
 void Session::fail(const char *id, const QString &detail)

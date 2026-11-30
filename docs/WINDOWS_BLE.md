@@ -40,8 +40,8 @@ GUI 使用 `--gui --gui-ble-control --gui-ble-auto --transport ble` 前台子进
 「断开」通过 stdin 发 `pause`：先关闭 Deskflow TCP，再丢弃未发动作，把键盘、按钮与范围
 释放排在已有在途通知后面。确认队列/在途通知处理完（或手机已失联）才回 `ble-idle`，GUI 才恢复空闲。
 同一 GATT provider、特征和订阅一直保留；空闲时不重连 Deskflow、不接受新输入。
-发现手机后，GUI 发送 `attach<TAB>host<TAB>port<TAB>screen<TAB>width<TAB>height`（换行结束），
-复用该进程，并可更新服务器/屏幕名/尺寸，不重新注册 HID。协议有长度、状态与数值校验，
+发现手机后，GUI 在 `attach` 和 `resume` 中传递相同的服务器、屏幕名、尺寸、按键映射、侧滑距离、移动倍率和按轴缩放设置。
+旧 `attach` 的五个必填字段和可选 `per-axis` 仍可用。复用现有进程和 HID 注册。协议有长度、状态与数值校验，
 只通过 GUI 私有的子进程 stdin 使用，不能改变目标手机或 HID 描述符。普通 `--gui` 仍为任意字节停止。
 释放/控制超时（8 秒）会失败关闭自己的 provider，日志明确提示 GATT 连续性丢失，不假报成功保留。
 释放是尽力而为，手机失联或驱动错误时不能保证送达。
@@ -77,6 +77,7 @@ GUI 发现已配对且订阅键鼠的手机后，优先按手机的固定蓝牙�
 经典蓝牙地址。取得固定地址后，重新配对导致连接地址和容器都变化时，GUI 仍可复用原配置与 Deskflow 屏幕名。
 Windows 未提供同一设备的经典蓝牙地址时，GUI 回退到设备容器和连接地址。HID 发送按在线 BLE 地址和实时订阅核对。
 旧配置在重新发现且能匹配保存的容器或连接地址时补存固定地址。已失去关联的旧条目保留供用户处理。
+同一 GUI 运行期间，若手机换地址后匹配原配置，新的已核验端点会等待旧蓝牙端点离线并结束其桥接进程，再接入原屏幕。等待期间仍可在剩余名额内发现其他手机。
 
 内部入口为 `--ble-win-multi-service TOKEN`（stdin EOF 停止）与
 `--gui --gui-ble-control --transport ble --ble-win-session TOKEN`，由 GUI 管理，不能与 Linux 服务参数混用。

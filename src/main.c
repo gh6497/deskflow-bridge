@@ -42,21 +42,14 @@
 #endif
 #ifdef OTG_HAVE_BLE_WIN
 #include "ble_win.h"
-#include "ble_win_control.h"
 static int g_ble_control = 0;
-static struct otg_ble_control g_control;
 #endif
+#if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
+#include "ble_control.h"
+#include "ble_limits.h"
+static struct otg_ble_control g_control;
 static int g_ble_auto = 0;
-struct ble_auto_command {
-    bool attached;
-    char host[1025];
-    char name[256];
-    unsigned port, width, height;
-    bool absolute_per_axis;
-};
-static struct ble_auto_command g_ble_command;
-static char g_ble_command_line[2048];
-static size_t g_ble_command_used;
+#endif
 
 #define DEFAULT_PORT   24800
 #define DEFAULT_HOST   "127.0.0.1"
@@ -126,48 +119,6 @@ static HANDLE g_ble_stop_event = NULL;
 static HANDLE g_ble_instance_mutex = NULL;
 #endif
 
-static bool ble_auto_command(const char *line)
-{
-    if (!strcmp(line, "stop")) {
-        g_stop = 1;
-        return true;
-    }
-    if (strncmp(line, "attach\t", 7)) return true;
-    char host[sizeof(g_ble_command.host)], name[sizeof(g_ble_command.name)];
-    unsigned port, width, height;
-    char axis[16] = {0};
-    const int fields = sscanf(line + 7, "%1024[^\t]\t%u\t%255[^\t]\t%u\t%u\t%15s",
-               host, &port, name, &width, &height, axis);
-    if ((fields != 5 && fields != 6) || (fields == 6 && strcmp(axis, "per-axis")) ||
-        !host[0] || !name[0] || !port || port > 65535 || !width || width > 32767 ||
-        !height || height > 32767) return false;
-    strcpy(g_ble_command.host, host);
-    strcpy(g_ble_command.name, name);
-    g_ble_command.port = port;
-    g_ble_command.width = width;
-    g_ble_command.height = height;
-    g_ble_command.absolute_per_axis = fields == 6;
-    g_ble_command.attached = true;
-    return true;
-}
-
-static bool ble_auto_feed(const char *bytes, size_t size)
-{
-    for (size_t i = 0; i < size; ++i) {
-        const unsigned char byte = (unsigned char)bytes[i];
-        if (byte == '\n') {
-            g_ble_command_line[g_ble_command_used] = 0;
-            if (!ble_auto_command(g_ble_command_line)) return false;
-            g_ble_command_used = 0;
-        } else {
-            if ((byte < 32 && byte != '\t') || byte == 127 || g_ble_command_used + 1 >= sizeof(g_ble_command_line))
-                return false;
-            g_ble_command_line[g_ble_command_used++] = (char)byte;
-        }
-    }
-    return true;
-}
-
 /* GUI owns stdin. A byte or EOF requests graceful shutdown, including when
  * the parent crashes. PeekNamedPipe avoids blocking on Windows console stdin. */
 static int gui_stop_check(void)
@@ -186,32 +137,26 @@ static int gui_stop_check(void)
         char bytes[1536];
         DWORD read = 0;
         if (!ReadFile(input, bytes, available < sizeof(bytes) ? available : (DWORD)sizeof(bytes), &read, NULL) || !read ||
-            (g_ble_control && !otg_ble_control_feed(&g_control, bytes, read)) ||
-            (g_ble_auto && !ble_auto_feed(bytes, read))) {
+            !otg_ble_control_feed(&g_control, bytes, read)) {
             fprintf(stderr, "ERROR: invalid Windows BLE GUI control stream\n");
             g_stop = 1;
         }
         if (g_control.stop) g_stop = 1;
     }
 #endif
-#ifdef OTG_HAVE_BLE
-    else if (g_ble_auto && available) {
-        char bytes[1536];
-        ssize_t read = _read(_fileno(stdin), bytes, sizeof(bytes));
-        if (read <= 0 || !ble_auto_feed(bytes, (size_t)read)) g_stop = 1;
-    }
-#endif
     else if (available) g_stop = 1;
 #else
     struct pollfd input = { .fd = STDIN_FILENO, .events = POLLIN };
     if (poll(&input, 1, 0) > 0) {
+#ifdef OTG_HAVE_BLE
         if (g_ble_auto) {
             char bytes[1536];
             const ssize_t count = read(STDIN_FILENO, bytes, sizeof(bytes));
-            if (count <= 0 || !ble_auto_feed(bytes, (size_t)count)) g_stop = 1;
-        } else {
+            if (count <= 0 || !otg_ble_control_feed(&g_control, bytes, (size_t)count) ||
+                g_control.stop || g_control.phase != OTG_BLE_ACTIVE) g_stop = 1;
+        } else
+#endif
             g_stop = 1;
-        }
     }
 #endif
 #ifdef OTG_HAVE_BLE_WIN
@@ -453,7 +398,7 @@ static double parse_sensitivity(const char *arg)
     return value;
 }
 
-#ifdef OTG_HAVE_BLE_WIN
+#if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
 static unsigned sensitivity_centi(double value)
 {
     return (unsigned)(value * 100.0 + 0.5);
@@ -486,7 +431,8 @@ struct app_state {
     bool resident_session;
     bool deskflow_connected;
     bool input_ready_reported;
-    bool ble_subscriptions_reported;
+    bool ble_link_lost;
+    unsigned ble_progress_reported;
     bool audio_ready_reported;
     df_client *client;
     bool clipboard_error;
@@ -496,6 +442,48 @@ struct app_state {
 };
 
 #if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
+static void ble_progress(app_state *s)
+{
+    if (!g_gui) return;
+    unsigned progress = 0;
+#ifdef OTG_HAVE_BLE
+    if (s->resident_session) {
+        progress = otg_ble_session_progress(s->transport_owner);
+        if (!progress && otg_ble_session_waiting_for_subscriptions(s->transport_owner))
+            progress = OTG_BLE_SUBSCRIPTIONS_PENDING;
+    }
+#else
+    progress = otg_ble_win_progress(s->transport_owner);
+#endif
+    const bool ready = otg_bridge_ready(&s->bridge);
+    if (ready) progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | OTG_BLE_ALL_SUBSCRIPTIONS;
+    const unsigned snapshot = progress | (ready ? OTG_BLE_INPUT_READY : 0);
+    if (snapshot == s->ble_progress_reported) return;
+    s->ble_progress_reported = snapshot;
+    printf("{\"event\":\"ble-progress\",\"ready\":%s,\"offline\":%s,\"subscriptions\":%d}\n",
+           ready ? "true" : "false", (progress & OTG_BLE_PEER_OFFLINE) ? "true" : "false",
+           (progress & OTG_BLE_SUBSCRIPTIONS_KNOWN) ? (int)(progress & OTG_BLE_ALL_SUBSCRIPTIONS) :
+           progress == OTG_BLE_SUBSCRIPTIONS_PENDING ? -2 : -1);
+    fflush(stdout);
+}
+
+static bool apply_ble_settings(app_state *s, struct app_options *opts)
+{
+    opts->host = g_control.host;
+    opts->name = g_control.name;
+    opts->port = g_control.port;
+    opts->width = (int)g_control.width;
+    opts->height = (int)g_control.height;
+    if (!otg_bridge_resize(&s->bridge, opts->width, opts->height)) return false;
+    otg_bridge_set_absolute_per_axis(&s->bridge, g_control.absolute_per_axis);
+    otg_bridge_set_middle_button_action(&s->bridge, g_control.middle_button_home ? OTG_MIDDLE_BUTTON_HOME : OTG_MIDDLE_BUTTON_NORMAL);
+    otg_bridge_set_right_button_action(&s->bridge, g_control.right_button_back ? OTG_RIGHT_BUTTON_BACK : OTG_RIGHT_BUTTON_NORMAL);
+    otg_bridge_set_side_button_action(&s->bridge, 4, (enum otg_side_button_action)g_control.side_button_1_action);
+    otg_bridge_set_side_button_action(&s->bridge, 5, (enum otg_side_button_action)g_control.side_button_2_action);
+    otg_bridge_set_side_swipe_distance(&s->bridge, (uint8_t)g_control.side_swipe_distance_percent);
+    return otg_bridge_set_sensitivity(&s->bridge, (double)g_control.sensitivity_centi / 100.0);
+}
+
 static bool ble_auto_wait(app_state *s, struct app_options *opts)
 {
     if (!g_ble_auto) return true;
@@ -508,8 +496,9 @@ static bool ble_auto_wait(app_state *s, struct app_options *opts)
 #else
     gui_identity_event(identity, otg_ble_win_peer_name(s->transport_owner));
 #endif
-    while (!g_stop && !g_ble_command.attached) {
+    while (!g_control.attached || !otg_bridge_ready(&s->bridge)) {
         if (gui_stop_check() || !otg_bridge_check(&s->bridge)) return false;
+        ble_progress(s);
 #ifdef _WIN32
         Sleep(5);
 #else
@@ -517,32 +506,10 @@ static bool ble_auto_wait(app_state *s, struct app_options *opts)
 #endif
     }
     if (g_stop) return false;
-    opts->host = g_ble_command.host;
-    opts->port = g_ble_command.port;
-    opts->name = g_ble_command.name;
-    if (opts->width != (int)g_ble_command.width || opts->height != (int)g_ble_command.height) {
-        if (!otg_bridge_resize(&s->bridge, (int32_t)g_ble_command.width,
-                               (int32_t)g_ble_command.height)) return false;
-        opts->width = (int)g_ble_command.width;
-        opts->height = (int)g_ble_command.height;
-    }
-    opts->absolute_per_axis = g_ble_command.absolute_per_axis;
-    otg_bridge_set_absolute_per_axis(&s->bridge, opts->absolute_per_axis);
-#ifdef OTG_HAVE_BLE_WIN
-    if (g_ble_control) {
-        strcpy(g_control.host, opts->host);
-        strcpy(g_control.name, opts->name);
-        g_control.port = opts->port;
-        g_control.width = g_ble_command.width;
-        g_control.height = g_ble_command.height;
-        g_control.absolute_per_axis = opts->absolute_per_axis;
-    }
-#endif
     /* The backend pins this peer for its lifetime. A TCP or phone reconnect
      * reuses the accepted profile until an explicit new discovery session. */
     g_ble_auto = 0;
-    g_ble_command.attached = false;
-    return true;
+    return apply_ble_settings(s, opts);
 }
 #endif
 
@@ -729,6 +696,7 @@ static int cb_idle(void *ud)
     }
     if (s->transport_owner && s->input_ready_reported &&
         !otg_bridge_ready(&s->bridge)) {
+        s->ble_link_lost = true;
         return 1; /* Drop TCP so Deskflow returns the cursor to the host. */
     }
     if (s->deskflow_connected && !s->input_ready_reported &&
@@ -861,8 +829,11 @@ static int run_deskflow(app_state *s, const struct app_options *opts, const df_c
         // Retry every two seconds. Continue draining UHID/clipboard and the BLE
         // service lease, and notice GUI cancellation or device removal promptly.
         for (unsigned elapsed = 0; elapsed < 2000; elapsed += 50) {
-            if (app_stop_requested() || cb_idle(s) ||
-                (s->transport_owner && !otg_bridge_ready(&s->bridge))) return 0;
+            if (app_stop_requested() || cb_idle(s)) return 0;
+            if (s->transport_owner && !otg_bridge_ready(&s->bridge)) {
+                s->ble_link_lost = true;
+                return 0;
+            }
 #ifdef _WIN32
             if (g_ble_stop_event && WaitForSingleObject(g_ble_stop_event, 0) == WAIT_OBJECT_0) {
                 g_stop = 1;
@@ -909,13 +880,10 @@ static int ble_stop_check(void)
     }
 #endif
     if (!ble_app || !otg_bridge_check(&ble_app->bridge)) return 1;
-#ifdef OTG_HAVE_BLE_WIN
     /* The phone was ready before TCP connect; losing it during the handshake
      * must cancel partial reads too, not only an already connected session. */
-    return !otg_bridge_ready(&ble_app->bridge);
-#else
-    return ble_app->input_ready_reported && !otg_bridge_ready(&ble_app->bridge);
-#endif
+    if (!otg_bridge_ready(&ble_app->bridge)) ble_app->ble_link_lost = true;
+    return ble_app->ble_link_lost;
 }
 
 static bool ble_wait(app_state *s, bool require_ready, unsigned delay_ms)
@@ -927,17 +895,11 @@ static bool ble_wait(app_state *s, bool require_ready, unsigned delay_ms)
 #endif
     while (!g_stop && !(g_gui && gui_stop_check())) {
         if (!otg_bridge_check(&s->bridge)) return false;
-#ifdef OTG_HAVE_BLE
-        if (require_ready && s->resident_session) {
-            const bool waiting = otg_ble_session_waiting_for_subscriptions(s->transport_owner);
-            if (waiting != s->ble_subscriptions_reported) {
-                s->ble_subscriptions_reported = waiting;
-                if (!otg_bridge_ready(&s->bridge))
-                    gui_event(waiting ? "ble-waiting-for-subscriptions" : "ble-waiting-for-phone");
-            }
-        }
-#endif
-        if (require_ready && otg_bridge_ready(&s->bridge)) return true;
+        ble_progress(s);
+        const bool ready = otg_bridge_ready(&s->bridge);
+        // An observed link loss returns to the readiness gate immediately. A
+        // healthy HID link with an unavailable Deskflow server keeps its backoff.
+        if (require_ready == ready) return true;
 #ifdef _WIN32
         if (!require_ready && GetTickCount64() >= until) return true;
         Sleep(5);
@@ -965,6 +927,7 @@ static bool windows_ble_control_wait(app_state *s)
     while (!g_stop && g_control.phase != OTG_BLE_ACTIVE) {
         gui_stop_check();
         if (!otg_bridge_check(&s->bridge)) return false;
+        ble_progress(s);
         if (g_control.phase == OTG_BLE_PAUSING && otg_ble_win_input_idle(s->transport_owner)) {
             g_control.phase = OTG_BLE_IDLE;
             gui_event("ble-idle");
@@ -974,7 +937,6 @@ static bool windows_ble_control_wait(app_state *s)
     }
     if (resuming) {
         g_ble_auto = g_control.discover;
-        g_ble_command.attached = false;
     }
     return !g_stop;
 }
@@ -1419,13 +1381,19 @@ int main(int argc, char **argv)
         fprintf(stderr,"ERROR: directed BLE requires Linux with BUILD_BLE=ON\n");return 2;
 #endif
     }
+#if defined(OTG_HAVE_BLE_WIN) || defined(OTG_HAVE_BLE)
+    bool controlled = g_ble_auto != 0;
 #ifdef OTG_HAVE_BLE_WIN
-    if (g_ble_control && (!g_gui || strcmp(opts.transport, "ble") || opts.background ||
+    controlled |= g_ble_control != 0;
+    if (g_ble_control && opts.background) return 2;
+#endif
+    if (controlled && (!g_gui || strcmp(opts.transport, "ble") ||
         strlen(opts.host) >= sizeof(g_control.host) || strlen(opts.name) >= sizeof(g_control.name))) {
         fprintf(stderr, "ERROR: --gui-ble-control requires foreground --gui --transport ble\n");
         return 2;
     }
-    if (g_ble_control) {
+    if (controlled) {
+        g_control.discover = g_ble_auto != 0;
         strcpy(g_control.host, opts.host); strcpy(g_control.name, opts.name);
         g_control.port = opts.port; g_control.width = (unsigned)opts.width; g_control.height = (unsigned)opts.height;
         g_control.sensitivity_centi = sensitivity_centi(opts.sensitivity_multiplier);
@@ -1436,6 +1404,8 @@ int main(int argc, char **argv)
         g_control.side_button_2_action = opts.side_button_2_action;
         g_control.side_swipe_distance_percent = opts.side_swipe_distance_percent;
     }
+#endif
+#ifdef OTG_HAVE_BLE_WIN
     if (!strcmp(opts.transport, "ble") && !opts.ble_service && !opts.ble_status && !opts.ble_stop_service && !opts.ble_restore &&
         (opts.ble_session || opts.ble_isolate || opts.serial || (opts.adb_serial && !(opts.audio || opts.clipboard || opts.unlock_adb_gate)) ||
          opts.adapter_explicit)) {
@@ -1671,23 +1641,7 @@ int main(int argc, char **argv)
 #ifdef OTG_HAVE_BLE_WIN
         if (g_ble_control) {
             if (!windows_ble_control_wait(&state)) break;
-            opts.host = g_control.host; opts.name = g_control.name; opts.port = g_control.port;
-            opts.width = (int)g_control.width; opts.height = (int)g_control.height;
-            opts.sensitivity_multiplier = (double)g_control.sensitivity_centi / 100.0;
-            opts.absolute_per_axis = g_control.absolute_per_axis;
-            state.bridge.screen_w = opts.width; state.bridge.screen_h = opts.height;
-            (void)otg_bridge_set_sensitivity(&state.bridge, opts.sensitivity_multiplier);
-            otg_bridge_set_absolute_per_axis(&state.bridge, opts.absolute_per_axis);
-            otg_bridge_set_middle_button_action(&state.bridge,
-                g_control.middle_button_home ? OTG_MIDDLE_BUTTON_HOME : OTG_MIDDLE_BUTTON_NORMAL);
-            otg_bridge_set_right_button_action(&state.bridge,
-                g_control.right_button_back ? OTG_RIGHT_BUTTON_BACK : OTG_RIGHT_BUTTON_NORMAL);
-            otg_bridge_set_side_button_action(&state.bridge, 4,
-                (enum otg_side_button_action)g_control.side_button_1_action);
-            otg_bridge_set_side_button_action(&state.bridge, 5,
-                (enum otg_side_button_action)g_control.side_button_2_action);
-            otg_bridge_set_side_swipe_distance(&state.bridge,
-                (uint8_t)g_control.side_swipe_distance_percent);
+            if (!apply_ble_settings(&state, &opts)) { ret = 1; break; }
         }
 #endif
 #if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
@@ -1734,6 +1688,7 @@ int main(int argc, char **argv)
         state.display_pending = false;
         state.unlock_lock_query_pending = false;
         if (state.transport_owner) gui_event("ble-connecting-deskflow");
+        state.ble_link_lost = false;
         ret = run_deskflow(&state, &opts, &cbs);
         otg_display_monitor_destroy(state.display); state.display = NULL;
         state.display_pending = false;
@@ -1754,7 +1709,7 @@ int main(int argc, char **argv)
         gui_event("disconnected");
         fprintf(stderr,"INFO: BLE service retained; reconnect phone without removing pairing; retrying Deskflow when ready\n");
 #if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
-        if(!ble_wait(&state,false,1000)) {
+        if(!state.ble_link_lost && !ble_wait(&state,false,1000)) {
 #ifdef OTG_HAVE_BLE_WIN
             if (g_ble_control && !g_stop && g_control.phase != OTG_BLE_ACTIVE) continue;
 #endif
