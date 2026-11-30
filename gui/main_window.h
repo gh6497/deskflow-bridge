@@ -19,6 +19,8 @@
 
 class QCheckBox;
 class QAction;
+class QActionGroup;
+class QDialog;
 class QSystemTrayIcon;
 class QMenu;
 class QComboBox;
@@ -31,7 +33,6 @@ class QPushButton;
 class QSpinBox;
 class QSettings;
 class QListWidget;
-class QTabWidget;
 class QTimer;
 class TransferDialog;
 class WirelessAdbDialog;
@@ -60,6 +61,7 @@ private:
     }
     void addTranslatedRow(QFormLayout *form, const char *id, QWidget *field);
     void retranslateUi();
+    void setupMenus();
     void setupTray();
     void restoreWindow();
     void requestExit();
@@ -117,7 +119,7 @@ private:
         QByteArray id;
     };
     QList<TextBinding> m_textBindings;
-    QComboBox *m_language;
+    QActionGroup *m_languageActions;
     ConnectionManager m_connections;
     Session *m_session = nullptr;
     QString m_selectedId;
@@ -128,8 +130,8 @@ private:
     QString m_discoveryId;
     bool m_loadingDevice = false;
     QListWidget *m_deviceSidebar;
-    QTabWidget *m_tabs;
-    QWidget *m_deviceBox, *m_sharedBox, *m_deskflowBox;
+    QDialog *m_sharedServices;
+    QWidget *m_deskflowBox;
     QLineEdit *m_alias;
     QLabel *m_summary;
     QPushButton *m_connectAll, *m_disconnectAll, *m_addDevice, *m_removeDevice;

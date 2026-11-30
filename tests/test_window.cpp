@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -38,7 +39,6 @@
 #include <QPalette>
 #include <QStyleHints>
 #include <QListWidget>
-#include <QTabWidget>
 #include <QWheelEvent>
 #include <QTcpServer>
 #include <QtEndian>
@@ -59,6 +59,17 @@ static QString testPeerPath()
         ".exe"
 #endif
         ;
+}
+
+static QAction *languageAction(const MainWindow &window, const QString &language)
+{
+    return window.findChild<QAction *>("language_" + language);
+}
+
+static QDialog *openSharedServices(MainWindow &window)
+{
+    window.findChild<QAction *>("openSharedServices")->trigger();
+    return window.findChild<QDialog *>("sharedServicesDialog");
 }
 
 class AutoConnectTestWindow : public TrayTestWindow {
@@ -411,10 +422,9 @@ private slots:
                 target->setText(expectedSerial);
             }
             QVERIFY(connect->isEnabled());
-            auto *language = window.findChild<QComboBox *>("languageSelector");
-            language->setCurrentIndex(language->findData("zh_CN"));
+            languageAction(window, "zh_CN")->trigger();
             QVERIFY(transport->text().contains("UHID"));
-            language->setCurrentIndex(language->findData("en"));
+            languageAction(window, "en")->trigger();
             QVERIFY(transport->text().contains("UHID"));
             const auto screenshot = qEnvironmentVariable("OTG_TEST_UHID_SCREENSHOT");
             if (!screenshot.isEmpty()) {
@@ -493,12 +503,12 @@ private slots:
             auto *middle = window.findChild<QComboBox *>("middleButtonAction");
             auto *distance = window.findChild<QSpinBox *>("sideSwipeDistance");
             auto *list = window.findChild<QListWidget *>("deviceSidebar");
-            auto *language = window.findChild<QComboBox *>("languageSelector");
+            auto *english = languageAction(window, "en");
             auto *adbEnabled = window.findChild<QCheckBox *>("adbEnabled");
             auto *unlock = window.findChild<QCheckBox *>("unlockEnabled");
             auto *unlockWithSpace = window.findChild<QCheckBox *>("unlockWithSpace");
             auto *pin = window.findChild<QLineEdit *>("unlockPin");
-            QVERIFY(right && middle && distance && list && language && adbEnabled && unlock && unlockWithSpace && pin);
+            QVERIFY(right && middle && distance && list && english && adbEnabled && unlock && unlockWithSpace && pin);
             QVERIFY(unlockWithSpace->isHidden());
             QVERIFY(unlockWithSpace->isChecked());
             QCOMPARE(unlockWithSpace->text(), QStringLiteral("用空格键代替上滑"));
@@ -508,7 +518,7 @@ private slots:
             right->setCurrentIndex(right->findData("back"));
             QCOMPARE(middle->currentData().toString(), "home");
             QCOMPARE(right->currentText(), "安卓返回键（Win+Backspace）");
-            language->setCurrentIndex(language->findData("en"));
+            english->trigger();
             QCOMPARE(right->currentText(), "Android Back (Win+Backspace)");
             QCOMPARE(unlockWithSpace->text(), QStringLiteral("Use Space instead of swiping"));
             QCOMPARE(right->currentData().toString(), "back");
@@ -1047,7 +1057,6 @@ private slots:
     void dropdownsIgnoreMouseWheel_data()
     {
         QTest::addColumn<QString>("objectName");
-        QTest::newRow("language") << QStringLiteral("languageSelector");
 #ifdef OTG_GUI_HAVE_UHID
         QTest::newRow("ADB access") << QStringLiteral("uhidAccessSelector");
         QTest::newRow("new ADB access") << QStringLiteral("newDeviceAdbAccess");
@@ -1105,10 +1114,11 @@ private slots:
             QVERIFY(combo->findData("absolute-touch") >= 0);
             QCOMPARE(combo->currentData().toString(), "absolute-touch");
         }
-        auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
-        QVERIFY(tabs);
-        for (int i = 0; i < tabs->count(); ++i)
-            if (tabs->widget(i)->isAncestorOf(combo)) tabs->setCurrentIndex(i);
+        if (objectName == "tlsKeyLength") {
+            openSharedServices(window);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(combo->isVisible());
         QVERIFY(combo->isEnabled());
         verifyDropdownWheel(combo);
     }
@@ -1243,11 +1253,10 @@ private slots:
             QTRY_VERIFY(!app->busy());
             QCOMPARE(status->text(), qtTrId("otg.companion.installed"));
             QVERIFY(sidebar->isEnabled()); QVERIFY(connectButton->isEnabled());
-            auto *language = window.findChild<QComboBox *>("languageSelector");
-            language->setCurrentIndex(language->findData("en"));
+            languageAction(window, "en")->trigger();
             QCOMPARE(install->text(), "Install / update APK");
             QCOMPARE(status->text(), qtTrId("otg.companion.installed"));
-            language->setCurrentIndex(language->findData("zh_CN"));
+            languageAction(window, "zh_CN")->trigger();
             check->click(); QTRY_VERIFY(!app->busy());
             QCOMPARE(status->text(), qtTrId("otg.companion.access_required"));
             target->clear();
@@ -1299,6 +1308,9 @@ private slots:
         {
             AutoConnectTestWindow window;
             QTRY_COMPARE(window.findChild<QLineEdit *>("usbSerial")->text(), QString("TEST123"));
+            window.show();
+            auto *shared = openSharedServices(window);
+            QVERIFY(shared->isVisible());
             auto *tls = window.findChild<QCheckBox *>("tlsEnabled");
             auto *certificate = window.findChild<QLineEdit *>("tlsCertificate");
             auto *fingerprint = window.findChild<QLineEdit *>("tlsFingerprint");
@@ -1363,11 +1375,10 @@ private slots:
             QCOMPARE(TlsCertificate::fingerprint(path), clientFingerprint);
             QCOMPARE(fingerprint->text(), QString(64, 'a'));
             certificate->setText(path);
-            auto *language = window.findChild<QComboBox *>("languageSelector");
-            language->setCurrentIndex(language->findData("en"));
+            languageAction(window, "en")->trigger();
             QCOMPARE(generate->text(), "Generate client certificate");
             QCOMPARE(certificate->text(), path);
-            language->setCurrentIndex(language->findData("zh_CN"));
+            languageAction(window, "zh_CN")->trigger();
 
             // Exercise connection gating with a fake bridge, never USB hardware.
             window.findChild<QLineEdit *>("usbSerial")->setText("TLS-client");
@@ -1384,10 +1395,8 @@ private slots:
 
             const auto capture = qEnvironmentVariable("OTG_TEST_TLS_SCREENSHOT");
             if (!capture.isEmpty()) {
-                window.findChild<QTabWidget *>("deviceTabs")->setCurrentIndex(1);
-                window.show();
                 QTest::qWait(50);
-                QVERIFY(window.grab().save(capture));
+                QVERIFY(shared->grab().save(capture));
             }
             window.findChild<QAction *>("trayQuit")->trigger();
         }
@@ -1512,8 +1521,8 @@ private slots:
         auto *autoRotate = window.findChild<QCheckBox *>("autoRotate");
         auto *unlock = window.findChild<QCheckBox *>("unlockEnabled");
         auto *pin = window.findChild<QLineEdit *>("unlockPin");
-        auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
-        QVERIFY(adbEnabled && audio && gain && clipboard && autoRotate && unlock && pin && tabs);
+        auto *deviceScroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
+        QVERIFY(adbEnabled && audio && gain && clipboard && autoRotate && unlock && pin && deviceScroll);
         QVERIFY(!adbEnabled->isChecked());
         QVERIFY(!audio->isEnabled());
         QVERIFY(gain->isHidden());
@@ -1546,16 +1555,13 @@ private slots:
         QVERIFY(!autoRotate->isEnabled());
 #endif
         QCOMPARE(audio->text(), "转发音频");
-        auto *language = window.findChild<QComboBox *>("languageSelector");
-        QVERIFY(language);
-        language->setCurrentIndex(language->findData("en"));
+        languageAction(window, "en")->trigger();
         QCOMPARE(audio->text(), "Forward audio");
         QVERIFY(gain->toolTip().contains("Boost phone audio"));
-        language->setCurrentIndex(language->findData("zh_CN"));
+        languageAction(window, "zh_CN")->trigger();
         QCOMPARE(audio->text(), "转发音频");
-        QVERIFY(tabs->widget(0)->isAncestorOf(audio));
+        QVERIFY(deviceScroll->isAncestorOf(audio));
         QCOMPARE(audio->parentWidget(), clipboard->parentWidget());
-        QVERIFY(!tabs->widget(1)->isAncestorOf(audio));
 #ifdef OTG_GUI_HAVE_AUDIO
         QVERIFY(!audio->isHidden());
 #else
@@ -1594,7 +1600,8 @@ private slots:
             QCoreApplication::processEvents();
             auto *manager = window.findChild<ConnectionManager *>();
             auto *list = window.findChild<QListWidget *>("deviceSidebar");
-            auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
+            auto *deviceScroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
+            auto *shared = window.findChild<QDialog *>("sharedServicesDialog");
             auto *serial = window.findChild<QLineEdit *>("usbSerial");
             auto *screenName = window.findChild<QLineEdit *>("screenName");
             auto *alias = window.findChild<QLineEdit *>("deviceAlias");
@@ -1605,14 +1612,12 @@ private slots:
             auto *connectButton = window.findChild<QPushButton *>("connectButton");
             auto *addDevice = window.findChild<QPushButton *>("addDeviceButton");
             auto *removeDevice = window.findChild<QPushButton *>("removeDeviceButton");
-            QVERIFY(manager && list && tabs && serial && screenName && alias && width && audio);
+            QVERIFY(manager && list && deviceScroll && shared && serial && screenName && alias && width && audio);
             QVERIFY(manageServer && configFile && connectButton && addDevice && removeDevice);
-            QCOMPARE(tabs->count(), 2);
-            QCOMPARE(tabs->tabText(0), QStringLiteral("设备配置"));
-            QCOMPARE(tabs->tabText(1), QStringLiteral("共享服务"));
-            QVERIFY(tabs->widget(1)->isAncestorOf(manageServer));
-            QVERIFY(tabs->widget(0)->isAncestorOf(screenName));
-            QVERIFY(tabs->widget(1)->isAncestorOf(configFile));
+            QVERIFY(!shared->isVisible());
+            QVERIFY(shared->isAncestorOf(manageServer));
+            QVERIFY(deviceScroll->isAncestorOf(screenName));
+            QVERIFY(shared->isAncestorOf(configFile));
             QVERIFY(!window.findChild<QWidget *>("screenNeighbor"));
             QVERIFY(!window.findChild<QWidget *>("screenPosition"));
             QVERIFY(configFile->isEnabled());
@@ -1632,18 +1637,21 @@ private slots:
             QCOMPARE(configFile->text(), config.fileName());
             const auto secondId = list->currentItem()->data(Qt::UserRole).toString();
             QVERIFY(secondId != "initial");
-            tabs->setCurrentIndex(0);
             window.findChild<QCheckBox *>("adbEnabled")->setChecked(false);
             serial->setText("B"); alias->setText("Pixel 8"); width->setValue(1080);
             connectButton->click();
             QTRY_VERIFY2(manager->state(secondId) == Session::State::Connected,
                          qPrintable(manager->status(secondId)));
+            QCOMPARE(openSharedServices(window), shared);
+            QVERIFY(shared->isVisible() && !shared->isModal());
             QVERIFY(list->isEnabled());
             QVERIFY(!manageServer->isEnabled());
             QVERIFY(!configFile->isEnabled());
             QVERIFY(!audio->isEnabled());
             QVERIFY(!removeDevice->isEnabled());
             QVERIFY(addDevice->isEnabled());
+            shared->close();
+            QCOMPARE(manager->state(secondId), Session::State::Connected);
             addTestDevice(window);
             QCOMPARE(list->count(), 3);
             QCOMPARE(screenName->text(), "android3");
@@ -1983,13 +1991,12 @@ private slots:
             qunsetenv("OTG_TEST_BLE_STATUS_ADAPTER");
         });
         AutoConnectTestWindow window;
-        auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
         auto *status = window.findChild<QLabel *>("bleServiceStatus");
         auto *adapter = window.findChild<QLineEdit *>("bleAdapter");
-        QVERIFY(tabs && status && adapter);
-        QVERIFY(tabs->widget(1)->isAncestorOf(status));
         window.show();
-        tabs->setCurrentIndex(1);
+        auto *shared = openSharedServices(window);
+        QVERIFY(shared && status && adapter);
+        QVERIFY(shared->isAncestorOf(status));
         QTRY_COMPARE(status->text(), QStringLiteral("未检测到可用服务"));
 
         // A resident service can start and become busy without any action in this GUI.
@@ -2003,8 +2010,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(adapter, "editingFinished"));
         QTRY_COMPARE(status->text(), QStringLiteral("运行中 · 键鼠已就绪"));
 
-        auto *language = window.findChild<QComboBox *>("languageSelector");
-        language->setCurrentIndex(language->findData("en"));
+        languageAction(window, "en")->trigger();
         QCOMPARE(status->text(), QStringLiteral("Running · Keyboard and mouse ready"));
         adapter->setText("invalid");
         QVERIFY(QMetaObject::invokeMethod(adapter, "editingFinished"));
@@ -2062,11 +2068,12 @@ private slots:
         auto *mode = window.findChild<QComboBox *>("mouseMode");
         QCOMPARE(mode->currentData().toString(), "absolute-touch");
         QVERIFY(!mode->isEnabled());
-        auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
+        auto *shared = openSharedServices(window);
+        auto *deviceScroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
         auto *stopService = window.findChild<QPushButton *>("stopBleService");
         auto *autoAttach = window.findChild<QCheckBox *>("bleAutoAttach");
-        QVERIFY(tabs->widget(0)->isAncestorOf(autoAttach));
-        QVERIFY(tabs->widget(1)->isAncestorOf(stopService));
+        QVERIFY(deviceScroll->isAncestorOf(autoAttach));
+        QVERIFY(shared->isAncestorOf(stopService));
 #ifdef Q_OS_WIN
         QVERIFY(!window.findChild<QLineEdit *>("bleAdapter"));
         QVERIFY(!window.findChild<QCheckBox *>("bleIsolate"));
@@ -2074,10 +2081,10 @@ private slots:
         QVERIFY(stopService->isEnabled()); // Starting Bluetooth discovery can also be stopped.
 #elif defined(Q_OS_LINUX)
         auto *adapter = window.findChild<QLineEdit *>("bleAdapter");
-        QVERIFY(tabs->widget(1)->isAncestorOf(adapter));
+        QVERIFY(shared->isAncestorOf(adapter));
         QCOMPARE(adapter->text(), "hci1");
         auto *legacy = window.findChild<QCheckBox *>("bleLegacyHandles");
-        QVERIFY(tabs->widget(1)->isAncestorOf(legacy) && !legacy->isChecked());
+        QVERIFY(shared->isAncestorOf(legacy) && !legacy->isChecked());
 #endif
         auto *manager = window.findChild<ConnectionManager *>();
         QVERIFY(manager);
@@ -2093,7 +2100,7 @@ private slots:
         QVERIFY(!window.findChild<QPushButton *>("connectAllButton")->isEnabled());
 #ifdef Q_OS_WIN
         auto *serviceStatus = window.findChild<QLabel *>("bleServiceStatus");
-        QVERIFY(serviceStatus && tabs->widget(1)->isAncestorOf(serviceStatus));
+        QVERIFY(serviceStatus && shared->isAncestorOf(serviceStatus));
         QCOMPARE(serviceStatus->text(), QStringLiteral("运行中 · 已接入 Deskflow"));
 #endif
         QVERIFY(stopService->isEnabled());
@@ -2210,7 +2217,11 @@ private slots:
             auto *start = window.findChild<QPushButton *>("startBleService");
             QVERIFY(list && transport && manager && start);
             QCOMPARE(transport->text(), qtTrId("otg.transport.usb"));
+            window.show();
+            auto *shared = openSharedServices(window);
+            QVERIFY(start->isVisible());
             start->click();
+            shared->close();
             QTRY_COMPARE(list->count(), launch == 0 ? 2 : 3);
             auto *phone = list->findItems("*AA-BB-CC-DD-EE-FF*", Qt::MatchWildcard).value(0);
             QVERIFY(phone);
@@ -2294,7 +2305,10 @@ private slots:
             selectedDiscovered = true;
             list->setCurrentItem(matches.first()); // The new profile has no shared TLS fields.
         });
+        window.show();
+        auto *shared = openSharedServices(window);
         window.findChild<QPushButton *>("startBleService")->click();
+        shared->close();
         QTRY_COMPARE(list->count(), 4);
         const auto findPhone = [list](const QString &screenName) -> const QListWidgetItem * {
             for (int i = 0; i < list->count(); ++i) {
@@ -2336,8 +2350,10 @@ private slots:
         QVERIFY2(manager->start("initial", usb), qPrintable(manager->status("initial")));
         QTRY_COMPARE(manager->state("initial"), Session::State::Connected);
 
+        QCOMPARE(openSharedServices(window), shared);
         auto *stop = window.findChild<QPushButton *>("stopBleService");
         QVERIFY(stop && stop->isEnabled());
+        QVERIFY(stop->isVisible());
         QTimer::singleShot(0, &window, [&window] {
             if (auto *confirm = window.findChild<QMessageBox *>()) confirm->button(QMessageBox::Ok)->click();
         });
@@ -2508,8 +2524,8 @@ private slots:
         auto *clear = window.findChild<QPushButton *>("clearLogButton");
         auto *log = window.findChild<QPlainTextEdit *>("runtimeLog");
         auto *session = window.findChild<Session *>();
-        auto *language = window.findChild<QComboBox *>("languageSelector");
-        QVERIFY(clear && log && session && language);
+        auto *english = languageAction(window, "en");
+        QVERIFY(clear && log && session && english);
         QCOMPARE(clear->text(), "清除日志");
         clear->click(); // Clearing an empty log is harmless.
         QVERIFY(log->toPlainText().isEmpty());
@@ -2527,7 +2543,7 @@ private slots:
         QVERIFY(log->toPlainText().contains("new log after clearing"));
         QVERIFY(!log->toPlainText().contains("first line"));
         const QString text = log->toPlainText();
-        language->setCurrentIndex(language->findData("en"));
+        english->trigger();
         QCOMPARE(clear->text(), "Clear logs");
         QCOMPARE(log->toPlainText(), text);
         clear->click();
@@ -2770,8 +2786,12 @@ private slots:
         QSettings().setValue("adb", "");
         QSettings().setValue("language", "en");
         MainWindow window;
-        auto *about = window.findChild<QPushButton *>("aboutButton");
+        auto *about = window.findChild<QAction *>("aboutAction");
         QVERIFY(about);
+        const auto actions = window.menuBar()->actions();
+        QCOMPARE(actions.size(), 2);
+        QCOMPARE(actions.last()->text(), "Help");
+        QVERIFY(actions.last()->menu()->actions().contains(about));
         bool inspected = false;
         QString aboutText;
         QTimer::singleShot(0, &window, [&] {
@@ -2782,9 +2802,8 @@ private slots:
                 dialog->accept();
             }
         });
-        about->click();
-        // QMessageBox::about() is non-blocking on macOS; let the timer run there too.
-        QTRY_VERIFY(inspected);
+        about->trigger();
+        QVERIFY(inspected);
         QVERIFY(aboutText.contains(OTG_VERSION));
         QVERIFY(aboutText.contains(OTG_COMMIT));
         QVERIFY(aboutText.contains("\nVersion:"));
@@ -2826,11 +2845,10 @@ private slots:
         QCOMPARE(tray->icon().cacheKey(), window.windowIcon().cacheKey());
         QVERIFY(!disconnect->isEnabled());
         QCOMPARE(show->text(), "Show window");
-        auto *language = window.findChild<QComboBox *>("languageSelector");
-        language->setCurrentIndex(language->findData("zh_CN"));
+        languageAction(window, "zh_CN")->trigger();
         QCOMPARE(show->text(), "显示窗口");
         QCOMPARE(quit->text(), "退出");
-        language->setCurrentIndex(language->findData("en"));
+        languageAction(window, "en")->trigger();
         if (connected) {
             ConnectionOptions options;
             options.bridge = QCoreApplication::applicationDirPath() + "/test_peer"
@@ -2845,8 +2863,11 @@ private slots:
             QVERIFY(disconnect->isEnabled());
             QVERIFY(tray->toolTip().contains(session->statusMessage()));
         }
+        auto *shared = openSharedServices(window);
+        QVERIFY(shared->isVisible());
         QSignalSpy exited(&window, &MainWindow::exitReady);
         window.close();
+        QVERIFY(!shared->isVisible());
         if (available) {
             QVERIFY(!window.isVisible());
             QCOMPARE(exited.count(), 0);
@@ -2905,8 +2926,7 @@ private slots:
         if (!savedLanguage.isEmpty())
             settings.setValue("language", savedLanguage);
         MainWindow window;
-        QCOMPARE(window.findChild<QComboBox *>("languageSelector")->currentData().toString(),
-                 LanguageManager::systemLanguage());
+        QVERIFY(languageAction(window, LanguageManager::systemLanguage())->isChecked());
         window.close();
     }
     void languageSwitching()
@@ -2923,23 +2943,51 @@ private slots:
         settings.setValue("transport", "usb");
         MainWindow window;
         window.show();
-        auto *language = window.findChild<QComboBox *>("languageSelector");
+        auto *english = languageAction(window, "en");
+        auto *chinese = languageAction(window, "zh_CN");
         auto *button = window.findChild<QPushButton *>("connectButton");
         auto *width = window.findChild<QSpinBox *>("screenWidth");
         auto *mode = window.findChild<QComboBox *>("mouseMode");
-        QVERIFY(language && button && width && mode);
-        QCOMPARE(language->currentData().toString(), "en");
+        QVERIFY(english && chinese && button && width && mode);
+        QVERIFY(english->isChecked() && !chinese->isChecked());
+        const auto menus = window.menuBar()->actions();
+        QCOMPARE(menus.size(), 2);
+        auto *settingsMenu = menus.first()->menu();
+        QCOMPARE(settingsMenu->title(), "Settings");
+        auto *languageMenu = settingsMenu->actions().last()->menu();
+        QCOMPARE(languageMenu->title(), "Interface language");
+        QCOMPARE(languageMenu->actions(), (QList<QAction *>{chinese, english}));
+        auto *sharedAction = settingsMenu->actions().first();
+        QCOMPARE(sharedAction->text(), "Shared services…");
+        auto *shared = window.findChild<QDialog *>("sharedServicesDialog");
+        QVERIFY(shared && !shared->isVisible());
+        auto *closeShared = shared->findChild<QPushButton *>("closeSharedServices");
+        QVERIFY(closeShared);
+        sharedAction->trigger();
+        QCOMPARE(shared->windowTitle(), "Shared services");
+        QVERIFY(shared->isVisible() && !shared->isModal());
         QCOMPARE(button->text(), "Connect");
         QTRY_VERIFY(window.findChildren<QLabel *>().size() > 0);
         width->setValue(1234);
         mode->setCurrentIndex(mode->findData("relative"));
-        language->setCurrentIndex(language->findData("zh_CN"));
+        chinese->trigger();
+        QVERIFY(chinese->isChecked() && !english->isChecked());
+        QCOMPARE(settingsMenu->title(), "设置");
+        QCOMPARE(languageMenu->title(), "界面语言");
+        QCOMPARE(sharedAction->text(), "共享服务…");
+        QCOMPARE(shared->windowTitle(), "共享服务");
+        QCoreApplication::processEvents();
+        QCOMPARE(closeShared->text(), "关闭");
         QCOMPARE(button->text(), "连接");
         QCOMPARE(mode->currentText(), "相对坐标（兼容模式）");
         QCOMPARE(width->value(), 1234);
         QCOMPARE(mode->currentData().toString(), "relative");
         QCOMPARE(settings.value("language").toString(), "zh_CN");
-        language->setCurrentIndex(language->findData("en"));
+        english->trigger();
+        QVERIFY(english->isChecked() && !chinese->isChecked());
+        QCOMPARE(closeShared->text(), "Close");
+        closeShared->click();
+        QVERIFY(!shared->isVisible());
         QCOMPARE(button->text(), "Connect");
         QCOMPARE(mode->currentText(), "Relative (compatibility mode)");
 #ifdef OTG_GUI_HAVE_UHID
@@ -2957,7 +3005,7 @@ private slots:
         QCOMPARE(width->value(), 1234);
         window.close();
         MainWindow restored;
-        QCOMPARE(restored.findChild<QComboBox *>("languageSelector")->currentData().toString(), "en");
+        QVERIFY(languageAction(restored, "en")->isChecked());
         QCOMPARE(restored.findChild<QPushButton *>("connectButton")->text(), "Connect");
         restored.close();
     }
@@ -2976,14 +3024,14 @@ private slots:
             settings.setValue("manageServer", false);
             AutoConnectTestWindow window;
             window.available = false;
-            window.resize(1100, 1220);
             window.findChild<QLineEdit *>("adbExecutable")->setText("C:/Android/platform-tools/adb.exe");
             window.findChild<QLineEdit *>("deskflowExecutable")->setText("C:/Deskflow/deskflow-core.exe");
-            window.findChild<QTabWidget *>("deviceTabs")->setCurrentIndex(1);
             QVERIFY(!window.findChild<QCheckBox *>("bleMultiDevice"));
             window.show();
+            auto *shared = openSharedServices(window);
+            shared->resize(800, 740);
             QCoreApplication::processEvents();
-            QVERIFY(window.grab().save(QDir(capture).filePath(language == "en" ?
+            QVERIFY(shared->grab().save(QDir(capture).filePath(language == "en" ?
                 "server-windows-en.png" : "server-windows-zh-CN.png")));
             window.findChild<QAction *>("trayQuit")->trigger();
         }
@@ -3004,12 +3052,11 @@ private slots:
             settings.setValue("transport", "usb");
             AutoConnectTestWindow window;
             window.available = false;
-            window.resize(1100, 1220);
             window.findChild<QLineEdit *>("adbExecutable")->setText("/usr/bin/adb");
             window.findChild<QLineEdit *>("deskflowExecutable")->setText("/usr/bin/deskflow-core");
-            auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
-            tabs->setCurrentIndex(1);
             window.show();
+            auto *shared = openSharedServices(window);
+            shared->resize(800, 740);
             QCoreApplication::processEvents();
             QVERIFY(!window.findChild<QComboBox *>("deviceSelector"));
             if (window.findChild<QLineEdit *>("bleAdapter")) {
@@ -3018,14 +3065,14 @@ private slots:
                 QTRY_COMPARE(status->text(), qtTrId("otg.ble.status_idle"));
             }
             const auto suffix = language == "en" ? "en.png" : "zh-CN.png";
-            QVERIFY(window.grab().save(QDir(capture).filePath(QString("server-") + suffix)));
-            tabs->setCurrentIndex(0);
+            QVERIFY(shared->grab().save(QDir(capture).filePath(QString("server-") + suffix)));
+            shared->close();
             window.resize(1100, 880);
             QCoreApplication::processEvents();
             QVERIFY(window.grab().save(QDir(capture).filePath(QString("aoa-") + suffix)));
             addTestDevice(window);
             window.resize(1100, 955);
-            auto *scroll = qobject_cast<QScrollArea *>(tabs->widget(0));
+            auto *scroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
             QVERIFY(scroll);
             scroll->ensureWidgetVisible(window.findChild<QLineEdit *>("screenName"), 0, 12);
             QCoreApplication::processEvents();
@@ -3063,8 +3110,7 @@ private slots:
             window.show();
             QCoreApplication::processEvents();
             auto *perAxis = window.findChild<QCheckBox *>("absolutePerAxis");
-            auto *tabs = window.findChild<QTabWidget *>("deviceTabs");
-            auto *scroll = qobject_cast<QScrollArea *>(tabs->widget(0));
+            auto *scroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
             QVERIFY(perAxis && scroll);
             QTRY_VERIFY(perAxis->isEnabled());
             QVERIFY(window.findChild<QLineEdit *>("uhidUsbSerial")->isReadOnly());
@@ -3119,9 +3165,7 @@ private slots:
         QCOMPARE(height->value(), 720);
         QCOMPARE(serial->text(), "TEST123");
         QVERIFY(connectButton->isEnabled());
-        auto *language = window.findChild<QComboBox *>("languageSelector");
-        QVERIFY(language);
-        language->setCurrentIndex(language->findData("en"));
+        languageAction(window, "en")->trigger();
         QCOMPARE(connectButton->text(), "Connect");
         QCOMPARE(serial->text(), "TEST123");
         QCOMPARE(width->value(), 1600);
@@ -3135,7 +3179,7 @@ private slots:
         const QString englishCapture = qEnvironmentVariable("OTG_TEST_SCREENSHOT_EN");
         if (!englishCapture.isEmpty())
             QVERIFY(window.grab().save(englishCapture));
-        language->setCurrentIndex(language->findData("zh_CN"));
+        languageAction(window, "zh_CN")->trigger();
         QCOMPARE(connectButton->text(), "连接");
         auto *multiplier = window.findChild<QDoubleSpinBox *>("sensitivityMultiplier");
         auto *motion = window.findChild<QDoubleSpinBox *>("motionMultiplier");

@@ -23,10 +23,12 @@ They accompany [the English guide](../USER_GUIDE.md) and [中文指南](../USER_
 - Both `add-device` screenshots were recaptured with `guidePointerScreenshot` from the worktree based on `b3b40be`. The mock ADB model fills the display name `Pixel Test` and the phone screen name `Pixel_Test`.
 - Added `server-windows-en.png` and `server-windows-zh-CN.png` for the Windows multi-phone option, from the worktree based on `a18ff54`. Capture uses `OTG_TEST_WINDOWS_BLE_SCREENSHOTS` with `test_window guideWindowsBleScreenshot`, Qt 6.8.3 offscreen on Windows and `QT_QPA_FONTDIR=C:/Windows/Fonts`, isolated settings and fake processes. Paths are examples; no Bluetooth adapter is accessed. Existing Linux screenshots are retained.
 - Refreshed both `server-windows` screenshots on 2026-11-27 from the worktree based on `98a36c3`, using the same Windows capture hook and environment. The multi-phone toggle is removed; Windows now starts the shared multi-device service by default.
-- Main window at 1100 × 880, with `input` and `multiple-devices` at 1100 × 955 and `server` at 1100 × 1220. File window at 760 × 460.
+- Refreshed both languages of `aoa`, `device`, `input`, `multiple-devices` and `server` from the worktree based on `8638cd1`. The main window has the **Settings** and **Help** menus. `server` captures the separate **Shared services** window via `guideSharedServiceScreenshot`. The device views use `guideSharedServiceScreenshot` and `guidePointerScreenshot` with Qt 6.8.3 offscreen on Linux.
+- Refreshed both `server-windows` screenshots from the same source using `guideWindowsBleScreenshot`. The Windows Qt 6.8.3 test executable was cross-compiled with MinGW and captured offscreen under Wine with Microsoft YaHei. The screenshots show the system default adapter and the stopped service.
+- Main window at 1100 × 955 (1100 × 880 for `aoa`), shared services window at 800 × 740, and file window at 760 × 460.
 - `-en` / `-zh-CN` suffixes select the interface language.
 - `device` shows UHID setup. `input` shows screen dimensions and button settings.
-  `server` shows Deskflow connection and Bluetooth service settings. `aoa` shows USB without ADB.
+  `server` shows the separate window for Deskflow, Bluetooth service and program paths. `aoa` shows USB without ADB.
   `multiple-devices` shows the second device's screen name and dimensions. `files` shows pending phone shares.
 
 Capture used an isolated temporary `QSettings` profile and the production
@@ -63,3 +65,5 @@ update both guides when controls move or change.
 基于 `b3b40be` 的工作区，用 `guidePointerScreenshot` 重新采集中英文 `add-device` 截图。模拟 ADB 型号对应显示名称 `Pixel Test` 和手机屏幕名称 `Pixel_Test`。
 基于 `a18ff54` 的工作区，新增中英文 `server-windows` 实际窗口截图，展示 Windows「允许多台蓝牙手机」选项。使用 `OTG_TEST_WINDOWS_BLE_SCREENSHOTS` 和 `test_window guideWindowsBleScreenshot`，Windows Qt 6.8.3 离屏、`QT_QPA_FONTDIR=C:/Windows/Fonts`、隔离配置与模拟进程，路径均为示例，不访问蓝牙硬件；保留已有 Linux 截图。
 2026-11-27 基于 `98a36c3` 的工作区，使用相同 Windows 采集工具和环境更新中英文 `server-windows` 截图。多手机开关已移除，Windows 默认启动共享多设备服务。
+基于 `8638cd1` 的工作区更新中英文 `aoa`、`device`、`input`、`multiple-devices` 和 `server`。主窗口显示「设置」和「帮助」菜单，`server` 展示独立的「共享服务」窗口。使用 Linux 上的 Qt 6.8.3 离屏环境，通过 `guideSharedServiceScreenshot` 和 `guidePointerScreenshot` 采集。
+基于同一工作区更新两张 `server-windows`。使用 MinGW 交叉编译 Windows Qt 6.8.3 测试程序，在 Wine 中以微软雅黑通过 `guideWindowsBleScreenshot` 离屏采集。截图显示系统默认适配器和服务已停止的状态。
