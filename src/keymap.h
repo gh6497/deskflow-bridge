@@ -110,7 +110,10 @@
  */
 int keyid_to_hid(uint32_t keyid);
 
-/* Whether an ASCII symbol/digit needs Shift on an Android US keyboard. */
+/* Deskflow sends distinct KeyIDs for the keypad and the main keyboard. */
+bool keyid_is_keypad(uint32_t keyid);
+
+/* Whether a symbol/digit maps to a shifted key on an Android US keyboard. */
 bool keyid_us_symbol_shift(uint32_t keyid, bool *shift);
 
 /*

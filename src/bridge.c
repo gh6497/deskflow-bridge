@@ -428,7 +428,7 @@ static int pin_digit_usage(char digit)
 static void send_navigation_shortcut(struct otg_bridge *b, uint8_t usage)
 {
     unsigned count = 0;
-    for (size_t i = 0; i < sizeof(b->keys); ++i) count += b->keys[i];
+    for (size_t i = 0; i < sizeof(b->keys); ++i) count += b->keys[i] != 0;
     if (b->keys[usage] || count >= HID_KEYBOARD_MAX_KEYS) {
         LOG_WARN("navigation shortcut skipped: key already held or keyboard full\n");
         return;
@@ -1184,11 +1184,13 @@ void otg_bridge_key_event(struct otg_bridge *b, uint32_t keyid, uint16_t button,
      * Ignore late events there so they cannot type or carry into re-entry. */
     if (!b->active && usb_uses_puck(b)) return;
 
+    bool keypad = keyid_is_keypad(keyid);
     int usage = -1;
     if (!down && button) {
         for (size_t i = 0; i < sizeof(b->keys); ++i) {
-            if (b->key_buttons[i] == button) {
+            if (b->key_buttons[i][0] == button || b->key_buttons[i][1] == button) {
                 usage = (int)i;
+                keypad = b->key_buttons[i][1] == button;
                 break;
             }
         }
@@ -1207,16 +1209,22 @@ void otg_bridge_key_event(struct otg_bridge *b, uint32_t keyid, uint16_t button,
             b->hid_mods &= (uint8_t)~mod_bit;
         }
     } else if (usage < (int)sizeof(b->keys)) {
-        if (!down && button && b->key_buttons[usage] && b->key_buttons[usage] != button)
-            return;
-        if (down && b->keys[usage]) return;
-        uint8_t mods = down && layout_known ? symbol_mods(b, keyid, mask) : b->hid_mods;
+        uint16_t *owner = &b->key_buttons[usage][keypad];
+        const uint8_t source = keypad ? 2 : 1;
+        if (!down && button && *owner && *owner != button) return;
+        if (down && (b->keys[usage] & source)) return;
+        const bool other_held = (b->keys[usage] & ~source) != 0;
+        uint8_t mods = b->hid_mods;
+        if (down && !other_held && (layout_known || keypad))
+            mods = symbol_mods(b, keyid, mask);
         /* Send modifier changes before the key, and restore immediately so
          * the next key or pointer event still sees the physical modifiers. */
         if (mods != b->hid_mods && !send_keyboard_report_with_mods(b, mods, -1))
             mods = b->hid_mods;
-        b->keys[usage] = down;
-        b->key_buttons[usage] = down ? button : 0;
+        *owner = down ? button : 0;
+        if (down) b->keys[usage] |= source;
+        else b->keys[usage] &= (uint8_t)~source;
+        if (other_held) return; /* The HID usage stays down. */
         if (mods != b->hid_mods)
             (void)send_keyboard_report_with_mods(b, mods, -1);
     } else {

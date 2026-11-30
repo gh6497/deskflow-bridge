@@ -35,6 +35,16 @@
 #define KF_KEY_KP_SPACE     0xEF80
 #define KF_KEY_KP_TAB       0xEF89
 #define KF_KEY_KP_ENTER     0xEF8D
+#define KF_KEY_KP_HOME      0xEF95
+#define KF_KEY_KP_LEFT      0xEF96
+#define KF_KEY_KP_UP        0xEF97
+#define KF_KEY_KP_RIGHT     0xEF98
+#define KF_KEY_KP_DOWN      0xEF99
+#define KF_KEY_KP_PAGEUP    0xEF9A
+#define KF_KEY_KP_PAGEDOWN  0xEF9B
+#define KF_KEY_KP_END       0xEF9C
+#define KF_KEY_KP_INSERT    0xEF9E
+#define KF_KEY_KP_DELETE    0xEF9F
 #define KF_KEY_KP_EQUAL     0xEFBD
 #define KF_KEY_KP_MULTIPLY  0xEFAA
 #define KF_KEY_KP_ADD       0xEFAB
@@ -43,14 +53,6 @@
 #define KF_KEY_KP_DECIMAL   0xEFAE
 #define KF_KEY_KP_DIVIDE    0xEFAF
 #define KF_KEY_KP_0         0xEFB0
-#define KF_KEY_KP_1         0xEFB1
-#define KF_KEY_KP_2         0xEFB2
-#define KF_KEY_KP_3         0xEFB3
-#define KF_KEY_KP_4         0xEFB4
-#define KF_KEY_KP_5         0xEFB5
-#define KF_KEY_KP_6         0xEFB6
-#define KF_KEY_KP_7         0xEFB7
-#define KF_KEY_KP_8         0xEFB8
 #define KF_KEY_KP_9         0xEFB9
 
 #define KF_KEY_F1          0xEFBE
@@ -90,8 +92,25 @@
 #define KF_KEY_SUPER_L     0xEFEB
 #define KF_KEY_SUPER_R     0xEFEC
 
+bool keyid_is_keypad(uint32_t keyid)
+{
+    return keyid >= KF_KEY_KP_SPACE && keyid <= KF_KEY_KP_EQUAL;
+}
+
+/* Deskflow has already resolved the host's Num Lock. Android would apply its
+ * own Num Lock a second time to a raw HID keypad digit or decimal point. */
+static uint32_t keypad_character(uint32_t keyid)
+{
+    if (keyid >= KF_KEY_KP_0 && keyid <= KF_KEY_KP_9)
+        return '0' + (keyid - KF_KEY_KP_0);
+    if (keyid == KF_KEY_KP_DECIMAL) return '.';
+    if (keyid == KF_KEY_KP_SEPARATOR) return ',';
+    return keyid;
+}
+
 int keyid_to_hid(uint32_t keyid)
 {
+    keyid = keypad_character(keyid);
     /* Letters: 'a'..'z' and 'A'..'Z' -> HID 0x04..0x1D. */
     if (keyid >= 'a' && keyid <= 'z') {
         return HID_KEY_A + (int)(keyid - 'a');
@@ -156,15 +175,25 @@ int keyid_to_hid(uint32_t keyid)
         case KF_KEY_PAUSE:      return HID_KEY_PAUSE;
         case KF_KEY_SCROLLLOCK: return HID_KEY_SCROLLLOCK;
         case KF_KEY_ESCAPE:     return HID_KEY_ESCAPE;
+        case KF_KEY_KP_DELETE:
         case KF_KEY_DELETE:     return HID_KEY_DELETE;
+        case KF_KEY_KP_HOME:
         case KF_KEY_HOME:       return HID_KEY_HOME;
+        case KF_KEY_KP_LEFT:
         case KF_KEY_LEFT:       return HID_KEY_LEFT;
+        case KF_KEY_KP_UP:
         case KF_KEY_UP:         return HID_KEY_UP;
+        case KF_KEY_KP_RIGHT:
         case KF_KEY_RIGHT:      return HID_KEY_RIGHT;
+        case KF_KEY_KP_DOWN:
         case KF_KEY_DOWN:       return HID_KEY_DOWN;
+        case KF_KEY_KP_PAGEUP:
         case KF_KEY_PAGEUP:     return HID_KEY_PAGEUP;
+        case KF_KEY_KP_PAGEDOWN:
         case KF_KEY_PAGEDOWN:   return HID_KEY_PAGEDOWN;
+        case KF_KEY_KP_END:
         case KF_KEY_END:        return HID_KEY_END;
+        case KF_KEY_KP_INSERT:
         case KF_KEY_INSERT:     return HID_KEY_INSERT;
         case KF_KEY_NUMLOCK:    return HID_KEY_NUMLOCK;
         case KF_KEY_ALTGR:      return HID_KEY_RALT;
@@ -176,19 +205,7 @@ int keyid_to_hid(uint32_t keyid)
         case KF_KEY_KP_MULTIPLY:  return HID_KEY_KP_MULTIPLY;
         case KF_KEY_KP_ADD:       return HID_KEY_KP_PLUS;
         case KF_KEY_KP_SUBTRACT:  return HID_KEY_KP_MINUS;
-        case KF_KEY_KP_DECIMAL:   return HID_KEY_KP_PERIOD;
         case KF_KEY_KP_DIVIDE:    return HID_KEY_KP_DIVIDE;
-        case KF_KEY_KP_SEPARATOR: return HID_KEY_KP_PERIOD;
-        case KF_KEY_KP_0: return HID_KEY_KP_0;
-        case KF_KEY_KP_1: return HID_KEY_KP_1;
-        case KF_KEY_KP_2: return HID_KEY_KP_2;
-        case KF_KEY_KP_3: return HID_KEY_KP_3;
-        case KF_KEY_KP_4: return HID_KEY_KP_4;
-        case KF_KEY_KP_5: return HID_KEY_KP_5;
-        case KF_KEY_KP_6: return HID_KEY_KP_6;
-        case KF_KEY_KP_7: return HID_KEY_KP_7;
-        case KF_KEY_KP_8: return HID_KEY_KP_8;
-        case KF_KEY_KP_9: return HID_KEY_KP_9;
 
         case KF_KEY_F1:  return HID_KEY_F1;
         case KF_KEY_F2:  return HID_KEY_F1 + 1;
@@ -234,6 +251,7 @@ int keyid_to_hid(uint32_t keyid)
 
 bool keyid_us_symbol_shift(uint32_t keyid, bool *shift)
 {
+    keyid = keypad_character(keyid);
     if (keyid < '!' || keyid > '~' || (keyid >= 'A' && keyid <= 'Z') ||
         (keyid >= 'a' && keyid <= 'z')) return false;
     *shift = strchr("!@#$%^&*()_+{}|:\"<>?~", (int)keyid) != NULL;
