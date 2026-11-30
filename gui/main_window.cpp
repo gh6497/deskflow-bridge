@@ -1613,17 +1613,21 @@ void MainWindow::addDevice()
     const auto target = [wireless, serial, address] { return (wireless() ? address : serial)->text().trimmed(); };
     const auto suggestNames = [&] {
         const auto value = target();
-        const auto model = std::find_if(adbDevices.cbegin(), adbDevices.cend(), [&](const AndroidDevice &device) {
-            return device.serial == value;
-        });
-        const bool hasModel = model != adbDevices.cend() && model->state == "device" &&
-            std::none_of(std::next(model), adbDevices.cend(), [&](const AndroidDevice &device) {
+        const auto modelForTarget = [&](const QList<AndroidDevice> &detected) -> QString {
+            const auto matchesTarget = [&](const AndroidDevice &device) {
                 return device.serial == value;
-            });
-        auto displayName = hasModel ? model->model : QString();
+            };
+            const auto device = std::find_if(detected.cbegin(), detected.cend(), matchesTarget);
+            if (device == detected.cend() || device->state != "device" ||
+                std::any_of(std::next(device), detected.cend(), matchesTarget))
+                return {};
+            return device->model;
+        };
+        auto displayName = uhid() ? QString() : modelForTarget(candidates);
+        if (displayName.isEmpty()) displayName = modelForTarget(adbDevices);
         if (wireless() && !wirelessModel.isEmpty()) displayName = wirelessModel;
         if (!screenNameEdited) {
-            const auto base = screenNameForAdbModel(displayName);
+            const auto base = screenNameForDeviceModel(displayName);
             auto suggestion = name;
             if (!base.isEmpty()) {
                 suggestion = base;
@@ -1780,7 +1784,7 @@ void MainWindow::addDevice()
                     populateDevices();
                     return;
                 }
-                // AOA discovery is independent of ADB. Use it only to look up a matching model.
+                // ADB can suggest names when the USB product name is unavailable.
                 runCommand(&dialog, adb, {"devices", "-l"}, [&](bool adbOk, const QString &adbOutput) {
                     if (adbOk) adbDevices = parseAdbDevices(adbOutput);
                     populateDevices();

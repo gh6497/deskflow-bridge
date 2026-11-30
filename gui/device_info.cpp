@@ -49,7 +49,8 @@ QList<AndroidDevice> parseUsbScanDevices(const QString &text)
         // A device whose descriptor cannot be read is not a usable target.
         if (serial.isEmpty())
             continue;
-        result.append(AndroidDevice{serial, {}, "device"});
+        const auto product = object.value("product").toString().simplified();
+        result.append(AndroidDevice{serial, product, "device"});
     }
     return result;
 }
@@ -90,7 +91,7 @@ bool validScreenName(const QString &name)
     return QRegularExpression("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}$").match(name).hasMatch();
 }
 
-QString screenNameForAdbModel(const QString &model)
+QString screenNameForDeviceModel(const QString &model)
 {
     static const QRegularExpression invalidCharacters("[^A-Za-z0-9_.-]");
     auto name = model;

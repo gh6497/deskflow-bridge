@@ -9,19 +9,67 @@
 #include <libusb-1.0/libusb.h>
 #include <stdio.h>
 
+static void json_character(unsigned c)
+{
+    if (c == '"' || c == '\\') {
+        putchar('\\');
+        putchar((int)c);
+    } else if (c < 0x20 || c >= 0x7f) {
+        printf("\\u%04x", c);
+    } else {
+        putchar((int)c);
+    }
+}
+
 static void json_string(const unsigned char *text, int length)
 {
     putchar('"');
     for (int i = 0; i < length; ++i) {
-        unsigned char c = text[i];
-        if (c == '"' || c == '\\') {
-            putchar('\\');
-            putchar(c);
-        } else if (c < 0x20 || c >= 0x7f) {
-            printf("\\u%04x", (unsigned)c);
-        } else {
-            putchar(c);
+        json_character(text[i]);
+    }
+    putchar('"');
+}
+
+static unsigned usb_string_unit(const unsigned char *bytes)
+{
+    return bytes[0] | ((unsigned)bytes[1] << 8);
+}
+
+static int read_usb_product(libusb_device_handle *handle, uint8_t index, unsigned char *product, int capacity)
+{
+    /* Descriptor zero lists the supported languages. Use the first one, as
+     * libusb's ASCII helper does, and keep the product name in UTF-16LE. */
+    unsigned char languages[256];
+    int length = libusb_get_string_descriptor(handle, 0, 0, languages, sizeof(languages));
+    if (length < 4 || languages[0] < 4 || languages[1] != LIBUSB_DT_STRING)
+        return 0;
+
+    length = libusb_get_string_descriptor(handle, index, (uint16_t)usb_string_unit(languages + 2),
+                                          product, capacity);
+    if (length < 2 || product[1] != LIBUSB_DT_STRING || product[0] > length || product[0] % 2)
+        return 0;
+    return product[0];
+}
+
+static void json_usb_product(const unsigned char *product, int length)
+{
+    putchar('"');
+    for (int i = 2; i + 1 < length; i += 2) {
+        unsigned unit = usb_string_unit(product + i);
+        if (unit >= 0xd800 && unit <= 0xdbff && i + 3 < length) {
+            unsigned next = usb_string_unit(product + i + 2);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                json_character(unit);
+                json_character(next);
+                i += 2;
+                continue;
+            }
         }
+        if (unit < 0x20 || (unit >= 0x7f && unit <= 0x9f))
+            unit = ' ';
+        else if (unit >= 0xd800 && unit <= 0xdfff)
+            unit = 0xfffd;
+        json_character(unit);
     }
     putchar('"');
 }
@@ -45,8 +93,8 @@ int otg_usb_scan(void)
     for (ssize_t i = 0; i < count; ++i) {
         libusb_device *device = devices[i];
         struct libusb_device_descriptor desc;
-        unsigned char serial[256];
-        int length = 0;
+        unsigned char serial[256], product[256];
+        int length = 0, product_length = 0;
         unsigned vid = 0, pid = 0;
         if (libusb_get_device_descriptor(device, &desc) == 0) {
             vid = desc.idVendor;
@@ -55,6 +103,8 @@ int otg_usb_scan(void)
             if (desc.iSerialNumber && libusb_open(device, &handle) == 0) {
                 length = libusb_get_string_descriptor_ascii(handle, desc.iSerialNumber,
                                                             serial, sizeof(serial));
+                if (length > 0 && desc.iProduct)
+                    product_length = read_usb_product(handle, desc.iProduct, product, sizeof(product));
                 libusb_close(handle);
             }
         }
@@ -65,6 +115,8 @@ int otg_usb_scan(void)
                i ? "," : "", (unsigned)libusb_get_bus_number(device),
                (unsigned)libusb_get_device_address(device), vid, pid);
         json_string(serial, length > 0 ? length : 0);
+        fputs(",\"product\":", stdout);
+        json_usb_product(product, product_length);
         putchar('}');
     }
     puts("]}");
