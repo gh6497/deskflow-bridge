@@ -61,6 +61,14 @@ static QString testPeerPath()
         ;
 }
 
+#ifdef Q_OS_LINUX
+static bool writeBleReadyPeers(const QString &path, const QByteArray &peers)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(peers) == peers.size();
+}
+#endif
+
 static QAction *languageAction(const MainWindow &window, const QString &language)
 {
     return window.findChild<QAction *>("language_" + language);
@@ -2025,7 +2033,7 @@ private slots:
     {
 #if !defined(OTG_GUI_HAVE_BLE) && !defined(OTG_GUI_HAVE_BLE_WIN)
         QSKIP("BLE-enabled GUI only");
-#endif
+#else
         QTemporaryDir settingsDir;
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
@@ -2049,15 +2057,23 @@ private slots:
         settings.setValue("manageServer", false);
         settings.setValue("language", "zh_CN");
         const auto commandLog = settingsDir.filePath("ble-commands.jsonl");
+        const auto peerStatePath = settingsDir.filePath("peer-state");
 #ifdef Q_OS_LINUX
         qputenv("OTG_TEST_BLE_STATUS", "directed");
+        qputenv("OTG_TEST_BLE_READY_PEERS", peerStatePath.toUtf8());
+#elif defined(Q_OS_WIN)
+        qputenv("OTG_TEST_BLE_OFFLINE_TRIGGER", peerStatePath.toUtf8());
 #endif
         qputenv("OTG_TEST_BLE_COMMANDS", commandLog.toUtf8());
-        const auto clearLog = qScopeGuard([] { qunsetenv("OTG_TEST_BLE_COMMANDS"); });
-#ifdef Q_OS_LINUX
-        const auto clearStatus = qScopeGuard([] { qunsetenv("OTG_TEST_BLE_STATUS"); });
-#endif
+        const auto clearEnv = qScopeGuard([] {
+            qunsetenv("OTG_TEST_BLE_COMMANDS");
+            qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_READY_PEERS");
+            qunsetenv("OTG_TEST_BLE_OFFLINE_TRIGGER");
+        });
         AutoConnectTestWindow window;
+        auto *button = window.findChild<QPushButton *>("connectButton");
+        QVERIFY(!button->isEnabled());
         window.show();
         QCoreApplication::processEvents();
         auto *transport = window.findChild<QLabel *>("deviceTransport");
@@ -2088,14 +2104,11 @@ private slots:
 #endif
         auto *manager = window.findChild<ConnectionManager *>();
         QVERIFY(manager);
-        auto *session = manager->session("initial");
-        QVERIFY(session);
         auto *perAxis = window.findChild<QCheckBox *>("absolutePerAxis");
         QVERIFY(perAxis && perAxis->isEnabled() && !perAxis->isChecked());
         perAxis->setChecked(true);
-        auto *button = window.findChild<QPushButton *>("connectButton");
-        if (button->isEnabled()) button->click();
-        QTRY_COMPARE(session->state(), Session::State::Connected);
+        QTRY_COMPARE(manager->state("initial"), Session::State::Connected);
+        auto *session = manager->session("initial");
         QVERIFY(!button->isEnabled());
         QVERIFY(!window.findChild<QPushButton *>("connectAllButton")->isEnabled());
 #ifdef Q_OS_WIN
@@ -2105,17 +2118,46 @@ private slots:
 #endif
         QVERIFY(stopService->isEnabled());
         QVERIFY(serial->text().isEmpty()); // No startup ADB scan in BLE mode.
+        auto *status = window.findChild<QLabel *>("deviceConnectionStatus");
+        const auto readyText = QStringLiteral("蓝牙已就绪 · 待接入 Deskflow");
+#ifdef Q_OS_LINUX
+        shared->close(); // Device status updates with shared settings closed.
+        QVERIFY(writeBleReadyPeers(peerStatePath, "[\"AA:BB:CC:DD:EE:FF\"]"));
+#endif
         session->stop();
         QTRY_COMPARE(session->state(), Session::State::Idle);
 #ifdef Q_OS_WIN
         QVERIFY(session->hasBleProvider());
 #endif
-        QVERIFY(button->isEnabled());
         QCOMPARE(button->text(), QStringLiteral("重新接入 Deskflow"));
+        QTRY_VERIFY(status->text().endsWith(readyText));
+        QVERIFY(button->isEnabled());
+        auto *deviceList = window.findChild<QListWidget *>("deviceSidebar");
+        const auto readyShort = QStringLiteral("蓝牙已就绪");
+        QVERIFY(deviceList->currentItem()->text().endsWith(readyShort));
+#ifdef Q_OS_LINUX
+        QVERIFY(writeBleReadyPeers(peerStatePath, "[\"11:22:33:44:55:66\"]")); // Another phone must not lend readiness.
+#elif defined(Q_OS_WIN)
+        QFile offline(peerStatePath);
+        QVERIFY(offline.open(QIODevice::WriteOnly));
+        QCOMPARE(offline.write("AA:BB:CC:DD:EE:FF"), 17);
+        offline.close();
+#endif
+        QTRY_VERIFY(!status->text().endsWith(readyText));
+        QVERIFY(!deviceList->currentItem()->text().endsWith(readyShort));
+        QVERIFY(!button->isEnabled());
+        button->click();
+        QCOMPARE(session->state(), Session::State::Idle);
         window.findChild<QSpinBox *>("screenWidth")->setValue(720);
         window.findChild<QSpinBox *>("screenHeight")->setValue(1600);
         window.findChild<QComboBox *>("rightButtonAction")->setCurrentIndex(0); // normal
         autoAttach->setChecked(false);
+#ifdef Q_OS_LINUX
+        QVERIFY(writeBleReadyPeers(peerStatePath, "[\"AA:BB:CC:DD:EE:FF\"]"));
+#elif defined(Q_OS_WIN)
+        QVERIFY(QFile::remove(peerStatePath));
+#endif
+        QTRY_VERIFY(button->isEnabled());
         button->click();
         QVERIFY(!button->isEnabled());
         QTRY_COMPARE(session->state(), Session::State::Connected);
@@ -2165,6 +2207,11 @@ private slots:
         QTRY_COMPARE(serviceStatus->text(), QStringLiteral("已停止"));
         auto *list = window.findChild<QListWidget *>("deviceSidebar");
         list->setCurrentRow(0);
+        QVERIFY(!button->isEnabled());
+        window.findChild<QPushButton *>("startBleService")->click();
+        QTRY_VERIFY(manager->canAttachBle("initial"));
+        session = manager->session("initial");
+        QVERIFY(button->isEnabled());
         button->click();
         QTRY_COMPARE(session->state(), Session::State::Connected);
         QVERIFY(stopService->isEnabled());
@@ -2176,7 +2223,7 @@ private slots:
         QVERIFY(!session->hasBleProvider());
 #endif
         window.findChild<QAction *>("trayQuit")->trigger();
-        QTRY_VERIFY(!session->hasBleProvider());
+        QTRY_VERIFY(manager->settled());
         QCOMPARE(settings.value("transport").toString(), "ble");
         QVERIFY(settings.value("blePeer").toString().isEmpty());
         AutoConnectTestWindow restored;
@@ -2189,6 +2236,8 @@ private slots:
         auto *restoredTransport = restored.findChild<QLabel *>("deviceTransport");
         QVERIFY(restoredTransport->text().contains(QStringLiteral("低功耗蓝牙")));
         restored.findChild<QAction *>("trayQuit")->trigger();
+        QTRY_VERIFY(restored.findChild<ConnectionManager *>()->settled());
+#endif
     }
     void discoverBleFromManualDevice()
     {
@@ -2278,8 +2327,10 @@ private slots:
         const auto stopMarker = dir.filePath("stopped");
 #ifdef Q_OS_WIN
         qputenv("OTG_TEST_BLE_WINDOWS", "1");
-#else
+#elif defined(Q_OS_LINUX)
         qputenv("OTG_TEST_BLE_STATUS", "directed");
+        const auto readyPeersPath = dir.filePath("ready-peers");
+        qputenv("OTG_TEST_BLE_READY_PEERS", readyPeersPath.toUtf8());
 #endif
         qputenv("OTG_TEST_BLE_DISCOVERY_QUEUE", queue.fileName().toUtf8());
         qputenv("OTG_TEST_BLE_PARTIAL", "1");
@@ -2287,6 +2338,7 @@ private slots:
         const auto restore = qScopeGuard([] {
             qunsetenv("OTG_TEST_BLE_WINDOWS");
             qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_READY_PEERS");
             qunsetenv("OTG_TEST_BLE_DISCOVERY_QUEUE");
             qunsetenv("OTG_TEST_BLE_STOP_MARKER");
             qunsetenv("OTG_TEST_BLE_PARTIAL");
@@ -2355,7 +2407,12 @@ private slots:
         QCOMPARE(window.findChild<QLineEdit *>("tlsFingerprint")->text(), fingerprint);
         for (int i = 0; i < list->count(); ++i)
             if (list->item(i)->data(Qt::UserRole).toString() == ids.front()) list->setCurrentRow(i);
-        window.findChild<QPushButton *>("connectButton")->click();
+#ifdef Q_OS_LINUX
+        QVERIFY(writeBleReadyPeers(readyPeersPath, "[\"AA:BB:CC:DD:EE:01\"]"));
+#endif
+        auto *button = window.findChild<QPushButton *>("connectButton");
+        QTRY_VERIFY(button->isEnabled());
+        button->click();
         QTRY_COMPARE(manager->state(ids.front()), Session::State::Connected);
         QCOMPARE(openSharedServices(window), shared);
         auto *progress = window.findChild<QLabel *>("bleConnectionProgress");
@@ -2420,9 +2477,12 @@ private slots:
         qputenv("OTG_TEST_COMPANION_LOG", commands.fileName().toUtf8());
 #ifdef Q_OS_LINUX
         qputenv("OTG_TEST_BLE_STATUS", "directed");
+        const auto readyPeersPath = dir.filePath("ready-peers");
+        qputenv("OTG_TEST_BLE_READY_PEERS", readyPeersPath.toUtf8());
 #endif
         const auto restore = qScopeGuard([] {
             qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_READY_PEERS");
             qunsetenv("OTG_TEST_BLE_COMMANDS");
             qunsetenv("OTG_TEST_COMPANION_LOG");
         });
@@ -2475,8 +2535,12 @@ private slots:
 #endif
         QCOMPARE(attach[19].toString(), "<PIN>");
         QCOMPARE(attach[20].toString(), "swipe");
+#ifdef Q_OS_LINUX
+        QVERIFY(writeBleReadyPeers(readyPeersPath, "[\"AA:BB:CC:DD:EE:FF\"]"));
+#endif
         manager->stop("phone");
         QTRY_COMPARE(manager->state("phone"), Session::State::Idle);
+        QTRY_VERIFY(button->isEnabled());
         button->click();
         QTRY_COMPARE(manager->state("phone"), Session::State::Connected);
         window.findChild<QAction *>("trayQuit")->trigger();

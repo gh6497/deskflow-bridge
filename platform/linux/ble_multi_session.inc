@@ -130,8 +130,10 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
 {
     struct directed_service *multi=s->directed;
     bool idle=!multi_count(multi) && s->clean;
+    const bool ready_peers=owner && m->operation==STATUS_WITH_LAYOUT &&
+        m->id==(TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS);
     if (!m->size && ((m->operation==STATUS && !m->id) ||
-        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT)))) {
+        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT || ready_peers)))) {
         uint8_t flags=m->operation==STATUS_WITH_LAYOUT ? STATUS_DIRECTED | STATUS_BLE_ONLY | STATUS_DISCOVERY | STATUS_TOUCH |
             (s->legacy_handles?STATUS_LEGACY_HANDLES:0) : 0;
         for (unsigned i=0;i<G_N_ELEMENTS(multi->client);i++) {
@@ -139,7 +141,11 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
             if (multi->client[i].active && multi->client[i].route &&
                 otg_ble_route_ready(multi->client[i].route,&gen)) flags|=STATUS_READY;
         }
-        multi_reply(fd,true,flags,idle);
+        if (ready_peers) {
+            uint8_t status[2 + OTG_BLE_MAX_PHONES * 17] = {flags, idle};
+            const size_t size = otg_ble_idle_ready_peers(s->hid, status + 2);
+            send_message(fd,REPLY,0,status,(uint16_t)(2 + size));
+        } else multi_reply(fd,true,flags,idle);
         return false;
     }
     if (owner && !m->size && !m->id && m->operation==STOP_SERVICE) {

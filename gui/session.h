@@ -96,6 +96,7 @@ public:
     void stopBleProvider();
     bool configureBle(const ConnectionOptions &options);
     bool canAttachBle() const { return m_state == State::Starting && m_bleDiscovery && m_bleIdentified && m_bleReady; }
+    bool hasReadyBlePeer() const { return hasBleProvider() && m_bleReady; }
     bool blePeerOffline() const { return m_blePeerOffline; }
     bool hasBleProvider() const { return m_bleProvider.state() != QProcess::NotRunning; }
     const char *bleProviderStatusId() const;

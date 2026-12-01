@@ -43,6 +43,14 @@ bool otg_ble_route_ready(const struct otg_ble_route *r,uint64_t *gen) {*gen=r->g
 bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *r) {return r && r->waiting;}
 unsigned otg_ble_route_progress(const struct otg_ble_hid *b, const struct otg_ble_route *r)
 { (void)b; return r && r->waiting ? OTG_BLE_SUBSCRIPTIONS_KNOWN | 3u : 0; }
+size_t otg_ble_idle_ready_peers(const struct otg_ble_hid *b, uint8_t addresses[OTG_BLE_MAX_PHONES * 17])
+{
+    (void)b;
+    // The first phone stays subscribed after detachment in this fixture.
+    if (fake_routes[0].bound || !fake_routes[0].sent) return 0;
+    memcpy(addresses, fake_routes[0].address, 17);
+    return 17;
+}
 void otg_ble_route_send(struct otg_ble_route *r,uint16_t id,const uint8_t data[8])
 {
     CHECK(r->bound && id==1 && data[2]==(uint8_t)(r-fake_routes+4));
@@ -492,6 +500,8 @@ static void test_multi_process(bool cancel_startup)
         CHECK(otg_ble_service_stop("hci0")!=0);
         keys[2]=5;CHECK(session_rpc(second,REPORT,1,keys,8) && second->ready);
         otg_ble_session_destroy(second);
+        CHECK(query_service("hci0", STATUS_WITH_LAYOUT, TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS, &status_reply));
+        CHECK(status_reply.size == 19 && !memcmp(status_reply.data + 2, a, 17));
         keys[2]=6;CHECK(session_rpc(third,REPORT,1,keys,8) && third->ready);
         otg_ble_session_destroy(third);
     }
