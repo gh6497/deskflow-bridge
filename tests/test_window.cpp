@@ -2380,38 +2380,105 @@ private slots:
         QVERIFY(!settings.contains("sharedBle/multiDevice"));
 #endif
     }
-    void manualAttachAfterDiscovery()
+    void attachAfterBleDiscovery_data()
+    {
+        QTest::addColumn<bool>("automatic");
+        QTest::newRow("automatic") << true;
+        QTest::newRow("manual") << false;
+    }
+    void attachAfterBleDiscovery()
     {
 #if !defined(OTG_GUI_HAVE_BLE) && !defined(OTG_GUI_HAVE_BLE_WIN)
         QSKIP("BLE-enabled GUI only");
 #endif
+        QFETCH(bool, automatic);
         QTemporaryDir dir;
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
         QSettings settings;
         settings.setValue("manageServer", false);
+        settings.setValue("adb", testPeerPath());
+        const QString target = "192.0.2.8:5555";
+        QVariantMap profile{{"transport", "ble"}, {"phone", "Pixel"},
+            {"bleIdentity", "AA:BB:CC:DD:EE:FF"}, {"bleAutoAttach", automatic},
+            {"adbEnabled", true}, {"adbSerial", target}, {"unlockEnabled", true},
+            {"unlockPin", "1234"}, {"unlockWithSpace", false}};
+#ifdef OTG_GUI_HAVE_AUDIO
+        profile["audio"] = true;
+        profile["audioGainDb"] = 6;
+#endif
+#ifdef OTG_GUI_HAVE_CLIPBOARD
+        profile["clipboard"] = true;
+#endif
         settings.beginWriteArray("devices", 1);
         settings.setArrayIndex(0);
         settings.setValue("id", "phone");
-        settings.setValue("profile", QVariantMap{{"transport", "ble"}, {"phone", "Pixel"},
-            {"bleIdentity", "AA:BB:CC:DD:EE:FF"}, {"bleAutoAttach", false}});
+        settings.setValue("profile", profile);
         settings.endArray();
+        QFile commands(dir.filePath("commands.jsonl"));
+        qputenv("OTG_TEST_BLE_COMMANDS", commands.fileName().toUtf8());
+        qputenv("OTG_TEST_COMPANION_LOG", commands.fileName().toUtf8());
 #ifdef Q_OS_LINUX
         qputenv("OTG_TEST_BLE_STATUS", "directed");
-        const auto restore = qScopeGuard([] { qunsetenv("OTG_TEST_BLE_STATUS"); });
 #endif
+        const auto restore = qScopeGuard([] {
+            qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_COMMANDS");
+            qunsetenv("OTG_TEST_COMPANION_LOG");
+        });
         AutoConnectTestWindow window;
         auto *manager = window.findChild<ConnectionManager *>();
         window.findChild<QPushButton *>("startBleService")->click();
-        QTRY_VERIFY(manager->canAttachBle("phone"));
         auto *button = window.findChild<QPushButton *>("connectButton");
-        QVERIFY(button->isEnabled());
-        QCOMPARE(button->text(), qtTrId("otg.ble.attach_once"));
+        if (!automatic) {
+            QTRY_VERIFY(manager->canAttachBle("phone"));
+            QVERIFY(button->isEnabled());
+            QCOMPARE(button->text(), qtTrId("otg.ble.attach_once"));
+            button->click();
+        }
         auto *autoAttach = window.findChild<QCheckBox *>("bleAutoAttach");
-        QVERIFY(!autoAttach->isChecked());
+        QTRY_COMPARE(manager->state("phone"), Session::State::Connected);
+        QCOMPARE(autoAttach->isChecked(), automatic);
+        QVERIFY(commands.open(QIODevice::ReadOnly));
+        bool targetChecked = false;
+        QVariantList attach;
+        for (const auto &line : commands.readAll().split('\n')) {
+            const auto args = QJsonDocument::fromJson(line).array().toVariantList();
+            if (args == QVariantList{"-s", target, "get-state"}) targetChecked = true;
+            if (args.value(0) == "attach" && args.value(3) == "Pixel") {
+                attach = args;
+                break;
+            }
+        }
+        QVERIFY(targetChecked);
+        QCOMPARE(attach.size(), 21);
+        QCOMPARE(attach[12].toString(), "common-axis");
+#ifdef OTG_GUI_HAVE_AUDIO
+        QCOMPARE(attach[13].toString(), "6");
+#else
+        QCOMPARE(attach[13].toString(), "off");
+#endif
+#ifdef OTG_GUI_HAVE_CLIPBOARD
+        QCOMPARE(attach[14].toString(), "1");
+        QCOMPARE(manager->session("phone")->clipboardStatusMessage(), qtTrId("otg.clipboard.ready"));
+#else
+        QCOMPARE(attach[14].toString(), "0");
+#endif
+        const auto decode = [&attach](int index) {
+            return QString::fromUtf8(QByteArray::fromHex(attach[index].toByteArray()));
+        };
+        QCOMPARE(decode(15), testPeerPath());
+        QCOMPARE(decode(16), target);
+#if defined(OTG_GUI_HAVE_AUDIO) || defined(OTG_GUI_HAVE_CLIPBOARD)
+        QCOMPARE(decode(17), findScrcpyServer());
+        QCOMPARE(decode(18), findScrcpyVersion());
+#endif
+        QCOMPARE(attach[19].toString(), "<PIN>");
+        QCOMPARE(attach[20].toString(), "swipe");
+        manager->stop("phone");
+        QTRY_COMPARE(manager->state("phone"), Session::State::Idle);
         button->click();
         QTRY_COMPARE(manager->state("phone"), Session::State::Connected);
-        QVERIFY(!autoAttach->isChecked());
         window.findChild<QAction *>("trayQuit")->trigger();
         QTRY_VERIFY(manager->settled());
     }

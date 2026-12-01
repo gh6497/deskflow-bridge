@@ -119,6 +119,7 @@ private:
     void launchDirectedBle(const QString &token, const QString &logPath);
 #endif
     void startConnection();
+    void finishBleAttach();
     void stopServer();
     void finishStop();
     void readBridgeEvents();
@@ -139,6 +140,7 @@ private:
     QStringList m_bleFixedSettings;
     bool m_bleActive = false, m_shutdown = false, m_stoppingBleProvider = false;
     bool m_bleDiscovery = false;
+    bool m_bleAttachPending = false;
     bool m_bleIdentified = false, m_bleReady = false, m_blePeerOffline = false;
     bool m_audioReady = false;
     bool m_directedBle = false;

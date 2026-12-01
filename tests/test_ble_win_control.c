@@ -82,6 +82,33 @@ int main(void)
     assert(feed(&c, "attach\tx\t12\tPhone\t2\t3\tper-axis\n"));
     assert(c.attached && c.right_button_back && c.sensitivity_centi == 350 && c.absolute_per_axis);
     memset(&c, 0, sizeof(c));
+    c.discover = true;
+    const char *attach_adb = "attach\tx\t12\tPhone\t2\t3\tnormal\tback\tnormal\tnormal\t17\t100\tcommon-axis\t";
+    assert(feed(&c, attach_adb));
+    assert(!c.attached && !c.adb_pending); /* A partial line must not start Deskflow. */
+    assert(feed(&c, "6\t1\t6164622070617468\t5b3a3a315d3a35353535\t736572766572\t352e30\t1234\tswipe\n"));
+    assert(c.attached && c.adb_pending && !c.absolute_per_axis);
+    assert(c.adb.audio && c.adb.audio_gain_db == 6 && c.adb.clipboard && !c.adb.unlock_with_space);
+    assert(!strcmp(c.adb.path, "adb path") && !strcmp(c.adb.target, "[::1]:5555"));
+    assert(!strcmp(c.adb.server, "server") && !strcmp(c.adb.version, "5.0"));
+    assert(!strcmp(c.adb.unlock_pin, "1234"));
+    c.phase = OTG_BLE_IDLE;
+    assert(feed(&c, resume));
+    assert(c.adb_pending && c.adb.audio && c.adb.clipboard); /* Resume may arrive before application. */
+    const char *invalid_adb[] = {
+        "13\t0\t61\t62\t63\t64\t\tspace\n", // Gain out of range.
+        "off\t0\t61\t00\t\t\t1234\tspace\n", // Embedded NUL in target.
+        "off\t0\t61\t62\t\t\t12x4\tspace\n", // Invalid PIN.
+        "off\t1\t61\t62\t63\t\t\tspace\n", // Missing scrcpy version.
+        "off\t0\t61\t\t\t\t1234\tspace\n", // Missing ADB target.
+    };
+    for (unsigned i = 0; i < sizeof(invalid_adb) / sizeof(invalid_adb[0]); ++i) {
+        memset(&c, 0, sizeof(c));
+        c.discover = true;
+        assert(feed(&c, attach_adb) && !feed(&c, invalid_adb[i]));
+        assert(!c.attached && !c.adb_pending);
+    }
+    memset(&c, 0, sizeof(c));
     char long_line[sizeof(c.line) + 1]; memset(long_line, 'x', sizeof(long_line));
     assert(!otg_ble_control_feed(&c, long_line, sizeof(long_line)));
     memset(&c, 0, sizeof(c));

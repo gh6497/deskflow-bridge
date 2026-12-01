@@ -405,6 +405,24 @@ static unsigned sensitivity_centi(double value)
 }
 #endif
 
+static bool adb_features_built(const struct app_options *opts)
+{
+#ifndef OTG_HAVE_AUDIO
+    if (opts->audio) {
+        fprintf(stderr, "ERROR: audio support was not built; configure with -DBUILD_AUDIO=ON\n");
+        return false;
+    }
+#endif
+#ifndef OTG_HAVE_CLIPBOARD
+    if (opts->clipboard) {
+        fprintf(stderr, "ERROR: clipboard support was not built; configure with -DBUILD_CLIPBOARD=ON\n");
+        return false;
+    }
+#endif
+    (void)opts;
+    return true;
+}
+
 /* ---- deskflow callbacks -> bridge --------------------------------------- */
 
 struct keyboard_event {
@@ -440,6 +458,18 @@ struct app_state {
     unsigned held_key_count;
     struct keyboard_event held_keys[64];
 };
+
+static bool apply_unlock_settings(app_state *s, const struct app_options *opts)
+{
+    if (!otg_bridge_set_unlock_pin(&s->bridge, opts->unlock_pin)) {
+        fprintf(stderr, "ERROR: invalid OTG_UNLOCK_PIN\n");
+        return false;
+    }
+    s->unlock_adb_gate = opts->unlock_adb_gate != 0;
+    otg_bridge_set_unlock_adb_gated(&s->bridge, s->unlock_adb_gate);
+    otg_bridge_set_unlock_with_space(&s->bridge, opts->unlock_with_space);
+    return true;
+}
 
 #if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
 static void ble_progress(app_state *s)
@@ -510,6 +540,24 @@ static bool ble_auto_wait(app_state *s, struct app_options *opts)
      * reuses the accepted profile until an explicit new discovery session. */
     g_ble_auto = 0;
     return apply_ble_settings(s, opts);
+}
+
+static bool apply_ble_adb_settings(app_state *s, struct app_options *opts)
+{
+    if (!g_control.adb_pending) return true;
+    g_control.adb_pending = false;
+    const struct otg_ble_adb_settings *adb = &g_control.adb;
+    opts->adb_path = adb->path;
+    opts->adb_serial = adb->target[0] ? adb->target : NULL;
+    opts->scrcpy_server = adb->server;
+    opts->scrcpy_version = adb->version;
+    opts->audio = adb->audio;
+    opts->audio_gain_db = (int)adb->audio_gain_db;
+    opts->clipboard = adb->clipboard;
+    opts->unlock_pin = adb->unlock_pin;
+    opts->unlock_adb_gate = adb->unlock_pin[0] != 0;
+    opts->unlock_with_space = adb->unlock_with_space;
+    return adb_features_built(opts) && apply_unlock_settings(s, opts);
 }
 #endif
 
@@ -1292,18 +1340,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "ERROR: --adb-serial requires an ADB feature (audio, clipboard or unlock)\n");
         return 2;
     }
-#ifndef OTG_HAVE_AUDIO
-    if (opts.audio) {
-        fprintf(stderr, "ERROR: audio support was not built; configure with -DBUILD_AUDIO=ON\n");
-        return 2;
-    }
-#endif
-#ifndef OTG_HAVE_CLIPBOARD
-    if (opts.clipboard) {
-        fprintf(stderr, "ERROR: clipboard support was not built; configure with -DBUILD_CLIPBOARD=ON\n");
-        return 2;
-    }
-#endif
+    if (!adb_features_built(&opts)) return 2;
 
 #ifdef _WIN32
     if (opts.background_stop) {
@@ -1580,16 +1617,12 @@ int main(int argc, char **argv)
         destroy_transport_owner(&state);
         return 2;
     }
-    if (!otg_bridge_set_unlock_pin(&state.bridge, opts.unlock_pin)) {
-        fprintf(stderr, "ERROR: invalid OTG_UNLOCK_PIN\n");
+    if (!apply_unlock_settings(&state, &opts)) {
         otg_bridge_close(&state.bridge);
         scrcpy_session_stop(&state.scrcpy);
         destroy_transport_owner(&state);
         return 2;
     }
-    state.unlock_adb_gate = opts.unlock_adb_gate != 0;
-    otg_bridge_set_unlock_adb_gated(&state.bridge, state.unlock_adb_gate);
-    otg_bridge_set_unlock_with_space(&state.bridge, opts.unlock_with_space);
     if (g_gui && strcmp(opts.transport, "usb") == 0) {
         printf("{\"event\":\"usb-ready\",\"usb-id\":\"%u:%u\"}\n",
                (unsigned)libusb_get_bus_number(state.bridge.aoa.device),
@@ -1630,7 +1663,6 @@ int main(int argc, char **argv)
         .on_tick_interval_ms = side_button_actions ? cb_tick_interval : NULL,
         .tick_interval_ms = base_tick_interval,
         .on_clipboard = cb_clipboard,
-        .on_clipboard_enabled = opts.clipboard ? cb_clipboard_enabled : NULL,
     };
 
     int ret = 0;
@@ -1659,6 +1691,7 @@ int main(int argc, char **argv)
             if (!g_stop) ret = 1;
             break;
         }
+        if (state.transport_owner && !apply_ble_adb_settings(&state, &opts)) { ret = 1; break; }
 #endif
         state.clipboard_error = false;
         state.audio_ready_reported = false;
@@ -1689,6 +1722,7 @@ int main(int argc, char **argv)
         state.unlock_lock_query_pending = false;
         if (state.transport_owner) gui_event("ble-connecting-deskflow");
         state.ble_link_lost = false;
+        cbs.on_clipboard_enabled = opts.clipboard ? cb_clipboard_enabled : NULL;
         ret = run_deskflow(&state, &opts, &cbs);
         otg_display_monitor_destroy(state.display); state.display = NULL;
         state.display_pending = false;
