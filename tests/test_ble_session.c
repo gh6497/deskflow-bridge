@@ -401,6 +401,7 @@ static void test_service_process(bool legacy_handles)
     CHECK(status_reply.data[0]==(STATUS_TOUCH | (legacy_handles?STATUS_LEGACY_HANDLES:0)) && status_reply.data[1]);
     close(fd);
     CHECK(query_service("hci0",STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&status_reply));
+    CHECK(query_service("hci0",STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS,&status_reply));
     CHECK((status_reply.data[0]&STATUS_TOUCH) && status_reply.data[1]);
     fd=connect_service(getuid(),"hci0");CHECK(fd>=0);
     CHECK(!request(fd,ATTACH,0,NULL,0,&status_reply)); /* Pre-touch clients cannot publish a stylus map. */
@@ -501,6 +502,7 @@ static void test_multi_process(bool cancel_startup)
         keys[2]=5;CHECK(session_rpc(second,REPORT,1,keys,8) && second->ready);
         otg_ble_session_destroy(second);
         CHECK(query_service("hci0", STATUS_WITH_LAYOUT, TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS, &status_reply));
+        CHECK(query_service("hci0", STATUS_WITH_LAYOUT, POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS, &status_reply));
         CHECK(status_reply.size == 19 && !memcmp(status_reply.data + 2, a, 17));
         keys[2]=6;CHECK(session_rpc(third,REPORT,1,keys,8) && third->ready);
         otg_ble_session_destroy(third);

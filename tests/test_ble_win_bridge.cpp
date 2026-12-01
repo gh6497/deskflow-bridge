@@ -62,6 +62,7 @@ int main()
     otg_bridge bridge;
     const otg_hid_transport_ops ops = {register_report, send, poll, ready, close, nullptr, nullptr};
     CHECK(otg_bridge_open_transport(&bridge, &ops, &f, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH) == 0);
+    otg_bridge_set_ble_pointer(&bridge);
     CHECK(f.registered == 3 && f.map[6] == 0x85 && f.map[7] == 1 && f.map.size() <= 512);
     CHECK(!otg_bridge_ready(&bridge));
     otg_bridge_enter(&bridge, 10, 20, 0);
@@ -112,6 +113,27 @@ int main()
     otg_bridge_reset_input(&bridge);
     CHECK(f.queue.pop().bytes == (std::array<uint8_t, 8>{}));
     CHECK(f.queue.pop().bytes[0] == 0);
+
+    otg_bridge_set_absolute_per_axis(&bridge, true);
+    otg_bridge_enter(&bridge, 810, 660, 0);
+    const auto pen = f.queue.pop();
+    CHECK(pen.id == AOA_HID_ID_MOUSE && pen.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE);
+    CHECK(f.queue.pop().id == AOA_HID_ID_KEYBOARD);
+    otg_bridge_mouse_button(&bridge, 1, true);
+    const auto tap = f.queue.pop();
+    CHECK(tap.id == OTG_HID_ID_TOUCH && tap.bytes[1] == 1 && tap.bytes[7] == 1);
+    CHECK(!std::memcmp(pen.bytes.data() + 2, tap.bytes.data() + 3, 4));
+    CHECK(f.queue.pop().bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE);
+    otg_bridge_mouse_button(&bridge, 1, false);
+    CHECK(f.queue.pop().bytes[1] == 0); // touch up
+    CHECK(f.queue.pop().bytes[0] == 0); // reset hover at an unchanged location
+    CHECK(f.queue.pop().bytes == pen.bytes);
+    otg_bridge_mouse_wheel(&bridge, 0, 120);
+    const auto scroll = f.queue.pop();
+    CHECK(scroll.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE && scroll.bytes[6] == 1);
+    otg_bridge_leave(&bridge);
+    CHECK(f.queue.pop().bytes[0] == 0);
+    CHECK(f.queue.empty());
     otg_bridge_close(&bridge);
     otg_bridge_close(&bridge);
     CHECK(f.closed == 1);

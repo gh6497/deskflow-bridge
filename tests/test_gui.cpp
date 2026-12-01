@@ -1196,7 +1196,7 @@ private slots:
         session.start(options);
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QCOMPARE(session.statusMessage(), qtTrId("otg.multi.stop_single_service"));
-        for (const auto *oldProfile : {"old-stylus", "old-touchpad"}) {
+        for (const auto *oldProfile : {"old-stylus", "old-touchpad", "old-puck"}) {
             qputenv("OTG_TEST_BLE_STATUS", oldProfile);
             session.start(options);
             QTRY_COMPARE(session.state(), Session::State::Idle);

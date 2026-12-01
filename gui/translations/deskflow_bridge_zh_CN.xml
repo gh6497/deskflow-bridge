@@ -276,7 +276,7 @@
   <message id="otg.mouse.absolute_touch"><source>Absolute (touch clicks, experimental)</source><translation>绝对坐标（触屏点击，实验性）</translation></message>
   <message id="otg.label.mouse_mode"><source>Mouse mode</source><translation>鼠标模式</translation></message>
   <message id="otg.mouse.per_axis"><source>Pointer compatibility for older Android</source><translation>兼容旧版 Android 指针</translation></message>
-  <message id="otg.mouse.per_axis_hint"><source>Scale the two axes separately if the absolute pointer only reaches part of the screen.</source><translation>如果绝对指针只能到达部分屏幕，启用此选项可分别缩放横轴和纵轴。</translation></message>
+  <message id="otg.mouse.per_axis_hint"><source>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</source><translation>分别缩放横轴和纵轴，并在蓝牙连接时使用触控笔方式悬停，解决旧版 Android 的光标漂移和点击偏移。</translation></message>
   <message id="otg.middle_button.normal"><source>Normal middle button</source><translation>普通中键</translation></message>
   <message id="otg.middle_button.home"><source>Android Home (Win+Enter)</source><translation>返回安卓桌面（Win+Enter）</translation></message>
   <message id="otg.label.middle_button_action"><source>Middle button action</source><translation>中键功能</translation></message>

@@ -41,10 +41,12 @@ enum operation {
 #define STATUS_WAITING_FOR_SUBSCRIPTIONS 32u
 #define STATUS_IDENTITY_WITH_NAME 64u
 #define STATUS_TOUCH 128u
-/* Bit 0 of the attach ID selects low handles. Old touch-click services
- * reject bit 1, preventing a new client from reusing their touchpad map. */
+/* Attach bit 0 selects low handles. Bits 1 and 3 require the Puck and
+ * pen-hover layouts respectively. Older services reject unknown bits. */
 #define TOUCH_HOVER_LAYOUT 2u
 #define STATUS_READY_PEERS 4u /* STATUS_WITH_LAYOUT request ID extension. */
+#define STYLUS_HOVER_LAYOUT 8u
+#define POINTER_LAYOUT_FLAGS (TOUCH_HOVER_LAYOUT | STYLUS_HOVER_LAYOUT)
 #define BLE_NAME_MAX_BYTES 248
 /* Local native ABI only. Version and datagram length are always checked. */
 struct message {
@@ -281,7 +283,7 @@ static void handle_pending(struct service *s,struct pending_peer *p)
     }
     if(result==1 && !m.size) {
         if(m.operation==STATUS && !m.id)(void)reply_status(s,p->fd,true);
-        else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT))
+        else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT || m.id==POINTER_LAYOUT_FLAGS))
             (void)reply_status_with_flags(s,p->fd,true,STATUS_TOUCH | (s->legacy_handles?STATUS_LEGACY_HANDLES:0));
         else if(m.operation==STOP_SERVICE && !m.id && p->owner) {
             bool ok=s->client<0 && !s->active && s->clean;
@@ -289,7 +291,7 @@ static void handle_pending(struct service *s,struct pending_peer *p)
         }
         else if(m.operation==ATTACH_TOUCH && p->owner) {
             bool ok=s->client<0 && s->clean && !s->shutdown &&
-                     (m.id & ~TOUCH_HOVER_LAYOUT)==(unsigned)s->legacy_handles;
+                     (m.id & ~POINTER_LAYOUT_FLAGS)==(unsigned)s->legacy_handles;
             if(ok){s->client=p->fd;s->registered=0;s->last_request=g_get_monotonic_time();}
             bool sent=reply_status_with_flags(s,p->fd,ok,STATUS_IDENTITY_WITH_NAME);
             if(ok && sent){p->fd=-1;return;}
@@ -465,7 +467,7 @@ static bool request(int fd,uint16_t operation,uint16_t id,const void *data,
 {
     if (!send_message(fd,operation,id,data,size) ||
         !wait_reply(fd,reply,g_get_monotonic_time()+REQUEST_TIMEOUT_US)) return false;
-    if (operation == STATUS_WITH_LAYOUT && id == (TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS)) {
+    if (operation == STATUS_WITH_LAYOUT && (id & STATUS_READY_PEERS)) {
         if (reply->operation != REPLY || reply->id || reply->size < 2 ||
             reply->size > 2 + OTG_BLE_MAX_PHONES * 17 || (reply->size - 2) % 17) return false;
         for (unsigned offset = 2; offset < reply->size; offset += 17) {
@@ -511,7 +513,7 @@ static struct otg_ble_session *session_open(const char *adapter,bool legacy_hand
         length+=strlen(screen);
     }
     if(!request(fd,operation,
-                TOUCH_HOVER_LAYOUT | (unsigned)legacy_handles,identity,(uint16_t)length,&reply)) {
+                POINTER_LAYOUT_FLAGS | (unsigned)legacy_handles,identity,(uint16_t)length,&reply)) {
         fprintf(stderr,"ERROR: resident BLE service busy, unavailable, or incompatible with the touchscreen or handle layout. Stop the old service when idle and start the updated version.\n");
         close(fd);return NULL;
     }
@@ -747,20 +749,22 @@ int otg_ble_service_status(const char *adapter)
     char token[300]={0};
     otg_ble_verified_instance(token,sizeof(token));
     struct message reply;
-    const bool peers=query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS,&reply);
-    bool hover=peers || query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
+    const bool stylus_peers=query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS,&reply);
+    const bool stylus=stylus_peers || query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS,&reply);
+    const bool peers=stylus_peers || (!stylus && query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS,&reply));
+    const bool hover=stylus || peers || query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
     if (!hover && !query_service(adapter,STATUS_WITH_LAYOUT,0,&reply) &&
         !query_service(adapter,STATUS,0,&reply)) {
         printf("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%s\"}\n",token);
         return 1;
     }
-    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"verifiedInstance\":\"%s\"",
+    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"stylusHover\":%s,\"verifiedInstance\":\"%s\"",
            (reply.data[0]&STATUS_READY)?"true":"false",reply.data[1]?"true":"false",
            (reply.data[0]&STATUS_LEGACY_HANDLES)?"true":"false",
            (reply.data[0]&STATUS_DIRECTED)?"true":"false",
            (reply.data[0]&STATUS_BLE_ONLY)?"true":"false",
             (reply.data[0]&STATUS_DISCOVERY)?"true":"false",(reply.data[0]&STATUS_TOUCH)?"true":"false",
-            hover?"true":"false",token);
+            hover?"true":"false",stylus?"true":"false",token);
     if (peers) {
         printf(",\"readyPeers\":[");
         for (unsigned i = 2; i < reply.size; i += 17)

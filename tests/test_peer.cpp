@@ -218,10 +218,10 @@ int main(int argc, char **argv)
             return 1;
         }
         if (mode == "directed-legacy")
-            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true}\n");
         else if (mode == "directed") {
             auto status = QJsonDocument::fromJson("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,"
-                "\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true}").object();
+                "\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true}").object();
             const auto readyPeers = qEnvironmentVariable("OTG_TEST_BLE_READY_PEERS");
             if (!readyPeers.isEmpty()) {
                 QFile file(readyPeers);
@@ -229,6 +229,8 @@ int main(int argc, char **argv)
             }
             output(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
         }
+        else if (mode == "old-puck")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true}\n");
         else if (mode == "old-touchpad")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true}\n");
         else if (mode == "old-stylus")
@@ -242,9 +244,9 @@ int main(int argc, char **argv)
         else if (mode == "incompatible")
             output("{\"version\":1,\"available\":true,\"idle\":true}\n");
         else if (mode == "legacy")
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true}\n");
         else
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"touchClicks\":true,\"touchHover\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true}\n");
         return 0;
     }
     if (args.contains("--ble-service")) {

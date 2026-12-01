@@ -95,6 +95,12 @@ int main()
     CHECK(button_release.bytes[6] == 0 && button_release.bytes[7] == 0);
     auto range_release = queue.pop();
     CHECK(range_release.bytes[0] == 0 && queue.empty());
+    queue_releases(queue, {OTG_HID_POINTER_STYLUS_IN_RANGE | 1, 2}, down.bytes, 7, true);
+    CHECK(queue.pop().id == AOA_HID_ID_KEYBOARD);
+    CHECK(queue.pop().id == OTG_HID_ID_TOUCH);
+    button_release = queue.pop();
+    CHECK(button_release.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE && button_release.bytes[1] == 0);
+    CHECK(queue.pop().bytes[0] == 0 && queue.empty());
     CHECK(queue.push(mouse(3, 1, 5)));
     queue_releases(queue, {}, {}, 8, false); // Link loss discards, later readiness releases first.
     CHECK(queue.empty());

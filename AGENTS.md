@@ -140,12 +140,12 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   默认保留 Stylus 以兼容旧系统。UHID 可选 `--mouse-mode absolute-mouse`，把该集合改为 Puck，
   `In Range` 映射为 `BTN_TOOL_MOUSE`。K20 Pro 的 Android 15 已验证只登记键盘和鼠标且绝对定位；
   旧系统仍可能用相对位移处理 Puck。BLE 固定使用 `absolute-touch`，包括显式传入 `absolute` 的旧命令。
-  `src/ble_reports.h` 将键盘、Puck 和触屏合并成一份 HOGP Report Map。Puck 使用 Consumer Control Application，
+  `src/ble_reports.h` 将键盘、兼容笔悬停的 Puck 和触屏合并成一份 HOGP Report Map。指针使用 Consumer Control Application，
   Report ID 2 后显式切回 Digitizers 页。`hid-multitouch` 会过滤通用 Digitizer，4.14 又会把 Touch Pad Application 的
   Puck 当作手指，丢失 `BTN_TOOL_MOUSE`、悬停和滚轮。K20 Pro 实际 BLE 复现后，用手机 `hid` 回放修复后的完整描述符，
   在所有按钮松开时记录到 `HOVER_MOVE`。Linux 6.12 虚拟机验证了三个独立节点、滚轮与触点释放。
   触屏 USB 局部 Report ID 1 替换为 4，GATT 输入值去掉 ID（7 字节），桥接和私有 IPC 保留原始 8 字节。
-  Linux 新客户端在状态查询和接入时核对悬停布局，旧服务须显式停止。手机可能需要重新发现 HID 描述符。
+  Linux 新客户端在状态查询和接入时核对 `stylusHover` 悬停布局，旧服务须显式停止。手机可能需要重新发现 HID 描述符。
   两种 UHID Puck 模式仅在鼠标进入时创建独立身份的鼠标，切出在释放、结束范围后销毁鼠标。
   scrcpy 无 CREATE ACK。首次输入紧随 CREATE 会在 K20 Pro 丢失，控制 FIFO 等待 40ms 再继续保序发送。
   `absolute-touch` 额外注册单指 HID 触屏，左键按下、拖动与释放使用按轴绝对坐标的触屏报告。
@@ -158,13 +158,16 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
 - 按钮置于嵌套的 **Pointer Physical Collection** 中，让 Linux 把 Button usages 映射为
   `BTN_LEFT/RIGHT/...`，而不是 `BTN_0/...`；按钮和坐标在同一个输入设备、同一条报告中。
 - 8 字节报告：`[flags][buttons][X LE16][Y LE16][wheel i8][pan i8]`。
-  flags bit0=Tip Switch，bit1=In Range。X/Y 逻辑范围 0..32767。
+  flags bit0=Tip Switch，bit1=默认工具 In Range，BLE bit2=兼容模式 Stylus In Range。X/Y 逻辑范围 0..32767。
 - 绝对模式默认用虚拟屏幕长边作为两轴的共同缩放基准。`--absolute-per-axis` 兼容分别缩放两轴的
   旧版 Android，分别映射 `[0,width-1]` 与 `[0,height-1]` 到完整 HID 范围。GUI 按设备保存，
   Windows BLE resume 末尾的可选 `per-axis` 同步此设置，旧命令默认采用共同缩放。
-  HID 描述符不变。按键、滚轮报告携带当前位置，下一条报告可恢复丢失的一次移动。
+  BLE 同时选择 Stylus 悬停，因为 Android 10 把 Puck 坐标转换成带加速的相对位移。两种 BLE 模式共用描述符，
+  切换单个设备的选项不重注册 GATT。按键、滚轮报告携带当前位置，下一条报告可恢复丢失的一次移动。
   2026-11-24 在 Android 10 的 OPPO R17 对照验证。1080×2340 竖屏下，默认横向右端只到约 x=498，
   开启兼容选项后 USB AOA 和 Linux 仅 BLE 均到达 x≈1080、y≈2340，以手机 InputReader 坐标确认。
+  新版三路描述符及实际桥接报告由 ADB `hid` 回放到 R17，验证光标和触点都在 x≈684，横向到达 x=1079。
+  2026-12-01，R17 刷新描述符后建立了键盘、鼠标和触屏三路 BLE 订阅，系统识别出笔和鼠标工具，用户确认修复可用。
 - enter 只发悬停（不带按键）；leave/close 先松开按键，再结束 In Range。
   `DMRM` 累积并钳位到虚拟屏幕，下一条 `DMMV` 重新给出权威位置。
 

@@ -276,7 +276,7 @@
   <message id="otg.mouse.absolute_touch"><source>Absolute (touch clicks, experimental)</source><translation>Absolute (touch clicks, experimental)</translation></message>
   <message id="otg.label.mouse_mode"><source>Mouse mode</source><translation>Mouse mode</translation></message>
   <message id="otg.mouse.per_axis"><source>Pointer compatibility for older Android</source><translation>Pointer compatibility for older Android</translation></message>
-  <message id="otg.mouse.per_axis_hint"><source>Scale the two axes separately if the absolute pointer only reaches part of the screen.</source><translation>Scale the two axes separately if the absolute pointer only reaches part of the screen.</translation></message>
+  <message id="otg.mouse.per_axis_hint"><source>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</source><translation>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</translation></message>
   <message id="otg.middle_button.normal"><source>Normal middle button</source><translation>Normal middle button</translation></message>
   <message id="otg.middle_button.home"><source>Android Home (Win+Enter)</source><translation>Android Home (Win+Enter)</translation></message>
   <message id="otg.label.middle_button_action"><source>Middle button action</source><translation>Middle button action</translation></message>

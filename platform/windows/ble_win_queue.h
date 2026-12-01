@@ -81,7 +81,7 @@ inline void queue_releases(Queue& queue, std::array<uint8_t, 8> mouse, std::arra
     queue.clear();
     if (!can_send) return;
     mouse[1] = mouse[6] = mouse[7] = 0;
-    mouse[0] = (mouse[0] & 2) ? 2 : 0;
+    mouse[0] &= 2 | OTG_HID_POINTER_STYLUS_IN_RANGE;
     queue.push({1, {}, false, epoch});
     touch[0] = 1;
     touch[1] = touch[7] = 0;

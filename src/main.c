@@ -339,7 +339,7 @@ static void usage(const char *prog)
              "      --height H        Deskflow/bridge screen height, 1..32767 (default %d)\n"
              "      --mouse-mode MODE AOA/UHID: absolute (default), relative, absolute-mouse or absolute-touch\n"
              "                        BLE always uses absolute-touch (touchscreen left click and drag)\n"
-             "      --absolute-per-axis  Scale each absolute axis for older Android\n"
+             "      --absolute-per-axis  Scale each axis separately for older Android (BLE: pen hover)\n"
              "      --sensitivity X   Absolute-mode motion multiplier, 1..10 (default 1)\n"
                "      --middle-button-action MODE home (default) or normal (Android Meta+Enter)\n"
                "      --right-button-action MODE back (default) or normal (Android Meta+Backspace)\n"
@@ -1605,6 +1605,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "ERROR: BLE HID requires Linux with BUILD_BLE=ON (adapter %s)\n", opts.adapter);
         return 2;
 #endif
+        otg_bridge_set_ble_pointer(&state.bridge);
     } else {
         fprintf(stderr, "invalid transport: %s (use usb or ble)\n", opts.transport);
         return 2;

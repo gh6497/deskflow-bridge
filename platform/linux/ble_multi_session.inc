@@ -131,9 +131,9 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
     struct directed_service *multi=s->directed;
     bool idle=!multi_count(multi) && s->clean;
     const bool ready_peers=owner && m->operation==STATUS_WITH_LAYOUT &&
-        m->id==(TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS);
+        (m->id==(TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS) || m->id==(POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS));
     if (!m->size && ((m->operation==STATUS && !m->id) ||
-        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT || ready_peers)))) {
+        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT || m->id==POINTER_LAYOUT_FLAGS || ready_peers)))) {
         uint8_t flags=m->operation==STATUS_WITH_LAYOUT ? STATUS_DIRECTED | STATUS_BLE_ONLY | STATUS_DISCOVERY | STATUS_TOUCH |
             (s->legacy_handles?STATUS_LEGACY_HANDLES:0) : 0;
         for (unsigned i=0;i<G_N_ELEMENTS(multi->client);i++) {
@@ -156,7 +156,7 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
     unsigned address_size=discovery?0:17;
     if (!owner || s->shutdown || !s->clean ||
         (!discovery && m->operation!=ATTACH_TOUCH_DIRECTED) ||
-        (m->id & ~TOUCH_HOVER_LAYOUT)!=(unsigned)s->legacy_handles || m->size<=address_size || m->size>address_size+255) goto reject;
+        (m->id & ~POINTER_LAYOUT_FLAGS)!=(unsigned)s->legacy_handles || m->size<=address_size || m->size>address_size+255) goto reject;
     char addr[18]={0},screen[256]={0};
     for (unsigned i=0;i<address_size;i++) {
         if (i%3==2 ? m->data[i]!=':' : !g_ascii_isxdigit(m->data[i])) goto reject;
