@@ -438,7 +438,7 @@ void Session::prepareBle(bool started, int attempts)
                 fail("otg.ble.handle_layout_mismatch");
                 return;
             }
-            if (!status.value("touchHover").toBool()) {
+            if (!status.value("stylusHover").toBool()) {
                 fail("otg.ble.touch_service_required");
                 return;
             }

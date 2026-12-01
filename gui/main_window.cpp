@@ -2654,7 +2654,7 @@ void MainWindow::refreshBleServiceStatus()
         QSet<QString> readyPeers;
         if (ok && status.value("version").toInt() == 2 && available.toBool() &&
             status.value("directed").toBool() && status.value("bleOnly").toBool() &&
-            status.value("touchHover").toBool() && status.value("legacyHandles").toBool() == m_bleLegacyHandles->isChecked()) {
+            status.value("stylusHover").toBool() && status.value("legacyHandles").toBool() == m_bleLegacyHandles->isChecked()) {
             for (const auto &address : status.value("readyPeers").toArray()) readyPeers.insert(address.toString().toUpper());
         }
         setReadyBlePeers(std::move(readyPeers));

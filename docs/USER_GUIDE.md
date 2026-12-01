@@ -193,7 +193,7 @@ Disconnect the selected device before adjusting settings. Change one thing at a 
 - With USB AOA, both modes keep the keyboard, mouse and any virtual touchscreen connected for the whole session. This avoids the keyboard changes that can make apps such as WeChat reload when you cross the screen edge. Moving back to the computer releases held keys, buttons and touches and ends hover. On some phones the mouse pointer may stay visible until Android hides it.
 - Use touch clicks in the phone's normal upright orientation when using AOA alone. With ADB enabled and an explicit online ADB target, the bridge can track the phone's rotation for touch clicks.
 
-If the absolute pointer stops around the middle of the screen on an older Android phone, disconnect that device and enable **Pointer compatibility for older Android** under **Device settings → Input and features**, then reconnect. The setting applies to that device's USB and Bluetooth connections.
+If the pointer reaches an edge too early, cannot reach part of the screen, or clicks land away from it on an older Android phone, disconnect that device and enable **Pointer compatibility for older Android** under **Device settings → Input and features**, then reconnect. The setting applies to that device's USB and Bluetooth connections. For Bluetooth, it uses pen-style hover to keep the pointer aligned with the touch position.
 
 After rotating the phone without rotation tracking enabled, disconnect, read the dimensions again or swap width/height, then reconnect.
 
@@ -392,7 +392,7 @@ On Linux, the shared service requests 7.5–15 ms for each verified encrypted pe
 
 **If the pointer moves in steps**, check the connection interval in the log, if available. A longer interval gives the phone fewer opportunities to receive new positions. On Windows, look for `BLE negotiated connection interval` (`15000us` means 15 ms); the line includes the phone's address. A message saying the low latency request was accepted only confirms Windows received it; check the negotiated interval too. On Linux, look for `BLE actual interval` and include that line when reporting the problem. Say whether you see the steps when moving, dragging, or both.
 
-**If clicks work but the pointer moves only while you hold the left button**, the phone may still recognize the older Bluetooth mouse as a touchpad. When all phones can disconnect, open **Settings → Shared services…**, stop the old Bluetooth service, start the updated service, and reconnect from the phone. Follow the same steps when upgrading from the older stylus profile. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
+**If clicks work but the pointer moves only while you hold the left button, or the older Android pointer option has no effect after upgrading**, the phone may still be using an older Bluetooth device description. When all phones can disconnect, open **Settings → Shared services…**, stop the old Bluetooth service, start the updated service, and reconnect from the phone. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
 
 ### Find the computer with the companion app
 

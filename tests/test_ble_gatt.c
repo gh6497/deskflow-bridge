@@ -543,11 +543,16 @@ int main(void)
     g_variant_unref(advertisement);
     b.resident=true;b.adapter="hci0";b.adapter_path="/org/bluez/hci0";
     const uint8_t keys_desc[]={5,1,9,6,0xa1,1,0xc0};
-    const uint8_t puck_desc[]={5,0x0d,9,1,0xa1,1,9,0x21,0xc0};
+    const uint8_t puck_desc[]={5,0x0d,9,1,0xa1,1,9,0x21,0xa1,0,9,0x42,9,0x32,
+                              0x15,0,0x25,1,0x75,1,0x95,2,0x81,2,0x75,6,0x95,1,0x81,1,0xc0,0xc0};
     const uint8_t touch_desc[]={5,0x0d,9,4,0xa1,1,0x85,1,0xc0};
     CHECK(reg(&b,1,keys_desc,sizeof(keys_desc)) && reg(&b,2,puck_desc,sizeof(puck_desc)));
     CHECK(!b.app_registered && reg(&b,OTG_HID_ID_TOUCH,touch_desc,sizeof(touch_desc)) && b.app_registered);
-    const uint8_t map[]={5,1,9,6,0xa1,1,0x85,1,0xc0, 5,0x0c,9,1,0xa1,1,0x85,2,5,0x0d,9,0x21,0xc0,
+    const uint8_t map[]={5,1,9,6,0xa1,1,0x85,1,0xc0,
+                         5,0x0c,9,1,0xa1,1,0x85,2,5,0x0d,9,0x21,0xa1,0,9,0x42,9,0x32,
+                         0x15,0,0x25,1,0x75,1,0x95,2,0x81,2,0xc0,
+                         9,0x20,0xa1,0,9,0x32,0x95,1,0x81,2,0xc0,
+                         9,0x21,0xa1,0,0x75,5,0x95,1,0x81,1,0xc0,0xc0,
                          5,0x0d,9,4,0xa1,1,0x85,OTG_HID_ID_TOUCH,0xc0};
     CHECK(b.report_map_size==sizeof(map) && !memcmp(b.report_map,map,sizeof(map)));
     GVariant *result=invoke(&b,ROOT,"org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,true);

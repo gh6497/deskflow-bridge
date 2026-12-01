@@ -73,6 +73,7 @@ struct otg_bridge {
     /* mouse state */
     enum otg_mouse_mode mouse_mode;
     bool absolute_per_axis;
+    bool ble_pointer;
     bool touch_down;
     uint8_t touch_rotation;
     uint8_t last_absolute_mouse_state[6]; /* range, buttons and X/Y */
@@ -181,6 +182,8 @@ void otg_bridge_set_side_swipe_distance(struct otg_bridge *b, uint8_t percent);
 bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier);
 /* Match both display edges on hosts that scale the absolute axes separately. */
 void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled);
+/* The BLE report map can select the pen tool for legacy absolute positioning. */
+void otg_bridge_set_ble_pointer(struct otg_bridge *b);
 void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y);
 void otg_bridge_mouse_rel_move(struct otg_bridge *b, int16_t dx, int16_t dy);
 void otg_bridge_mouse_wheel(struct otg_bridge *b, int16_t x, int16_t y);

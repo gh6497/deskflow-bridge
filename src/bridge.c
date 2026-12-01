@@ -472,8 +472,8 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
         return;
     }
 
-    /* Modern Android POINTER stylus mapping uses a common scale based on
-     * the long edge. Older hosts such as the R17 scale each axis separately. */
+    /* Modern Android absolute pointers use a common scale based on the long
+     * edge. The older stylus mapper scales each axis separately. */
     const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
     const int32_t width = b->absolute_per_axis ? b->screen_w : long_edge;
     const int32_t height = b->absolute_per_axis ? b->screen_h : long_edge;
@@ -507,8 +507,11 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
             if (down && was_down && !buttons && !vs && !hs) return;
         }
     }
+    /* Older Android turns Puck coordinates into accelerated relative motion.
+     * Use the pen tool for absolute hover in BLE compatibility mode. */
+    const uint8_t range = b->ble_pointer && b->absolute_per_axis ? OTG_HID_POINTER_STYLUS_IN_RANGE : 0x02;
     /* Like Android's mouse, left/right/middle count as pointer down. */
-    uint8_t flags = b->active ? (uint8_t)(0x02 | !!(buttons & 0x07)) : 0;
+    uint8_t flags = b->active ? (uint8_t)(range | !!(buttons & 0x07)) : 0;
     uint8_t report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE] = {
         flags, buttons, (uint8_t)x, (uint8_t)(x >> 8),
         (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)vs, (uint8_t)hs,
@@ -799,6 +802,11 @@ bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier)
 void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled)
 {
     b->absolute_per_axis = enabled;
+}
+
+void otg_bridge_set_ble_pointer(struct otg_bridge *b)
+{
+    b->ble_pointer = true;
 }
 
 bool otg_bridge_check(struct otg_bridge *b)
