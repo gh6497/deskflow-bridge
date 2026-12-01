@@ -243,6 +243,15 @@ static QStringList fixedBleSettings(const ConnectionOptions &options)
             options.unlockAdb && options.unlockWithSpace ? QStringLiteral("space") : QString()};
 }
 
+static const char *adbOptionsError(const ConnectionOptions &options)
+{
+    if (adbRequested(options) && !options.adbEnabled) return "otg.error.adb_disabled";
+    if ((options.transport == "uhid" || options.audio || options.clipboard) &&
+        (options.scrcpyServer.isEmpty() || options.scrcpyVersion.isEmpty()))
+        return "otg.error.scrcpy_runtime";
+    return nullptr;
+}
+
 // Keep the ID, not translated text, so a failed session follows language changes.
 // Never include option values here: in particular, the PIN must not reach logs.
 static const char *connectionOptionsError(const ConnectionOptions &options)
@@ -317,6 +326,7 @@ void Session::start(const ConnectionOptions &options)
     m_shutdown = false;
     m_options = options;
     m_bleDiscovery = options.bleDiscovery;
+    m_bleAttachPending = false;
     m_bleIdentified = m_bleReady = false;
     if (!hasBleProvider()) m_blePeerOffline = false;
     m_audioReady = false;
@@ -332,17 +342,11 @@ void Session::start(const ConnectionOptions &options)
     ++m_generation;
     setState(State::Starting, "otg.status.connecting");
     const bool ble = options.transport == "ble";
-    if (adbRequested(options) && !options.adbEnabled) {
-        fail("otg.error.adb_disabled");
-        return;
-    }
-    const bool uhid = options.transport == "uhid";
 #ifndef OTG_GUI_HAVE_UHID
-    if (uhid) { fail("otg.uhid.unsupported"); return; }
+    if (options.transport == "uhid") { fail("otg.uhid.unsupported"); return; }
 #endif
-    if ((uhid || options.audio || options.clipboard) &&
-        (options.scrcpyServer.isEmpty() || options.scrcpyVersion.isEmpty())) {
-        fail("otg.error.scrcpy_runtime");
+    if (const auto error = adbOptionsError(options)) {
+        fail(error);
         return;
     }
     if (const auto error = connectionOptionsError(options)) {
@@ -655,6 +659,10 @@ void Session::startConnection()
         });
         return;
     }
+    if (m_bleAttachPending) {
+        finishBleAttach();
+        return;
+    }
     m_deadline.start(30000);
     if (!m_options.manageServer) {
         launchBridge();
@@ -664,13 +672,27 @@ void Session::startConnection()
                     m_options.tls, m_options.tlsCertificate});
 }
 
-static QByteArray bleSettingsCommand(const QString &command, const ConnectionOptions &options)
+static QByteArray bleSettingsCommand(const QString &command, const ConnectionOptions &options,
+                                    bool sendAdbSettings = false)
 {
     QStringList fields{command, options.manageServer ? QStringLiteral("127.0.0.1") : options.host,
         QString::number(options.port), options.phone, QString::number(options.width), QString::number(options.height),
         options.middleButtonAction, options.rightButtonAction, options.sideButton1Action, options.sideButton2Action,
         QString::number(options.sideSwipeDistancePercent), QString::number(qRound(options.motionMultiplier * 100))};
     if (options.absolutePerAxis) fields << QStringLiteral("per-axis");
+    if (sendAdbSettings) {
+        if (!options.absolutePerAxis) fields << QStringLiteral("common-axis");
+        const bool needsAdb = adbRequired(options);
+        const bool usesScrcpy = options.audio || options.clipboard;
+        const auto hex = [](const QString &value) { return QString::fromLatin1(value.toUtf8().toHex()); };
+        fields << (options.audio ? QString::number(options.audioGainDb) : QStringLiteral("off"))
+               << (options.clipboard ? QStringLiteral("1") : QStringLiteral("0"))
+               << (needsAdb ? hex(options.adb) : QString()) << (needsAdb ? hex(adbTarget(options)) : QString())
+               << (usesScrcpy ? hex(options.scrcpyServer) : QString())
+               << (usesScrcpy ? hex(options.scrcpyVersion) : QString())
+               << (options.unlockAdb ? options.unlockPin : QString())
+               << (options.unlockWithSpace ? QStringLiteral("space") : QStringLiteral("swipe"));
+    }
     return (fields.join('\t') + '\n').toUtf8();
 }
 
@@ -907,16 +929,34 @@ void Session::handleBridgeEvent(const QJsonObject &object)
 bool Session::configureBle(const ConnectionOptions &options)
 {
     if (m_state != State::Starting || !m_bleDiscovery || options.transport != "ble") return false;
+    m_bleAttachPending = true;
+    if (const auto error = adbOptionsError(options)) { fail(error); return false; }
     if (const auto error = connectionOptionsError(options)) { fail(error); return false; }
     const auto token = m_options.windowsBleToken;
     m_options = options;
     m_options.windowsBleToken = token;
-    auto &process = windowsBle() ? m_bleProvider : m_bridge;
-    const auto command = bleSettingsCommand(QStringLiteral("attach"), options);
-    if (process.state() == QProcess::NotRunning || process.write(command) != command.size()) return false;
+    m_options.bleDiscovery = false;
     m_bleDiscovery = false;
+    m_clipboardStatusId = options.clipboard ? "otg.clipboard.waiting" : "otg.clipboard.off";
+    emit clipboardChanged();
     setState(State::Starting, "otg.ble.connecting_deskflow");
-    return true;
+    if (m_state == State::Starting) startConnection();
+    return m_state == State::Starting;
+}
+
+void Session::finishBleAttach()
+{
+    auto &process = windowsBle() ? m_bleProvider : m_bridge;
+    // A retained Windows worker can discover again with its previous ADB settings.
+    const auto fixedSettings = fixedBleSettings(m_options);
+    const bool sendAdb = adbRequired(m_options) || (windowsBle() && fixedSettings != m_bleFixedSettings);
+    const auto command = bleSettingsCommand(QStringLiteral("attach"), m_options, sendAdb);
+    if (process.state() == QProcess::NotRunning || process.write(command) != command.size()) {
+        fail("otg.error.bridge_start", process.errorString());
+        return;
+    }
+    m_bleAttachPending = false;
+    if (windowsBle()) m_bleFixedSettings = fixedSettings;
 }
 
 void Session::fail(const char *id, const QString &detail)
@@ -938,6 +978,7 @@ void Session::stop()
     m_bleLaunch.reset();
     m_deadline.stop();
     setState(State::Stopping, "otg.status.disconnecting");
+    if (m_bleAttachPending && hasBleProvider()) m_stoppingBleProvider = true;
     if (m_shutdown || m_stoppingBleProvider) endBleProvider();
     if (windowsBle() && m_bleActive && hasBleProvider()) {
         if (!m_shutdown && !m_stoppingBleProvider) {

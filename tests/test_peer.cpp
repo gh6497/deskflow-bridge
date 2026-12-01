@@ -448,11 +448,18 @@ int main(int argc, char **argv)
                 output("{\"event\":\"ble-progress\",\"ready\":false,\"offline\":false,\"subscriptions\":3}\n");
             }
             std::thread([&app, bleLog] {
-                char bytes[1600];
+                char bytes[36000];
                 while (std::fgets(bytes, sizeof(bytes), stdin)) {
                     const QByteArray line(bytes);
                     if (line.startsWith("attach\t")) {
-                        QMetaObject::invokeMethod(&app, [] { output("{\"event\":\"connected\"}\n"); },
+                        auto settings = QString::fromUtf8(line.chopped(1)).split('\t');
+                        const bool clipboard = settings.value(14) == "1";
+                        if (settings.size() == 21 && !settings[19].isEmpty()) settings[19] = "<PIN>";
+                        if (!bleLog.isEmpty()) appendArgumentsLog(bleLog, settings);
+                        QMetaObject::invokeMethod(&app, [clipboard] {
+                            if (clipboard) output("{\"event\":\"clipboard-ready\"}\n");
+                            output("{\"event\":\"connected\"}\n");
+                        },
                                                   Qt::QueuedConnection);
                     } else if (line == "pause\n") {
                         output("{\"event\":\"ble-idle\"}\n");
