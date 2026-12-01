@@ -443,11 +443,16 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     expect_report(ck,neutral);expect_report(cp,neutral);
     otg_ble_route_send(three,1,key);expect_report(ck,key);
     CHECK(!poll(silent,2,0));
+    uint8_t ready_peers[OTG_BLE_MAX_PHONES * 17];
+    CHECK(otg_ble_idle_ready_peers(&hid, ready_peers) == 0);
     otg_ble_route_unbind(three);expect_report(ck,neutral);expect_report(cp,neutral);
     CHECK(directed_poll(&hid) && !otg_ble_route_claim_discovered(&hid));
+    CHECK(otg_ble_idle_ready_peers(&hid, ready_peers) == 17);
+    CHECK(!memcmp(ready_peers, "22:33:44:55:66:77", 17));
     close(ck);close(cp);close(ct);fake_links.le_count=2;
     observe_devices(&hid,mock,3,0,true);
     CHECK(directed_poll(&hid) && !otg_ble_route_claim_discovered(&hid));
+    CHECK(otg_ble_idle_ready_peers(&hid, ready_peers) == 0);
     /* The same bonded phone returns on a reused controller handle. */
     fake_links.le_count=3;
     observe_devices(&hid,mock,11,0,true);

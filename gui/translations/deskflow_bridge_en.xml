@@ -7,6 +7,8 @@
   <message id="otg.ble.add_phone"><source>Add via Bluetooth…</source><translation>Add via Bluetooth…</translation></message>
   <message id="otg.ble.attach_once"><source>Connect to Deskflow</source><translation>Connect to Deskflow</translation></message>
   <message id="otg.ble.ready_attach"><source>Bluetooth ready. Connect to Deskflow when you are ready.</source><translation>Bluetooth ready. Connect to Deskflow when you are ready.</translation></message>
+  <message id="otg.ble.awaiting_deskflow"><source>Bluetooth ready · Awaiting Deskflow</source><translation>Bluetooth ready · Awaiting Deskflow</translation></message>
+  <message id="otg.ble.ready_short"><source>Bluetooth ready</source><translation>Bluetooth ready</translation></message>
   <message id="otg.ble.missing_inputs"><source>Waiting for subscriptions to %1</source><translation>Waiting for subscriptions to %1</translation></message>
   <message id="otg.ble.verifying_phone"><source>All three inputs subscribed. Verifying the phone.</source><translation>All three inputs subscribed. Verifying the phone.</translation></message>
   <message id="otg.ble.keyboard"><source>keyboard</source><translation>keyboard</translation></message>

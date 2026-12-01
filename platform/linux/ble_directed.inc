@@ -167,6 +167,20 @@ bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *r)
     return r && r->paired && (r->fd[BLE_KEYBOARD]<0 || r->fd[BLE_POINTER]<0 || r->fd[BLE_TOUCH]<0);
 }
 
+size_t otg_ble_idle_ready_peers(const struct otg_ble_hid *b, uint8_t addresses[OTG_BLE_MAX_PHONES * 17])
+{
+    size_t size = 0;
+    if (!b->session_enabled) return 0;
+    for (unsigned i = 0; i < G_N_ELEMENTS(b->routes); ++i) {
+        const struct otg_ble_route *r = b->routes[i];
+        // A detached route keeps the phone's verified link and subscriptions.
+        if (!r || r->bound || !r->paired || r->suspended || otg_ble_route_waiting_for_subscriptions(r)) continue;
+        memcpy(addresses + size, r->address, 17);
+        size += 17;
+    }
+    return size;
+}
+
 unsigned otg_ble_route_progress(const struct otg_ble_hid *b, const struct otg_ble_route *route)
 {
     for (unsigned i = 0; i < G_N_ELEMENTS(b->routes); ++i) {

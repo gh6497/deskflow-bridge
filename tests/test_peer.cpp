@@ -54,6 +54,24 @@ static void exitWhenRequested(QCoreApplication &app, const char *variable)
     timer->start(20);
 }
 
+static void reportBleOfflineWhenRequested(QCoreApplication &app, const QByteArray &identity)
+{
+    const auto trigger = qEnvironmentVariable("OTG_TEST_BLE_OFFLINE_TRIGGER");
+    if (trigger.isEmpty()) return;
+    auto *timer = new QTimer(&app);
+    QObject::connect(timer, &QTimer::timeout, &app, [trigger, identity, wasOffline = false]() mutable {
+        QFile file(trigger);
+        const bool offline = file.open(QIODevice::ReadOnly) && file.readAll() == identity;
+        if (offline == wasOffline) return;
+        wasOffline = offline;
+        if (offline)
+            output("{\"event\":\"disconnected\"}\n{\"event\":\"ble-progress\",\"ready\":false,\"offline\":true,\"subscriptions\":-1}\n");
+        else
+            output("{\"event\":\"ble-progress\",\"ready\":true,\"offline\":false,\"subscriptions\":7}\n");
+    });
+    timer->start(30);
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -201,8 +219,16 @@ int main(int argc, char **argv)
         }
         if (mode == "directed-legacy")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"legacyHandles\":true,\"touchClicks\":true,\"touchHover\":true}\n");
-        else if (mode == "directed")
-            output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true}\n");
+        else if (mode == "directed") {
+            auto status = QJsonDocument::fromJson("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,"
+                "\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true,\"touchHover\":true}").object();
+            const auto readyPeers = qEnvironmentVariable("OTG_TEST_BLE_READY_PEERS");
+            if (!readyPeers.isEmpty()) {
+                QFile file(readyPeers);
+                if (file.open(QIODevice::ReadOnly)) status["readyPeers"] = QJsonDocument::fromJson(file.readAll()).array();
+            }
+            output(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
+        }
         else if (mode == "old-touchpad")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true,\"touchClicks\":true}\n");
         else if (mode == "old-stylus")
@@ -433,17 +459,7 @@ int main(int argc, char **argv)
                 QJsonObject event{{"event", "ble-device"}, {"identity", QString::fromLatin1(identity)}};
                 if (!name.isEmpty()) event["name"] = name;
                 output(QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n');
-                const auto trigger = qEnvironmentVariable("OTG_TEST_BLE_OFFLINE_TRIGGER");
-                if (!trigger.isEmpty()) {
-                    auto *timer = new QTimer(&app);
-                    QObject::connect(timer, &QTimer::timeout, &app, [timer, trigger, identity] {
-                        QFile file(trigger);
-                        if (!file.open(QIODevice::ReadOnly) || file.readAll() != identity) return;
-                        timer->stop();
-                        output("{\"event\":\"disconnected\"}\n{\"event\":\"ble-progress\",\"ready\":false,\"offline\":true,\"subscriptions\":-1}\n");
-                    });
-                    timer->start(30);
-                }
+                reportBleOfflineWhenRequested(app, identity);
             } else if (qEnvironmentVariableIsSet("OTG_TEST_BLE_PARTIAL")) {
                 output("{\"event\":\"ble-progress\",\"ready\":false,\"offline\":false,\"subscriptions\":3}\n");
             }
@@ -478,6 +494,8 @@ int main(int argc, char **argv)
             return app.exec();
         }
         if (args.contains("--gui-ble-control")) {
+            if (args.contains("--ble-peer"))
+                reportBleOfflineWhenRequested(app, args.value(args.indexOf("--ble-peer") + 1).toLatin1());
             auto generation = std::make_shared<int>(0);
             auto connectSession = [&app, generation] {
                 const int current = ++*generation;

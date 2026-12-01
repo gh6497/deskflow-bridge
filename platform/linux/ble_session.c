@@ -44,6 +44,7 @@ enum operation {
 /* Bit 0 of the attach ID selects low handles. Old touch-click services
  * reject bit 1, preventing a new client from reusing their touchpad map. */
 #define TOUCH_HOVER_LAYOUT 2u
+#define STATUS_READY_PEERS 4u /* STATUS_WITH_LAYOUT request ID extension. */
 #define BLE_NAME_MAX_BYTES 248
 /* Local native ABI only. Version and datagram length are always checked. */
 struct message {
@@ -464,6 +465,17 @@ static bool request(int fd,uint16_t operation,uint16_t id,const void *data,
 {
     if (!send_message(fd,operation,id,data,size) ||
         !wait_reply(fd,reply,g_get_monotonic_time()+REQUEST_TIMEOUT_US)) return false;
+    if (operation == STATUS_WITH_LAYOUT && id == (TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS)) {
+        if (reply->operation != REPLY || reply->id || reply->size < 2 ||
+            reply->size > 2 + OTG_BLE_MAX_PHONES * 17 || (reply->size - 2) % 17) return false;
+        for (unsigned offset = 2; offset < reply->size; offset += 17) {
+            for (unsigned i = 0; i < 17; ++i) {
+                const uint8_t ch = reply->data[offset + i];
+                if (i % 3 == 2 ? ch != ':' : !g_ascii_isxdigit(ch)) return false;
+            }
+        }
+        return true;
+    }
     if (operation == GET_IDENTITY || operation == GET_IDENTITY_WITH_NAME) {
         const uint16_t max_size = operation == GET_IDENTITY ? 17 : 17 + BLE_NAME_MAX_BYTES;
         return reply->operation == REPLY && !reply->id && reply->size >= 17 && reply->size <= max_size;
@@ -735,19 +747,27 @@ int otg_ble_service_status(const char *adapter)
     char token[300]={0};
     otg_ble_verified_instance(token,sizeof(token));
     struct message reply;
-    bool hover=query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
+    const bool peers=query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS,&reply);
+    bool hover=peers || query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
     if (!hover && !query_service(adapter,STATUS_WITH_LAYOUT,0,&reply) &&
         !query_service(adapter,STATUS,0,&reply)) {
         printf("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%s\"}\n",token);
         return 1;
     }
-    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"verifiedInstance\":\"%s\"}\n",
+    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"verifiedInstance\":\"%s\"",
            (reply.data[0]&STATUS_READY)?"true":"false",reply.data[1]?"true":"false",
            (reply.data[0]&STATUS_LEGACY_HANDLES)?"true":"false",
            (reply.data[0]&STATUS_DIRECTED)?"true":"false",
            (reply.data[0]&STATUS_BLE_ONLY)?"true":"false",
             (reply.data[0]&STATUS_DISCOVERY)?"true":"false",(reply.data[0]&STATUS_TOUCH)?"true":"false",
             hover?"true":"false",token);
+    if (peers) {
+        printf(",\"readyPeers\":[");
+        for (unsigned i = 2; i < reply.size; i += 17)
+            printf("%s\"%.17s\"", i == 2 ? "" : ",", (const char *)reply.data + i);
+        printf("]");
+    }
+    printf("}\n");
     return 0;
 }
 

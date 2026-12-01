@@ -76,6 +76,10 @@ private:
     void startBleService();
     void continueBleDiscovery();
     void refreshBleServiceStatus();
+    void updateBleStatusPolling();
+    void setReadyBlePeers(QSet<QString> peers);
+    bool bleAwaitingDeskflow(const QString &id) const;
+    QString deviceStatus(const QString &id) const;
     bool confirmSharedBleService(const QString &adapter);
     void stopBleService();
     void finishBleServiceStop();
@@ -94,6 +98,7 @@ private:
     void rememberDevice(const QVariantMap &profile);
     void autoConnectDevice(const QString &transport, const QString &serial);
     void updateEnabled();
+    void updateConnectButton();
     void updateConnectionStatus();
     QSize virtualScreenSize() const;
     void updateVirtualSize();
@@ -191,6 +196,8 @@ private:
     quint64 m_bleStatusGeneration = 0;
     bool m_bleStatusPending = false;
     bool m_bleServiceIdle = false;
+    bool m_bleServiceExplicitlyStopped = false;
+    QSet<QString> m_readyBlePeers;
     bool m_stoppingBleService = false;
     bool m_bleStopQueryPending = false;
     QLineEdit *m_serial, *m_adbSerial, *m_adb, *m_deskflow, *m_deskflowConfig, *m_host, *m_computer, *m_phone;

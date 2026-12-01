@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -291,7 +292,7 @@ void MainWindow::retranslateUi()
         if (action->data() == language) action->setChecked(true);
     }
     if (m_sessionStatus)
-        m_status->setText(m_connections.status(m_selectedId));
+        m_status->setText(deviceStatus(m_selectedId));
     updateConnectionStatus();
     updateDeviceList();
     updateBleProgress();
@@ -410,7 +411,7 @@ void MainWindow::updateTray()
 {
     if (!m_tray)
         return;
-    m_tray->setToolTip(QString("Deskflow Bridge · %1\n%2").arg(m_summary->text(), m_connections.status(m_selectedId)));
+    m_tray->setToolTip(QString("Deskflow Bridge · %1\n%2").arg(m_summary->text(), deviceStatus(m_selectedId)));
     m_trayDisconnect->setEnabled(m_connections.busy());
     updateScreenshotActions();
 }
@@ -487,14 +488,9 @@ void MainWindow::changeEvent(QEvent *event)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == m_bleServiceStatus && m_bleStatusTimer) {
-        if (event->type() == QEvent::Show) {
-            m_bleStatusTimer->start();
-            QTimer::singleShot(0, this, &MainWindow::refreshBleServiceStatus);
-        } else if (event->type() == QEvent::Hide) {
-            m_bleStatusTimer->stop();
-        }
-    }
+    if (watched == m_bleServiceStatus && m_bleStatusTimer &&
+        (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        QTimer::singleShot(0, this, &MainWindow::updateBleStatusPolling);
     return QMainWindow::eventFilter(watched, event);
 }
 
@@ -1001,6 +997,8 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
         connect(m_adapter, &QLineEdit::textChanged, this, [this] {
             ++m_bleStatusGeneration;
             m_bleServiceIdle = false;
+            m_bleServiceExplicitlyStopped = false;
+            setReadyBlePeers({});
             setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_checking");
             m_stopBleService->setEnabled(false);
         });
@@ -1352,9 +1350,12 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     });
     connect(&m_connections, &ConnectionManager::changed, this, [this](const QString &id) {
         m_sessionStatus = true;
-        m_status->setText(m_connections.status(m_selectedId));
+        updateBleStatusPolling();
+        m_status->setText(deviceStatus(m_selectedId));
         updateConnectionStatus();
         const auto state = m_connections.state(id);
+        if (m_bleStatusTimer && state == Session::State::Idle && m_records.value(id).value("transport") == "ble")
+            QTimer::singleShot(0, this, &MainWindow::refreshBleServiceStatus);
         if (state == Session::State::Connected) {
             if (lockConnectedUhidUsbSerial(id)) persistDevices();
             if (m_unsavedDevices.remove(id)) {
@@ -1975,7 +1976,7 @@ void MainWindow::selectDevice(const QString &id)
     m_session = m_connections.session(id);
     applyDeviceProfile(m_records.value(id));
     m_sessionStatus = true;
-    m_status->setText(m_connections.status(id));
+    m_status->setText(deviceStatus(id));
     updateConnectionStatus();
     updateDeviceList();
     updateEnabled();
@@ -1993,11 +1994,12 @@ void MainWindow::updateDeviceList()
         const auto alias = it->value("alias").toString();
         const auto name = it->value("phone").toString();
         const auto transport = it->value("transport", "usb").toString().toUpper();
+        const char *statusId = m_connections.hasFailure(it.key()) ? "otg.multi.failed" :
+            bleAwaitingDeskflow(it.key()) ? "otg.ble.ready_short" : states[int(state)];
         auto *item = new QListWidgetItem(QString("%1\n%2 · %3\n%4")
-            .arg(alias.isEmpty() ? name : alias, transport, name,
-                 qtTrId(m_connections.hasFailure(it.key()) ? "otg.multi.failed" : states[int(state)])), m_deviceSidebar);
+            .arg(alias.isEmpty() ? name : alias, transport, name, qtTrId(statusId)), m_deviceSidebar);
         item->setData(Qt::UserRole, it.key());
-        item->setToolTip(m_connections.status(it.key()));
+        item->setToolTip(deviceStatus(it.key()));
         if (it.key() == "initial") {
             m_deviceSidebar->takeItem(m_deviceSidebar->row(item));
             m_deviceSidebar->insertItem(0, item);
@@ -2221,14 +2223,7 @@ void MainWindow::updateEnabled()
     m_connectAll->setEnabled(connectable && !m_closing && !m_scanning && !m_stoppingBleService &&
                              !m_companion.busy() && m_connections.serverState() != DeskflowServer::State::Stopping);
     m_disconnectAll->setEnabled(m_connections.busy() && !m_closing);
-    const bool knownBle = ble && m_startBleService && !m_records.value(m_selectedId).value("bleIdentity").toString().isEmpty();
-    const bool attach = knownBle && m_connections.canAttachBle(m_selectedId);
-    setTranslatedProperty(m_connect, "text", attach ? "otg.ble.attach_once" : knownBle ? "otg.ble.reconnect" : "otg.action.connect");
-    m_connect->setEnabled(hasDevice && supportsTransport(m_transport) && (idle || attach) && !m_scanning && !m_closing &&
-                          !m_stoppingBleService && !m_companion.busy() && (attach || !screenInUse(screenKey(deviceProfile()))) &&
-                          m_connections.serverState() != DeskflowServer::State::Stopping &&
-                          (ble ? knownBle : uhid ? !adbTargetForCurrentDevice().isEmpty() :
-                           !m_serial->text().trimmed().isEmpty()));
+    updateConnectButton();
     m_disconnect->setEnabled(!idle && m_connections.state(m_selectedId) != Session::State::Stopping);
     m_host->setEnabled(!m_manage->isChecked());
     m_tlsCert->parentWidget()->setEnabled(m_tls->isChecked());
@@ -2279,6 +2274,21 @@ void MainWindow::updateEnabled()
     updateTray();
 }
 
+void MainWindow::updateConnectButton()
+{
+    const bool ble = m_transport == "ble";
+    const bool knownBle = ble && m_startBleService && !m_records.value(m_selectedId).value("bleIdentity").toString().isEmpty();
+    const bool attach = knownBle && m_connections.canAttachBle(m_selectedId);
+    const bool idle = m_connections.state(m_selectedId) == Session::State::Idle;
+    const bool targetReady = ble ? knownBle && bleAwaitingDeskflow(m_selectedId) :
+        m_transport == "uhid" ? !adbTargetForCurrentDevice().isEmpty() : !m_serial->text().trimmed().isEmpty();
+    setTranslatedProperty(m_connect, "text", attach ? "otg.ble.attach_once" : knownBle ? "otg.ble.reconnect" : "otg.action.connect");
+    m_connect->setEnabled(m_session && supportsTransport(m_transport) && (idle || attach) && targetReady &&
+                          !m_scanning && !m_closing && !m_stoppingBleService && !m_companion.busy() &&
+                          (attach || !screenInUse(screenKey(deviceProfile()))) &&
+                          m_connections.serverState() != DeskflowServer::State::Stopping);
+}
+
 void MainWindow::updateConnectionStatus()
 {
     if (!m_connectionStatus)
@@ -2286,7 +2296,9 @@ void MainWindow::updateConnectionStatus()
     const auto state = m_connections.state(m_selectedId);
     const bool connected = state == Session::State::Connected;
     const bool starting = state == Session::State::Starting;
-    auto text = connected ? qtTrId("otg.status.connected_short") : m_connections.status(m_selectedId);
+    const bool bleReady = bleAwaitingDeskflow(m_selectedId);
+    auto text = connected ? qtTrId("otg.status.connected_short") :
+        bleReady ? qtTrId("otg.ble.awaiting_deskflow") : m_connections.status(m_selectedId);
     const auto activeTarget = m_connections.activeUhidTarget(m_selectedId);
     if (!activeTarget.isEmpty()) text += QStringLiteral(" · ") +
         qtTrId(isUsbAdbSerial(activeTarget) ? "otg.uhid.usb_access" : "otg.uhid.wireless_access");
@@ -2294,6 +2306,10 @@ void MainWindow::updateConnectionStatus()
     if (connected) {
         m_connectionStatus->setStyleSheet(
             "QLabel { color: #1f7a35; background: #e6f4ea; border: 1px solid #b7dfc2; "
+            "border-radius: 10px; padding: 3px 9px; }");
+    } else if (bleReady) {
+        m_connectionStatus->setStyleSheet(
+            "QLabel { color: #1b4e86; background: #e8f2ff; border: 1px solid #bed6f1; "
             "border-radius: 10px; padding: 3px 9px; }");
     } else if (starting) {
         m_connectionStatus->setStyleSheet(
@@ -2304,6 +2320,24 @@ void MainWindow::updateConnectionStatus()
             "QLabel { color: #666666; background: #eeeeee; border: 1px solid #cccccc; "
             "border-radius: 10px; padding: 3px 9px; }");
     }
+}
+
+bool MainWindow::bleAwaitingDeskflow(const QString &id) const
+{
+    const auto profile = m_records.constFind(id);
+    if (m_stoppingBleService || profile == m_records.cend() || profile->value("transport") != "ble") return false;
+    if (m_connections.canAttachBle(id)) return true;
+    if (m_connections.state(id) != Session::State::Idle) return false;
+    const auto *session = m_connections.session(id);
+    const auto identity = profile->value("bleIdentity").toString().trimmed().toUpper();
+    return (session && session->hasReadyBlePeer()) ||
+        (!identity.isEmpty() && m_readyBlePeers.contains(identity));
+}
+
+QString MainWindow::deviceStatus(const QString &id) const
+{
+    return !m_connections.hasFailure(id) && bleAwaitingDeskflow(id) ?
+        qtTrId("otg.ble.awaiting_deskflow") : m_connections.status(id);
 }
 
 void MainWindow::updateCompanionStatus()
@@ -2532,6 +2566,7 @@ void MainWindow::startBleService()
 {
     if (!canStartBleDiscovery()) return;
     storeDevice();
+    m_bleServiceExplicitlyStopped = false;
     m_discoverMultipleBle = true;
     continueBleDiscovery();
 }
@@ -2549,11 +2584,48 @@ void MainWindow::continueBleDiscovery()
     m_connections.start(m_discoveryId, options);
 }
 
+void MainWindow::updateBleStatusPolling()
+{
+    if (!m_bleStatusTimer) return;
+    bool trackIdlePhone = false;
+    if (m_connections.activeBleSessions()) {
+        for (auto it = m_records.cbegin(); it != m_records.cend(); ++it) {
+            if (it->value("transport") == "ble" && !it->value("bleIdentity").toString().isEmpty() &&
+                m_connections.state(it.key()) == Session::State::Idle) {
+                trackIdlePhone = true;
+                break;
+            }
+        }
+    }
+    if (!m_closing && !m_stoppingBleService &&
+        (m_bleServiceStatus->isVisible() || trackIdlePhone)) {
+        if (!m_bleStatusTimer->isActive()) {
+            m_bleStatusTimer->start();
+            QTimer::singleShot(0, this, &MainWindow::refreshBleServiceStatus);
+        }
+    } else if (m_bleStatusTimer->isActive()) {
+        m_bleStatusTimer->stop();
+        ++m_bleStatusGeneration;
+        setReadyBlePeers({});
+    }
+}
+
+void MainWindow::setReadyBlePeers(QSet<QString> peers)
+{
+    if (m_readyBlePeers == peers) return;
+    m_readyBlePeers = std::move(peers);
+    if (m_sessionStatus) m_status->setText(deviceStatus(m_selectedId));
+    updateConnectionStatus();
+    updateConnectButton();
+    updateDeviceList();
+}
+
 void MainWindow::refreshBleServiceStatus()
 {
-    if (!m_adapter || !m_bleServiceStatus->isVisible() || m_sharedServices->isMinimized() || m_closing ||
+    if (!m_bleStatusTimer || !m_bleStatusTimer->isActive() || m_closing ||
         m_stoppingBleService || m_bleStatusPending)
         return;
+    if (!m_connections.activeBleSessions() && m_readyBlePeers.isEmpty() && m_sharedServices->isMinimized()) return;
     const auto adapter = m_adapter->text().trimmed();
     static const QRegularExpression adapterPattern("^hci[0-9]{1,5}$");
     if (!adapterPattern.match(adapter).hasMatch() || adapter.mid(3).toUInt() >= 65535) {
@@ -2570,7 +2642,7 @@ void MainWindow::refreshBleServiceStatus()
     runCommand(this, program, {"--ble-status", "--adapter", adapter},
                [this, generation](bool ok, const QString &output) {
         m_bleStatusPending = false;
-        if (m_closing || m_stoppingBleService) return;
+        if (m_closing || m_stoppingBleService || !m_bleStatusTimer->isActive()) return;
         if (generation != m_bleStatusGeneration) {
             refreshBleServiceStatus();
             return;
@@ -2579,14 +2651,23 @@ void MainWindow::refreshBleServiceStatus()
         const auto available = status.value("available");
         const auto idle = status.value("idle");
         const auto ready = status.value("ready");
+        QSet<QString> readyPeers;
+        if (ok && status.value("version").toInt() == 2 && available.toBool() &&
+            status.value("directed").toBool() && status.value("bleOnly").toBool() &&
+            status.value("touchHover").toBool() && status.value("legacyHandles").toBool() == m_bleLegacyHandles->isChecked()) {
+            for (const auto &address : status.value("readyPeers").toArray()) readyPeers.insert(address.toString().toUpper());
+        }
+        setReadyBlePeers(std::move(readyPeers));
         m_bleServiceIdle = ok && status.value("version").toInt() == 2 && available.toBool() && idle.toBool();
         const char *id = "otg.ble.status_query_failed";
         if (status.value("version").toInt() == 2 && available.isBool()) {
-            if (!available.toBool())
-                id = "otg.ble.status_unavailable";
-            else if (ok && idle.isBool() && ready.isBool())
+            if (!available.toBool()) {
+                id = m_bleServiceExplicitlyStopped ? "otg.ble.status_stopped" : "otg.ble.status_unavailable";
+            } else if (ok && idle.isBool() && ready.isBool()) {
+                m_bleServiceExplicitlyStopped = false;
                 id = ready.toBool() ? "otg.ble.status_ready" :
                      idle.toBool() ? "otg.ble.status_idle" : "otg.ble.status_in_use";
+            }
         }
         setTranslatedProperty(m_bleServiceStatus, "text", id);
         updateBleServiceControls(!m_connections.busy() && m_connections.serverState() == DeskflowServer::State::Idle &&
@@ -2618,6 +2699,7 @@ void MainWindow::updateBleProgress()
 void MainWindow::updateBleServiceControls(bool sharedEditable)
 {
     if (!m_bleServiceStatus) return;
+    updateBleStatusPolling();
     m_startBleService->setEnabled(canStartBleDiscovery());
     updateBleProgress();
     if (m_adapter) {
@@ -2793,6 +2875,7 @@ void MainWindow::connectDevice()
 {
     if (!m_session || !supportsTransport(m_transport) || m_closing || m_scanning || m_stoppingBleService || m_companion.busy())
         return;
+    if (m_transport == "ble" && !bleAwaitingDeskflow(m_selectedId)) return;
     if (m_connections.canAttachBle(m_selectedId)) {
         storeDevice();
         m_connections.attachBle(m_selectedId, connectionOptions(deviceProfile()));
@@ -2831,6 +2914,7 @@ void MainWindow::stopBleService()
     m_bleReplacements.clear();
 #endif
     ++m_bleStatusGeneration;
+    updateBleStatusPolling();
     setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_stopping");
     updateEnabled();
     m_connections.stopBle();
@@ -2846,6 +2930,7 @@ void MainWindow::finishBleServiceStop()
         appendLog(qtTrId(ok ? "otg.ble.stopped" : "otg.ble.stop_failed") + detail);
         m_stoppingBleService = false;
         m_bleServiceIdle = false;
+        m_bleServiceExplicitlyStopped = ok;
         setTranslatedProperty(m_bleServiceStatus, "text", ok ? "otg.ble.status_stopped" : "otg.ble.status_query_failed");
         updateEnabled();
         if (!ok) refreshBleServiceStatus();

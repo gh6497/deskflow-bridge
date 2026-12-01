@@ -327,8 +327,8 @@ void Session::start(const ConnectionOptions &options)
     m_options = options;
     m_bleDiscovery = options.bleDiscovery;
     m_bleAttachPending = false;
-    m_bleIdentified = m_bleReady = false;
-    if (!hasBleProvider()) m_blePeerOffline = false;
+    m_bleIdentified = false;
+    if (!hasBleProvider()) m_bleReady = m_blePeerOffline = false;
     m_audioReady = false;
     m_directedBle = false;
     m_adbServerStarted = false;
@@ -910,6 +910,7 @@ void Session::handleBridgeEvent(const QJsonObject &object)
         return;
     }
     if (event == "connected" && m_state == State::Starting) {
+        if (m_options.transport == "ble") m_bleReady = true;
         m_deadline.stop();
         setState(State::Connected, "otg.status.connected");
     } else if (event == "disconnected" && m_options.transport == "ble" &&
