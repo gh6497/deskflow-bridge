@@ -504,7 +504,7 @@ QWidget *MainWindow::pathField(QLineEdit *&field, const char *placeholderId, con
     auto *browse = translated(new QPushButton, "text", "otg.action.browse");
     layout->addWidget(field, 1);
     layout->addWidget(browse);
-    connect(browse, &QPushButton::clicked, this, [this, field, dialogId] {
+    connect(browse, &QPushButton::clicked, this, [field, dialogId] {
         const auto title = qtTrId(dialogId ? dialogId : "otg.dialog.select_executable");
         const auto path = QFileDialog::getOpenFileName(field->window(), title, field->text());
         if (!path.isEmpty())
