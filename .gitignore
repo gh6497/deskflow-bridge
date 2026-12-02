@@ -24,3 +24,5 @@ __pycache__/
 .idea/
 opencode.json
 .DS_Store
+.venv
+cmake-build-debug
