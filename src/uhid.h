@@ -14,6 +14,8 @@ struct otg_uhid {
     enum otg_mouse_mode mouse_mode;
     uint8_t deferred_mouse_desc[128];
     uint16_t deferred_mouse_size;
+    uint8_t pointer_state[2]; /* flags and buttons from the last absolute report */
+    bool touch_down;
 };
 void otg_uhid_init(struct otg_uhid *hid, struct otg_clipboard_channel *channel,
                    enum otg_mouse_mode mouse_mode);

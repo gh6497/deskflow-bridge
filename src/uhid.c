@@ -54,6 +54,7 @@ static bool create_device(struct otg_uhid *hid, uint16_t id, const char *name,
     memcpy(message + 10 + length, desc, size);
     if (otg_control_channel_send_then_hold(hid->channel, message, 10 + length + size,
                                           temporary_mouse ? UHID_MOUSE_STARTUP_MS : 0)) return false;
+    if (temporary_mouse) memset(hid->pointer_state, 0, sizeof(hid->pointer_state));
     hid->registered |= 1U << id;
     return true;
 }
@@ -97,9 +98,23 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t si
         if (!create_device(hid, id, "Deskflow UHID pointer", hid->deferred_mouse_desc,
                            hid->deferred_mouse_size)) return false;
     }
+    /* A motion sample can replace another only while the buttons, range or
+     * active touch contact are unchanged. Keep the first report of each state. */
+    bool motion = false;
+    if (temporary_mouse && size == AOA_ABSOLUTE_MOUSE_REPORT_SIZE) {
+        motion = in_range && !data[6] && !data[7] &&
+                 !memcmp(hid->pointer_state, data, sizeof(hid->pointer_state));
+        memcpy(hid->pointer_state, data, sizeof(hid->pointer_state));
+    } else if (id == OTG_HID_ID_TOUCH && size == 8) {
+        /* The bridge's touch report uses a single contact with ID 0. */
+        const bool down = data[0] == 1 && data[1] == 1 && data[2] == 0 && data[7] == 1;
+        motion = down && hid->touch_down;
+        hid->touch_down = down;
+    }
     uint8_t message[5 + 4096] = {13};
     put16(message + 1, id); put16(message + 3, size);
     memcpy(message + 5, data, size);
+    if (motion) return otg_control_channel_send_latest(hid->channel, message, 5 + size, id) == 0;
     return otg_control_channel_send(hid->channel, message, 5 + size) == 0;
 }
 

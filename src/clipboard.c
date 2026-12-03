@@ -27,6 +27,7 @@ struct otg_control_packet {
     uint64_t deadline_ms;
     uint64_t order;
     unsigned hold_after_ms;
+    uint16_t coalesce_id;
 };
 
 uint32_t otg_clipboard_be32(const uint8_t *p)
@@ -179,11 +180,23 @@ bool otg_control_channel_pending(const struct otg_clipboard_channel *c)
     return c->ready && (c->tx || c->control_head);
 }
 
-int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const uint8_t *data,
-                                       size_t size, unsigned hold_ms)
+static int enqueue_control(struct otg_clipboard_channel *c, const uint8_t *data, size_t size,
+                           unsigned hold_ms, uint16_t coalesce_id)
 {
     if (!c->ready) return -1;
-    if (!data || !size || size > 8192 || c->control_count >= 64) goto fail;
+    if (!data || !size || size > 8192) goto fail;
+    struct otg_control_packet *tail = c->control_tail;
+    /* Only a still-queued neighbor on the same device can be replaced.
+     * A clipboard write between the two reports also breaks adjacency. */
+    if (coalesce_id && tail && tail->coalesce_id == coalesce_id && tail->size == size &&
+        (!c->queued || c->queued_order < tail->order)) {
+        memcpy(tail->data, data, size);
+        return otg_control_channel_flush(c);
+    }
+    if (c->control_count >= 64) {
+        fprintf(stderr, "ERROR: scrcpy control queue full (%u reports)\n", c->control_count);
+        goto fail;
+    }
     struct otg_control_packet *packet = calloc(1, sizeof(*packet));
     if (!packet) goto fail;
     packet->data = malloc(size);
@@ -193,6 +206,7 @@ int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const ui
     packet->deadline_ms = now_ms() + 2000;
     packet->order = ++c->write_order;
     packet->hold_after_ms = hold_ms;
+    packet->coalesce_id = coalesce_id;
     if (c->control_tail) c->control_tail->next = packet;
     else c->control_head = packet;
     c->control_tail = packet;
@@ -205,7 +219,19 @@ fail:
 
 int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *data, size_t size)
 {
-    return otg_control_channel_send_then_hold(c, data, size, 0);
+    return enqueue_control(c, data, size, 0, 0);
+}
+
+int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const uint8_t *data,
+                                        size_t size, unsigned hold_ms)
+{
+    return enqueue_control(c, data, size, hold_ms, 0);
+}
+
+int otg_control_channel_send_latest(struct otg_clipboard_channel *c, const uint8_t *data,
+                                    size_t size, uint16_t device_id)
+{
+    return enqueue_control(c, data, size, 0, device_id);
 }
 
 int otg_control_channel_flush(struct otg_clipboard_channel *c)

@@ -47,6 +47,10 @@ int otg_control_channel_send(struct otg_clipboard_channel *c, const uint8_t *dat
 /* Hold the FIFO briefly after this message has been written in full. */
 int otg_control_channel_send_then_hold(struct otg_clipboard_channel *c, const uint8_t *data,
                                        size_t size, unsigned hold_ms);
+/* Absolute motion only: replace an adjacent unsent sample for the same device.
+ * Use regular send for state changes, wheel deltas and relative motion. */
+int otg_control_channel_send_latest(struct otg_clipboard_channel *c, const uint8_t *data,
+                                    size_t size, uint16_t device_id);
 int otg_control_channel_flush(struct otg_clipboard_channel *c);
 bool otg_control_channel_pending(const struct otg_clipboard_channel *c);
 /* Returns -1 on EOF/protocol/write error, +1 on a shared clipboard ACK timeout.

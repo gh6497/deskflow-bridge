@@ -233,24 +233,28 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         otg_bridge_set_touch_rotation(&bridge, (uint8_t)entry);
         otg_bridge_enter(&bridge, 0, 0, 0);
         read_create(fds[1], 2, mode);
+        CHECK(channel.control_resume_ms);
+        /* Keep the real CREATE hold active throughout a burst, regardless of scheduling. */
+        channel.control_resume_ms = UINT64_MAX;
+        for (int16_t x = 1; x <= 128; ++x) otg_bridge_mouse_move(&bridge, x, 0);
+        otg_bridge_mouse_wheel(&bridge, -120, 120);
+        for (int16_t x = 127; x >= 0; --x) otg_bridge_mouse_move(&bridge, x, 0);
+        CHECK(otg_bridge_ready(&bridge));
         if (touch) {
             /* A click without mouse movement must restore hover at the same position. */
             otg_bridge_mouse_button(&bridge, 1, true);
             otg_bridge_mouse_button(&bridge, 1, false);
         }
         otg_bridge_mouse_button(&bridge, 1, true);
-        otg_bridge_mouse_move(&bridge, 1079, 2339);
+        for (int step = 1; step <= 128; ++step)
+            otg_bridge_mouse_move(&bridge, (int16_t)(1079 * step / 128), (int16_t)(2339 * step / 128));
         if (touch && entry) otg_bridge_mouse_button(&bridge, 1, false);
         otg_bridge_leave(&bridge); /* Also release the held contact on the first entry. */
         CHECK(otg_bridge_ready(&bridge));
-        for (unsigned poll = 0; poll < 100 && otg_control_channel_pending(&channel); ++poll) {
-#ifdef _WIN32
-            Sleep(2);
-#else
-            nanosleep(&(const struct timespec){.tv_nsec = 2000000}, NULL);
-#endif
+        CHECK(!df_socket_wait_timeout(fds[1], 0));
+        channel.control_resume_ms = 0;
+        for (unsigned poll = 0; poll < 4 && otg_control_channel_pending(&channel); ++poll)
             CHECK(!otg_control_channel_flush(&channel));
-        }
         CHECK(!otg_control_channel_pending(&channel));
 
         uint8_t report[8];
@@ -258,6 +262,13 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         read_input(fds[1], 2, report);
         CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
         read_input(fds[1], 1, report);
+        const uint16_t wheel_x = (uint16_t)(128U * 32767U / 2339U);
+        read_input(fds[1], 2, report);
+        CHECK(!memcmp(report, (const uint8_t[8]){2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8)}, 8));
+        read_input(fds[1], 2, report);
+        CHECK(!memcmp(report, (const uint8_t[8]){2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 1, 255}, 8));
+        read_input(fds[1], 2, report);
+        CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
         if (touch) {
             read_input(fds[1], OTG_HID_ID_TOUCH, report);
             CHECK(report[1] == 1 && report[7] == 1);
@@ -353,6 +364,34 @@ static void multiplex(void)
     otg_clipboard_channel_close(&c); df_close_socket(fds[0]);
 }
 
+static void motion_clipboard_order(void)
+{
+    df_socket fds[2]; pair(fds);
+    struct otg_clipboard_channel channel;
+    CHECK(!otg_clipboard_channel_open(&channel, (intptr_t)fds[0]));
+    channel.control_resume_ms = UINT64_MAX;
+    uint8_t motion[] = {13, 0, AOA_HID_ID_MOUSE, 0, 8, 2, 0, 1, 0, 0, 0, 0, 0};
+    CHECK(!otg_control_channel_send_latest(&channel, motion, sizeof(motion), AOA_HID_ID_MOUSE));
+    CHECK(!otg_clipboard_channel_set(&channel, "x", 1));
+    motion[7] = 2;
+    CHECK(!otg_control_channel_send_latest(&channel, motion, sizeof(motion), AOA_HID_ID_MOUSE));
+    motion[7] = 3;
+    CHECK(!otg_control_channel_send_latest(&channel, motion, sizeof(motion), AOA_HID_ID_MOUSE));
+    channel.control_resume_ms = 0;
+    CHECK(!otg_control_channel_flush(&channel));
+    CHECK(!otg_control_channel_pending(&channel));
+
+    uint8_t report[8], clipboard[15];
+    read_input(fds[1], AOA_HID_ID_MOUSE, report);
+    CHECK(report[2] == 1);
+    CHECK(io_read_full(fds[1], clipboard, sizeof(clipboard)) == 1);
+    CHECK(clipboard[0] == 9 && otg_clipboard_be32(clipboard + 10) == 1 && clipboard[14] == 'x');
+    read_input(fds[1], AOA_HID_ID_MOUSE, report);
+    CHECK(report[2] == 3 && !df_socket_wait_timeout(fds[1], 0));
+    otg_clipboard_channel_close(&channel);
+    df_close_socket(fds[0]); df_close_socket(fds[1]);
+}
+
 static void backpressure(void)
 {
     df_socket fds[2]; pair(fds);
@@ -382,8 +421,8 @@ int main(void)
     temporary_mouse_wire(OTG_MOUSE_ABSOLUTE_MOUSE);
     temporary_mouse_wire(OTG_MOUSE_ABSOLUTE_TOUCH);
     bridge_wire(OTG_MOUSE_RELATIVE);
-    multiplex(); backpressure();
+    multiplex(); motion_clipboard_order(); backpressure();
     df_socket_cleanup();
-    puts("PASS: UHID descriptors/reports/release, shared partial writes, LED/ACK/text, timeout/EOF/backpressure");
+    puts("PASS: UHID descriptors/reports/release, entry bursts, shared partial writes, LED/ACK/text, timeout/EOF/backpressure");
     return 0;
 }
