@@ -542,6 +542,10 @@ int main(int argc, char **argv)
         if (uhid) output("{\"event\":\"uhid-ready\"}\n");
         else if (!ble) output("{\"event\":\"usb-ready\",\"usb-id\":\"1:2\"}\n");
         if (serial == "slow") output("{\"event\":\"waiting-for-screen\"}\n");
+        if (serial == "layout-restart") {
+            QTimer::singleShot(250, &app, [] { output("{\"event\":\"deskflow-reconnecting\"}\n"); });
+            QTimer::singleShot(600, &app, [] { output("{\"event\":\"connected\"}\n"); });
+        }
         if (ble && qEnvironmentVariableIsSet("OTG_TEST_BLE_RECONNECT") &&
             !qEnvironmentVariableIsSet("OTG_TEST_BLE_WAIT")) {
             QTimer::singleShot(250, &app, [] { output("{\"event\":\"disconnected\"}\n"); });

@@ -839,11 +839,11 @@ static int cb_tick_interval(void *ud, int configured_ms)
     return s->bridge.side_swipe_pending ? 1 : configured_ms;
 }
 
-/* Deskflow closes the unknown screen's socket while its GUI is asking where
- * to place it. Keep the HID, ADB and audio resources owned by the outer session. */
+/* Retry Deskflow separately from the phone's HID, ADB and audio session. */
 static int run_deskflow(app_state *s, const struct app_options *opts, const df_client_callbacks *cbs)
 {
     bool waiting_for_screen = false;
+    bool reconnecting = false;
     unsigned unavailable_attempts = 0;
     for (;;) {
         bool unavailable;
@@ -857,19 +857,41 @@ static int run_deskflow(app_state *s, const struct app_options *opts, const df_c
             s->client = NULL;
             s->held_key_count = 0;
             df_client_disconnect(client);
-            if (result == DF_RUN_UNKNOWN_SCREEN) {
+            if (app_stop_requested()) return 0;
+
+            const bool connection_lost = result == DF_RUN_PEER_CLOSED || result == DF_RUN_IO_ERROR;
+            if (connection_lost && s->deskflow_connected && !s->transport_owner) {
+                // Applying a layout in Deskflow can restart the server. Release
+                // input from the old connection before accepting more events.
+                otg_bridge_leave(&s->bridge);
+                otg_bridge_reset_input(&s->bridge);
+                s->deskflow_connected = false;
+                s->input_ready_reported = false;
+                s->unlock_lock_query_pending = false;
+                waiting_for_screen = false;
+                reconnecting = true;
+                unavailable_attempts = 0;
+                if (!g_gui && !s->uhid) df_client_set_stop_check(app_stop_requested);
+                fprintf(stderr, "INFO: Deskflow connection lost; retrying without closing the phone session\n");
+                gui_event("deskflow-reconnecting");
+            } else if (result == DF_RUN_UNKNOWN_SCREEN && !reconnecting) {
                 if (!waiting_for_screen)
                     fprintf(stderr, "INFO: waiting for screen \"%s\" to be added to the Deskflow server; retrying automatically\n", opts->name);
                 waiting_for_screen = true;
                 unavailable_attempts = 0;
                 gui_event("waiting-for-screen");
-            } else {
-                // Applying the layout restarts the core. A pending handshake can
-                // see EOF or CBYE before the replacement listener is ready.
-                if (result || !waiting_for_screen || s->deskflow_connected) return result;
+            } else if (connection_lost && !s->deskflow_connected && (waiting_for_screen || reconnecting)) {
                 unavailable = true;
+            } else {
+                if (result == DF_RUN_UNKNOWN_SCREEN) {
+                    fprintf(stderr, "ERROR: screen \"%s\" is no longer in the Deskflow layout\n", opts->name);
+                    return 1;
+                }
+                if (result == DF_RUN_PEER_CLOSED) return 0;
+                if (result == DF_RUN_IO_ERROR) return -1;
+                return result;
             }
-        } else if (!waiting_for_screen || !unavailable) {
+        } else if ((!waiting_for_screen && !reconnecting) || !unavailable) {
             return 1;
         }
         if (unavailable && ++unavailable_attempts >= 5) return 1;

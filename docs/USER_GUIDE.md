@@ -200,6 +200,7 @@ After rotating the phone without rotation tracking enabled, disconnect, read the
 
 ### Disconnect, hide and quit
 
+- If applying a new screen layout restarts an external Deskflow server, active USB AOA and ADB + UHID sessions keep the phone connected and retry Deskflow automatically. Keep the same screen name in the new layout. Click **Disconnect** to cancel the retry. If the server stays unavailable, start it and click **Connect** again.
 - **Disconnect** ends control of the selected device; **Disconnect all** ends all device sessions.
 - **Closing the window** hides it when a system tray is available and keeps connections active. Click the tray icon or **Show window** to restore it.
 - **Quit** from the tray menu to exit. Without a system tray, closing the window disconnects and exits.

@@ -348,6 +348,7 @@
   <message id="otg.error.bridge_exited"><source>Bridge exited (%1). Check the logs.</source><translation>桥接已退出（%1），请查看日志。</translation></message>
   <message id="otg.error.deskflow_exited"><source>Deskflow exited (%1). Check permissions, port and configuration logs.</source><translation>Deskflow 已退出（%1），请查看权限、端口及配置日志。</translation></message>
   <message id="otg.status.connecting"><source>Connecting…</source><translation>正在连接…</translation></message>
+  <message id="otg.status.deskflow_reconnecting"><source>Reconnecting to Deskflow…</source><translation>正在重新连接 Deskflow…</translation></message>
   <message id="otg.error.transport"><source>Connection type is invalid. Select USB AOA, Bluetooth LE or ADB + UHID.</source><translation>连接方式无效。请选择 USB AOA、低功耗蓝牙或 ADB＋UHID。</translation></message>
   <message id="otg.error.usb_serial_required"><source>USB serial number is empty. Select the phone or enter its USB serial number.</source><translation>USB 序列号为空。请选择手机或填写手机的 USB 序列号。</translation></message>
   <message id="otg.error.adb_program_required"><source>ADB executable is empty. Select the bundled ADB or an installed adb executable.</source><translation>ADB 程序路径为空。请选择包内 ADB 或已安装的 adb 可执行文件。</translation></message>

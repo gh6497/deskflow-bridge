@@ -1617,6 +1617,16 @@ private slots:
         session.stop();
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QVERIFY(external.isListening());
+        options.serial = "layout-restart";
+        QSignalSpy recovery(&session, &Session::changed);
+        session.start(options);
+        QTRY_VERIFY(std::any_of(recovery.cbegin(), recovery.cend(), [](const auto &entry) {
+            return qvariant_cast<Session::State>(entry[0]) == Session::State::Starting &&
+                   entry[1].toString() == qtTrId("otg.status.deskflow_reconnecting");
+        }));
+        QTRY_COMPARE(session.state(), Session::State::Connected);
+        session.stop();
+        QTRY_COMPARE(session.state(), Session::State::Idle);
         // Cancellation while startup has not emitted connected.
         options.serial = "slow";
         session.start(options);

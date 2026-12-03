@@ -121,7 +121,7 @@ static void check_languages(df_socket fd, df_socket peer)
     CHECK(send_packet(peer, "DKDL\0@\0\0\0\052\0\0\0\0", 14) == 0);
     CHECK(send_packet(peer, "DKDN\0@\0\0\0\052", 10) == 0);
     CHECK(send_packet(peer, "CBYE", 4) == 0);
-    CHECK(df_client_run(&c, NULL) == 0 && count == 12);
+    CHECK(df_client_run(&c, NULL) == DF_RUN_PEER_CLOSED && count == 12);
     for (int i = 0; i < 5; ++i) {
         uint8_t *reply = NULL;
         CHECK(recv_packet(peer, &reply) == 4 && !memcmp(reply, "CNOP", 4));
@@ -169,7 +169,7 @@ int main(void)
     CHECK(io_write_full(fds[1], partial_header, sizeof(partial_header)) == 0);
     df_client_set_stop_check(cancel_partial);
     uint8_t *partial_payload = NULL;
-    CHECK(recv_packet(fds[0], &partial_payload) == -1);
+    CHECK(recv_packet(fds[0], &partial_payload) == DF_RUN_IO_ERROR);
     CHECK(partial_payload == NULL);
     df_client_set_stop_check(NULL);
 

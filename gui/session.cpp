@@ -913,6 +913,9 @@ void Session::handleBridgeEvent(const QJsonObject &object)
         if (m_options.transport == "ble") m_bleReady = true;
         m_deadline.stop();
         setState(State::Connected, "otg.status.connected");
+    } else if (event == "deskflow-reconnecting" && m_state == State::Connected) {
+        m_deadline.start(30000);
+        setState(State::Starting, "otg.status.deskflow_reconnecting");
     } else if (event == "disconnected" && m_options.transport == "ble" &&
                m_state == State::Connected) {
         m_audioReady = false;
