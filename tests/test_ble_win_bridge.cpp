@@ -46,9 +46,9 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
 static bool send(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
 {
     auto& f = *static_cast<Fake *>(ctx);
-    CHECK(f.ready && size == 8);
+    CHECK(f.ready && size == ble_report_size(id));
     Report report{id, {}, false, 1};
-    std::memcpy(report.bytes.data(), data, 8);
+    std::memcpy(report.bytes.data(), data, size);
     return f.queue.push(report);
 }
 static bool poll(void *) { return true; }
@@ -71,7 +71,7 @@ int main()
     otg_bridge_reset_input(&bridge);
     f.ready = true;
     otg_bridge_reset_input(&bridge);
-    CHECK(f.queue.pop().bytes == (std::array<uint8_t, 8>{}));
+    CHECK(f.queue.pop().bytes == (std::array<uint8_t, OTG_REPORT_MAX_SIZE>{}));
     CHECK(f.queue.pop().bytes[0] == 0);
 
     otg_bridge_enter(&bridge, 0, 0, 0);
@@ -98,7 +98,7 @@ int main()
     CHECK(f.queue.pop().bytes[2] == 4); // a down remains before a up
     CHECK(f.queue.pop().bytes[2] == 0);
     CHECK(f.queue.pop().id == OTG_HID_ID_TOUCH); // Contact maintained during wheel input.
-    CHECK(f.queue.pop().bytes[6] == 1);
+    CHECK(f.queue.pop().bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
     auto up = f.queue.pop();
     CHECK(up.id == OTG_HID_ID_TOUCH && up.bytes[1] == 0 && up.bytes[7] == 0);
     CHECK(f.queue.pop().bytes[1] == 0); // buttons released before ending range
@@ -111,7 +111,7 @@ int main()
     otg_bridge_reset_input(&bridge);
     f.ready = true;
     otg_bridge_reset_input(&bridge);
-    CHECK(f.queue.pop().bytes == (std::array<uint8_t, 8>{}));
+    CHECK(f.queue.pop().bytes == (std::array<uint8_t, OTG_REPORT_MAX_SIZE>{}));
     CHECK(f.queue.pop().bytes[0] == 0);
 
     otg_bridge_set_absolute_per_axis(&bridge, true);
@@ -130,7 +130,8 @@ int main()
     CHECK(f.queue.pop().bytes == pen.bytes);
     otg_bridge_mouse_wheel(&bridge, 0, 120);
     const auto scroll = f.queue.pop();
-    CHECK(scroll.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE && scroll.bytes[6] == 1);
+    CHECK(scroll.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE &&
+          scroll.bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
     otg_bridge_leave(&bridge);
     CHECK(f.queue.pop().bytes[0] == 0);
     CHECK(f.queue.empty());

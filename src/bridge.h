@@ -77,6 +77,8 @@ struct otg_bridge {
     bool touch_down;
     uint8_t touch_rotation;
     uint8_t last_absolute_mouse_state[6]; /* range, buttons and X/Y */
+    int32_t last_report_mouse_x, last_report_mouse_y;
+    bool have_report_mouse_pos;
     enum otg_middle_button_action middle_button_action;
     bool middle_button_home_down;
     enum otg_right_button_action right_button_action;
@@ -170,7 +172,7 @@ void otg_bridge_set_touch_rotation(struct otg_bridge *b, uint8_t rotation);
 /* Configure Android Meta+Enter (Home). Must be set while idle. */
 void otg_bridge_set_middle_button_action(struct otg_bridge *b,
                                          enum otg_middle_button_action action);
-/* Configure Android Meta+Backspace (Back). Must be set while idle. */
+/* Configure the mouse side button as Android Back. Must be set while idle. */
 void otg_bridge_set_right_button_action(struct otg_bridge *b,
                                         enum otg_right_button_action action);
 /* Configure Deskflow Extra0/Extra1 (mouse buttons 4/5). */

@@ -102,10 +102,11 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t si
      * active touch contact are unchanged. Keep the first report of each state. */
     bool motion = false;
     if (temporary_mouse && size == AOA_ABSOLUTE_MOUSE_REPORT_SIZE) {
-        motion = in_range && !data[6] && !data[7] &&
+        motion = in_range && !data[OTG_POINTER_WHEEL_OFFSET] &&
+                 !data[OTG_POINTER_PAN_OFFSET] &&
                  !memcmp(hid->pointer_state, data, sizeof(hid->pointer_state));
         memcpy(hid->pointer_state, data, sizeof(hid->pointer_state));
-    } else if (id == OTG_HID_ID_TOUCH && size == 8) {
+    } else if (id == OTG_HID_ID_TOUCH && size == OTG_TOUCH_REPORT_SIZE) {
         /* The bridge's touch report uses a single contact with ID 0. */
         const bool down = data[0] == 1 && data[1] == 1 && data[2] == 0 && data[7] == 1;
         motion = down && hid->touch_down;

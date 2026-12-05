@@ -27,7 +27,7 @@ static int fake_clock_gettime(clockid_t clock, struct timespec *ts)
 
 static bool queue_pointer(struct otg_ble_hid *b, const uint8_t *data, uint16_t size, uint64_t now)
 {
-    CHECK(size == 8);
+    CHECK(size == OTG_POINTER_REPORT_SIZE);
     return queue_motion(b, BLE_POINTER, data, now);
 }
 
@@ -37,7 +37,7 @@ static void check_fractional_interval(uint64_t interval_us)
     b.app_registered = b.notifying[0] = b.notifying[1] = b.notifying[2] = true;
     otg_ble_hid_set_interval(&b, interval_us);
     const uint64_t start = UINT64_C(1000000000), ms = UINT64_C(1000000);
-    uint8_t report[8] = {2};
+    uint8_t report[OTG_POINTER_REPORT_SIZE] = {2};
     CHECK(queue_pointer(&b, report, sizeof(report), start));
     unsigned sent = 0;
     for (unsigned tick = 1; tick <= 150; tick++) {
@@ -72,7 +72,7 @@ static void check_directed_cadence(uint64_t interval_us)
         .pointer_interval_ns = interval_us * 1000,
     };
     const uint64_t start = UINT64_C(1000000000), ms = UINT64_C(1000000);
-    uint8_t report[8] = {2}, received[8];
+    uint8_t report[OTG_POINTER_REPORT_SIZE] = {2}, received[OTG_POINTER_REPORT_SIZE];
     test_now_ns = start;
     otg_ble_route_send(&route, AOA_HID_ID_MOUSE, report);
     CHECK(recv(fds[1], received, sizeof(received), 0) == sizeof(received));
@@ -116,11 +116,11 @@ int main(void)
     struct otg_ble_hid b = {0};
     b.app_registered = b.notifying[0] = b.notifying[1] = b.notifying[2] = true;
     uint64_t t = UINT64_C(1000000000);
-    uint8_t report[8] = {2, 0, 10, 0, 20, 0, 0, 0};
-    CHECK(queue_pointer(&b, report, 8, t));
+    uint8_t report[OTG_POINTER_REPORT_SIZE] = {2, 0, 10, 0, 20, 0, 0, 0, 0, 0};
+    CHECK(queue_pointer(&b, report, sizeof(report), t));
     for (int i = 1; i <= 10; ++i) {
         report[2] = (uint8_t)i;
-        CHECK(!queue_pointer(&b, report, 8, t + i * UINT64_C(1000000)));
+        CHECK(!queue_pointer(&b, report, sizeof(report), t + i * UINT64_C(1000000)));
     }
     CHECK(b.values[1][2] == 10);
     CHECK(!pointer_due(&b, t + BLE_POINTER_INTERVAL_NS - 1));
@@ -130,23 +130,23 @@ int main(void)
     t += BLE_POINTER_INTERVAL_NS + 2;
     report[0] = 3;
     report[1] = 1;
-    CHECK(queue_pointer(&b, report, 8, t)); /* press is immediate */
+    CHECK(queue_pointer(&b, report, sizeof(report), t)); /* press is immediate */
     report[2] = 80;
-    CHECK(!queue_pointer(&b, report, 8, t + 1)); /* drag coalesces */
+    CHECK(!queue_pointer(&b, report, sizeof(report), t + 1)); /* drag coalesces */
     report[0] = 2;
     report[1] = 0;
-    CHECK(queue_pointer(&b, report, 8, t + 2)); /* release is immediate */
+    CHECK(queue_pointer(&b, report, sizeof(report), t + 2)); /* release is immediate */
     CHECK(!b.pointer_pending);
-    report[6] = 1;
-    CHECK(queue_pointer(&b, report, 8, t + 3)); /* wheel is immediate */
-    CHECK(queue_pointer(&b, report, 8, t + 4)); /* repeated wheel preserved */
-    report[6] = 0;
+    report[OTG_POINTER_WHEEL_OFFSET] = 1;
+    CHECK(queue_pointer(&b, report, sizeof(report), t + 3)); /* wheel is immediate */
+    CHECK(queue_pointer(&b, report, sizeof(report), t + 4)); /* repeated wheel preserved */
+    report[OTG_POINTER_WHEEL_OFFSET] = 0;
     report[0] = 0;
-    CHECK(queue_pointer(&b, report, 8, t + 5)); /* range exit immediate */
+    CHECK(queue_pointer(&b, report, sizeof(report), t + 5)); /* range exit immediate */
 
     report[0] = 2;
-    CHECK(queue_pointer(&b, report, 8, t + 6));
-    CHECK(!queue_pointer(&b, report, 8, t + 7));
+    CHECK(queue_pointer(&b, report, sizeof(report), t + 6));
+    CHECK(!queue_pointer(&b, report, sizeof(report), t + 7));
     b.notifying[0] = false;
     CHECK(!pointer_due(&b, t + 2 * BLE_POINTER_INTERVAL_NS));
     CHECK(!b.pointer_pending); /* disconnected input never replayed */
@@ -174,9 +174,9 @@ int main(void)
     CHECK(pointer_interval(&b) == UINT64_C(7500000));
     b.notifying[0] = true;
     t += UINT64_C(1000000000);
-    CHECK(queue_pointer(&b, report, 8, t));
+    CHECK(queue_pointer(&b, report, sizeof(report), t));
     report[2]++;
-    CHECK(!queue_pointer(&b, report, 8, t + 1));
+    CHECK(!queue_pointer(&b, report, sizeof(report), t + 1));
     CHECK(!pointer_due(&b, t + UINT64_C(7499999)));
     CHECK(pointer_due(&b, t + UINT64_C(7500000)));
     otg_ble_hid_set_interval(&b, 12500);

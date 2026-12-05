@@ -90,7 +90,7 @@ with (root / 'reports').open('w', buffering=1) as log:
                 control.sendall(b'\x01\x00\x01\x00')
         elif kind == 13:
             ident, size = struct.unpack('>HH', read(4)); data = read(size)
-            assert ident in created and size == (1 if ident == 3 else 8)
+            assert ident in created and size == (1 if ident == 3 else 10 if ident == 2 else 8)
             log.write(json.dumps(['input', ident, data.hex()]) + '\n')
             if ident == 3:
                 assert data in (b'\0', b'\x01')

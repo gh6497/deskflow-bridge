@@ -525,9 +525,9 @@ private slots:
             distance->setValue(25);
             right->setCurrentIndex(right->findData("back"));
             QCOMPARE(middle->currentData().toString(), "home");
-            QCOMPARE(right->currentText(), "安卓返回键（Win+Backspace）");
+            QCOMPARE(right->currentText(), "安卓返回键（鼠标侧键）");
             english->trigger();
-            QCOMPARE(right->currentText(), "Android Back (Win+Backspace)");
+            QCOMPARE(right->currentText(), "Android Back (mouse side button)");
             QCOMPARE(unlockWithSpace->text(), QStringLiteral("Use Space instead of swiping"));
             QCOMPARE(right->currentData().toString(), "back");
             addTestDevice(window);

@@ -98,7 +98,7 @@ static const struct otg_hid_transport_ops USB_TRANSPORT = {
 
 /* scrcpy SC_HID_KEYBOARD_REPORT_DESC (8-byte report: 1 modifier + 1 reserved
  * + 6 key slots). Keep the F13..F24 range for keyboard compatibility and
- * existing BLE descriptor caches; navigation uses standard Meta shortcuts. */
+ * existing BLE descriptor caches. */
 static const uint8_t KEYBOARD_REPORT_DESC_FULL[] = {
     0x05, 0x01,       /* Usage Page (Generic Desktop) */
     0x09, 0x06,       /* Usage (Keyboard) */
@@ -144,14 +144,14 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
     0xA1, 0x00,       /* Collection (Physical) */
     0x05, 0x09,       /* Usage Page (Buttons) */
     0x19, 0x01,       /* Usage Minimum (1) */
-    0x29, 0x05,       /* Usage Maximum (5) */
+    0x29, 0x07,       /* Usage Maximum (7, including Back) */
     0x15, 0x00,       /* Logical Minimum (0) */
     0x25, 0x01,       /* Logical Maximum (1) */
-    0x95, 0x05,       /* Report Count (5) */
+    0x95, 0x07,       /* Report Count (7) */
     0x75, 0x01,       /* Report Size (1) */
-    0x81, 0x02,       /* Input (Data, Variable, Absolute): 5 buttons */
+    0x81, 0x02,       /* Input (Data, Variable, Absolute): buttons */
     0x95, 0x01,       /* Report Count (1) */
-    0x75, 0x03,       /* Report Size (3) */
+    0x75, 0x01,       /* Report Size (1) */
     0x81, 0x01,       /* Input (Constant): padding */
     0x05, 0x01,       /* Usage Page (Generic Desktop) */
     0x09, 0x30,       /* Usage (X) */
@@ -174,7 +174,7 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
 };
 
 /*
- * Absolute tablet: flags + buttons + uint16 LE X/Y + wheel + pan.
+ * Absolute tablet: flags + buttons + uint16 LE X/Y + relative X/Y + wheel + pan.
  * Android's normal mouse mapper only handles REL_X/Y and accelerates them.
  * A Digitizer application sets INPUT_PROP_POINTER; Tip Switch and In Range
  * provide BTN_TOUCH and BTN_TOOL_PEN, selecting absolute stylus positioning
@@ -222,6 +222,11 @@ static const uint8_t ABSOLUTE_MOUSE_REPORT_DESC[] = {
     0x75, 0x10,       /* Report Size (16) */
     0x95, 0x02,       /* Report Count (2) */
     0x81, 0x02,       /* Input (Data, Variable, Absolute): X/Y */
+    0x15, 0x81,       /* Logical Minimum (-127) */
+    0x25, 0x7F,       /* Logical Maximum (127) */
+    0x75, 0x08,       /* Report Size (8) */
+    0x95, 0x02,       /* Report Count (2) */
+    0x81, 0x06,       /* Input (Data, Variable, Relative): X/Y */
     0x09, 0x38,       /* Usage (Wheel) */
     0x15, 0x81,       /* Logical Minimum (-127) */
     0x25, 0x7F,       /* Logical Maximum (127) */
@@ -514,8 +519,10 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
     uint8_t flags = b->active ? (uint8_t)(range | !!(buttons & 0x07)) : 0;
     uint8_t report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE] = {
         flags, buttons, (uint8_t)x, (uint8_t)(x >> 8),
-        (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)vs, (uint8_t)hs,
+        (uint8_t)y, (uint8_t)(y >> 8), 0, 0, (uint8_t)vs, (uint8_t)hs,
     };
+    int32_t dx = b->have_report_mouse_pos ? b->mouse_x - b->last_report_mouse_x : 0;
+    int32_t dy = b->have_report_mouse_pos ? b->mouse_y - b->last_report_mouse_y : 0;
     /* Android hides the cursor on touch down. evdev drops an unchanged hover
      * after touch up, so explicitly re-enter range at the same coordinates.
      * A changed position already generates an event and must reach older
@@ -523,16 +530,41 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
     if (restore_hover && touch_released && b->active && !buttons && !vs && !hs &&
         !memcmp(report, b->last_absolute_mouse_state, sizeof(b->last_absolute_mouse_state))) {
         report[0] = 0;
+        report[OTG_POINTER_REL_X_OFFSET] = 0;
+        report[OTG_POINTER_REL_Y_OFFSET] = 0;
         if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report, sizeof(report))) {
             LOG_WARN("failed to end hover before restoring mouse cursor\n");
         }
         report[0] = flags;
     }
-    if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report,
-                                sizeof(report))) {
-        LOG_WARN("failed to send absolute mouse report\n");
-    } else if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
-        memcpy(b->last_absolute_mouse_state, report, sizeof(b->last_absolute_mouse_state));
+    bool sent = false;
+    bool first = true;
+    do {
+        const int8_t rel_x = clamp_i8(dx);
+        const int8_t rel_y = clamp_i8(dy);
+        report[OTG_POINTER_REL_X_OFFSET] = (uint8_t)rel_x;
+        report[OTG_POINTER_REL_Y_OFFSET] = (uint8_t)rel_y;
+        if (!first) {
+            report[OTG_POINTER_WHEEL_OFFSET] = 0;
+            report[OTG_POINTER_PAN_OFFSET] = 0;
+        }
+        if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report,
+                                    sizeof(report))) {
+            LOG_WARN("failed to send absolute mouse report\n");
+            break;
+        }
+        sent = true;
+        dx -= rel_x;
+        dy -= rel_y;
+        first = false;
+    } while (dx != 0 || dy != 0);
+    if (sent) {
+        b->last_report_mouse_x = b->mouse_x;
+        b->last_report_mouse_y = b->mouse_y;
+        b->have_report_mouse_pos = true;
+        if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
+            memcpy(b->last_absolute_mouse_state, report, sizeof(b->last_absolute_mouse_state));
+        }
     }
 }
 
@@ -764,6 +796,8 @@ void otg_bridge_set_right_button_action(struct otg_bridge *b,
     }
     if (b->right_button_back_down && action != OTG_RIGHT_BUTTON_BACK) {
         b->right_button_back_down = false;
+        b->mouse_buttons &= (uint8_t)~(1U << 3);
+        if (b->active) send_mouse_state(b, 0, 0);
     }
     b->right_button_action = action;
 }
@@ -844,6 +878,8 @@ void otg_bridge_reset_input(struct otg_bridge *b)
     b->side_swipe_step = 0;
     b->mouse_buttons = 0;
     b->mouse_x = b->mouse_y = 0;
+    b->last_report_mouse_x = b->last_report_mouse_y = 0;
+    b->have_report_mouse_pos = false;
     b->server_x = b->server_y = 0;
     b->active = b->have_mouse_pos = false;
     b->have_server_pos = false;
@@ -938,6 +974,7 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
     b->motion_residual_x = b->motion_residual_y = 0;
     b->active = true;
     b->mouse_buttons = 0;
+    b->have_report_mouse_pos = false;
     if (b->mouse_mode != OTG_MOUSE_RELATIVE) {
         send_mouse_state(b, 0, 0); /* hover at enter position, never click */
     } else {
@@ -961,8 +998,11 @@ void otg_bridge_leave(struct otg_bridge *b)
         b->mouse_y = b->side_swipe_saved_mouse_y;
         b->side_swipe_pending = false;
     }
-    if (b->middle_button_home_down || b->right_button_back_down) {
+    const bool release_back = b->right_button_back_down;
+    if (b->middle_button_home_down || release_back) {
+        if (release_back) b->mouse_buttons &= (uint8_t)~(1U << 3);
         b->middle_button_home_down = b->right_button_back_down = false;
+        if (release_back) send_mouse_state(b, 0, 0);
     }
     if (b->mouse_buttons) {
         /* Never leave a button stuck down on the device. */
@@ -1110,11 +1150,16 @@ void otg_bridge_unlock_tick(struct otg_bridge *b)
 
 void otg_bridge_release_keyboard(struct otg_bridge *b)
 {
+    const bool release_back = b->right_button_back_down;
     b->hid_mods = 0;
     memset(b->keys, 0, sizeof(b->keys));
     memset(b->key_buttons, 0, sizeof(b->key_buttons));
     b->middle_button_home_down = false;
     b->right_button_back_down = false;
+    if (release_back) {
+        b->mouse_buttons &= (uint8_t)~(1U << 3);
+        if (b->active) send_mouse_state(b, 0, 0);
+    }
     send_keyboard_report(b);
 }
 
@@ -1289,7 +1334,9 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     if (button == 3 && b->right_button_action == OTG_RIGHT_BUTTON_BACK) {
         if (b->right_button_back_down != press) {
             b->right_button_back_down = press;
-            if (press) send_navigation_shortcut(b, HID_KEY_BACKSPACE);
+            if (press) b->mouse_buttons |= (uint8_t)(1U << 3); /* HID button 4 -> BTN_SIDE -> Back. */
+            else b->mouse_buttons &= (uint8_t)~(1U << 3);
+            send_mouse_state(b, 0, 0);
         }
         return;
     }
