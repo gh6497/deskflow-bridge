@@ -133,8 +133,11 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
 **默认 `--mouse-mode absolute`**，通过 AOA 注册绝对坐标数位板，不是简单地把普通鼠标
 的 `Input(Relative)` 改成 `Input(Absolute)`：Android 普通鼠标 mapper 只处理 REL_X/Y。
 
-- Application 必须是 **Digitizer (0x0D/0x01)**，在 Linux 中产生 `INPUT_PROP_POINTER`。
-  使用 Pen Application 会变成 `INPUT_PROP_DIRECT`，影响光标和滚轮行为。
+- USB/UHID 绝对指针的顶层 Application 使用 **Digitizer (0x0D/0x01)**，让 Android
+  17 使用绝对坐标的 `TouchInputMapper`。报告保留相对 Wheel/Pan 字段供滚轮使用，不能
+  声明相对 X/Y，否则 Android 会创建 `CursorInputMapper` 并按加速相对位移处理光标。
+  BLE Report Map 再改成 Consumer Control (0x0C/0x01) 并补充兼容字段，兼容旧版
+  `hid-multitouch`。
 - Stylus Physical Collection 中的 **Tip Switch + In Range** 产生 `BTN_TOUCH + BTN_TOOL_PEN`，
   让 Android `TouchInputMapper::dispatchPointerStylus()` 按绝对坐标定位并支持悬停。
   默认保留 Stylus 以兼容旧系统。UHID 可选 `--mouse-mode absolute-mouse`，把该集合改为 Puck，
@@ -157,7 +160,7 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   单独使用 AOA 时触屏点击采用手机自然方向，配置了明确 ADB 目标时可读取旋转。
 - 按钮置于嵌套的 **Pointer Physical Collection** 中，让 Linux 把 Button usages 映射为
   `BTN_LEFT/RIGHT/...`，而不是 `BTN_0/...`；按钮和坐标在同一个输入设备、同一条报告中。
-- 8 字节报告：`[flags][buttons][X LE16][Y LE16][wheel i8][pan i8]`。
+- 10 字节报告：`[flags][buttons][X LE16][Y LE16][padding 2][wheel i8][pan i8]`。
   flags bit0=Tip Switch，bit1=默认工具 In Range，BLE bit2=兼容模式 Stylus In Range。X/Y 逻辑范围 0..32767。
 - 绝对模式默认用虚拟屏幕长边作为两轴的共同缩放基准。`--absolute-per-axis` 兼容分别缩放两轴的
   旧版 Android，分别映射 `[0,width-1]` 与 `[0,height-1]` 到完整 HID 范围。GUI 按设备保存，

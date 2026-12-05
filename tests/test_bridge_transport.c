@@ -10,6 +10,8 @@ static uint16_t last_id,last_size;
 static uint8_t report[OTG_REPORT_MAX_SIZE];
 static uint8_t mouse_report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE];
 static uint8_t touch_report[8];
+static uint8_t mouse_descriptor[256];
+static uint16_t mouse_descriptor_size;
 static int registrations,reports,closes;
 static unsigned unregistrations;
 static uint16_t fail_registration;
@@ -28,6 +30,11 @@ bool aoa_hid_register(struct aoa_hid *a,uint16_t id,const uint8_t *desc,uint16_t
     CHECK(id == AOA_HID_ID_KEYBOARD || id == AOA_HID_ID_MOUSE || id == OTG_HID_ID_TOUCH);
     CHECK(!(a->registered & (1U << id)));
     CHECK(size > 6 && desc[0] == 5);
+    if (id == AOA_HID_ID_MOUSE) {
+        CHECK(size <= sizeof(mouse_descriptor));
+        memcpy(mouse_descriptor, desc, size);
+        mouse_descriptor_size = size;
+    }
     if (id == fail_registration) return false;
     a->registered |= 1U << id;
     ++registrations;
@@ -42,7 +49,8 @@ bool aoa_hid_unregister_all(struct aoa_hid *a)
 bool aoa_hid_send(struct aoa_hid *a,uint16_t id,const uint8_t *data,uint16_t size)
 {
     CHECK(a->registered & (1U << id)); CHECK(size<=sizeof(report));last_id=id;last_size=size;
-    memcpy(report,data,size);reports++;
+    memcpy(report,data,size);
+    reports++;
     if (id == AOA_HID_ID_KEYBOARD) {
         CHECK(size == 8 && keyboard_count < 256);
         memcpy(keyboard_reports[keyboard_count++], data, size);
@@ -69,6 +77,9 @@ static void test_usb_absolute_mouse_lifecycle(enum otg_mouse_mode mode)
     keyboard_count = 0;
     CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, mode));
     CHECK(b.aoa.registered == devices && otg_bridge_ready(&b));
+    CHECK(mouse_descriptor_size > 7 && mouse_descriptor[0] == 5 &&
+          mouse_descriptor[1] == 0x0d && mouse_descriptor[2] == 9 &&
+          mouse_descriptor[3] == 1 && mouse_descriptor[7] == 0x21);
     for (int entry = 0; entry < 3; ++entry) {
         int before = reports;
         otg_bridge_key(&b, 'b', true);

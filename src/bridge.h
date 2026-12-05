@@ -77,8 +77,6 @@ struct otg_bridge {
     bool touch_down;
     uint8_t touch_rotation;
     uint8_t last_absolute_mouse_state[6]; /* range, buttons and X/Y */
-    int32_t last_report_mouse_x, last_report_mouse_y;
-    bool have_report_mouse_pos;
     enum otg_middle_button_action middle_button_action;
     bool middle_button_home_down;
     enum otg_right_button_action right_button_action;

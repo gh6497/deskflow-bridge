@@ -86,7 +86,7 @@ inline void queue_releases(Queue& queue,
     queue.clear();
     if (!can_send) return;
     mouse[OTG_POINTER_BUTTONS_OFFSET] = 0;
-    mouse[OTG_POINTER_REL_X_OFFSET] = mouse[OTG_POINTER_REL_Y_OFFSET] = 0;
+    mouse[OTG_POINTER_PADDING_OFFSET] = mouse[OTG_POINTER_PADDING_OFFSET + 1] = 0;
     mouse[OTG_POINTER_WHEEL_OFFSET] = mouse[OTG_POINTER_PAN_OFFSET] = 0;
     mouse[0] &= 2 | OTG_HID_POINTER_STYLUS_IN_RANGE;
     queue.push({1, {}, false, epoch});

@@ -92,8 +92,8 @@ int main()
     auto button_release = queue.pop();
     CHECK(button_release.id == 2 && button_release.bytes[0] == 2 && button_release.bytes[1] == 0);
     CHECK(button_release.bytes[2] == 123 && button_release.bytes[4] == 234);
-    CHECK(button_release.bytes[OTG_POINTER_REL_X_OFFSET] == 0 &&
-          button_release.bytes[OTG_POINTER_REL_Y_OFFSET] == 0 &&
+    CHECK(button_release.bytes[OTG_POINTER_PADDING_OFFSET] == 0 &&
+          button_release.bytes[OTG_POINTER_PADDING_OFFSET + 1] == 0 &&
           button_release.bytes[OTG_POINTER_WHEEL_OFFSET] == 0 &&
           button_release.bytes[OTG_POINTER_PAN_OFFSET] == 0);
     auto range_release = queue.pop();

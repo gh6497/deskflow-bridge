@@ -215,6 +215,11 @@ static void read_input(df_socket fd, unsigned id, uint8_t report[OTG_REPORT_MAX_
     CHECK(io_read_full(fd, report, size) == 1);
 }
 
+static void read_mouse_input(df_socket fd, uint8_t report[OTG_REPORT_MAX_SIZE])
+{
+    read_input(fd, AOA_HID_ID_MOUSE, report);
+}
+
 static void temporary_mouse_wire(enum otg_mouse_mode mode)
 {
     const bool touch = mode == OTG_MOUSE_ABSOLUTE_TOUCH;
@@ -261,32 +266,32 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
 
         uint8_t report[OTG_REPORT_MAX_SIZE];
         const uint8_t hover_at_origin[OTG_POINTER_REPORT_SIZE] = {2};
-        read_input(fds[1], 2, report);
+        read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
         read_input(fds[1], 1, report);
         const uint16_t wheel_x = (uint16_t)(128U * 32767U / 2339U);
-        read_input(fds[1], 2, report);
+        read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
-            2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 1, 0, 0, 0},
+            2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 0, 0, 0, 0},
             OTG_POINTER_REPORT_SIZE));
-        read_input(fds[1], 2, report);
+        read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
             2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 0, 0, 1, 255},
             OTG_POINTER_REPORT_SIZE));
-        read_input(fds[1], 2, report);
+        read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
-            2, 0, 0, 0, 0, 0, 255, 0, 0, 0}, OTG_POINTER_REPORT_SIZE));
+            2, 0, 0, 0, 0, 0, 0, 0, 0, 0}, OTG_POINTER_REPORT_SIZE));
         if (touch) {
             read_input(fds[1], OTG_HID_ID_TOUCH, report);
             CHECK(report[1] == 1 && report[7] == 1);
-            read_input(fds[1], 2, report);
+            read_mouse_input(fds[1], report);
             CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
             read_input(fds[1], OTG_HID_ID_TOUCH, report);
             CHECK(report[1] == 0 && report[7] == 0);
-            read_input(fds[1], 2, report);
+            read_mouse_input(fds[1], report);
             CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){0},
                           OTG_POINTER_REPORT_SIZE));
-            read_input(fds[1], 2, report);
+            read_mouse_input(fds[1], report);
             CHECK(!memcmp(report, hover_at_origin, sizeof(report)));
         }
         if (touch) {
@@ -294,9 +299,10 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
             CHECK(report[0] == 1 && report[1] == 1 && report[7] == 1);
             CHECK(report[3] == (entry ? 0xff : 0) && report[4] == (entry ? 0x7f : 0));
         }
-        read_input(fds[1], 2, report);
+        read_mouse_input(fds[1], report);
         CHECK(report[0] == (touch ? 2 : 3) && report[1] == (touch ? 0 : 1));
-        read_input(fds[1], touch ? OTG_HID_ID_TOUCH : 2, report);
+        if (touch) read_input(fds[1], OTG_HID_ID_TOUCH, report);
+        else read_mouse_input(fds[1], report);
         if (touch) {
             CHECK(report[1] == 1 && report[7] == 1);
             CHECK(report[3] == (entry ? 0 : 0xff) && report[4] == (entry ? 0 : 0x7f));
@@ -306,9 +312,9 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         } else {
             CHECK(report[0] == 3 && report[1] == 1);
         }
-        read_input(fds[1], 2, report); CHECK(report[0] == 2 && !report[1]);
+        read_mouse_input(fds[1], report); CHECK(report[0] == 2 && !report[1]);
         CHECK(report[4] == 0xff && report[5] == 0x7f);
-        read_input(fds[1], 2, report); CHECK(!report[0] && !report[1]);
+        read_mouse_input(fds[1], report); CHECK(!report[0] && !report[1]);
         CHECK(io_read_full(fds[1], report, 3) == 1 && report[0] == 14 && be16(report + 1) == 2);
         CHECK(!df_socket_wait_timeout(fds[1], 0));
     }
