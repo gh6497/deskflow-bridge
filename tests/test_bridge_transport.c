@@ -79,7 +79,8 @@ static void test_usb_absolute_mouse_lifecycle(enum otg_mouse_mode mode)
     CHECK(b.aoa.registered == devices && otg_bridge_ready(&b));
     CHECK(mouse_descriptor_size > 7 && mouse_descriptor[0] == 5 &&
           mouse_descriptor[1] == 0x0d && mouse_descriptor[2] == 9 &&
-          mouse_descriptor[3] == 1 && mouse_descriptor[7] == 0x21);
+          mouse_descriptor[3] == 1 &&
+          mouse_descriptor[7] == 0x21);
     for (int entry = 0; entry < 3; ++entry) {
         int before = reports;
         otg_bridge_key(&b, 'b', true);
@@ -613,6 +614,38 @@ static void test_absolute_per_axis(void)
     otg_bridge_close(&b);
 }
 
+static void test_touch_pointer_alignment(void)
+{
+    struct otg_bridge b;
+    registrations = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH));
+    otg_bridge_enter(&b, 0, 0, 0);
+    otg_bridge_mouse_move(&b, 1079, 2339);
+    const uint16_t common_x = (uint16_t)(1079U * 32767U / 2339U);
+    CHECK(mouse_report[2] == (uint8_t)common_x && mouse_report[3] == (uint8_t)(common_x >> 8) &&
+          mouse_report[4] == 0xff && mouse_report[5] == 0x7f);
+    otg_bridge_set_absolute_per_axis(&b, true);
+    otg_bridge_mouse_move(&b, 1079, 2339);
+    CHECK(mouse_report[2] == 0xff && mouse_report[3] == 0x7f &&
+          mouse_report[4] == 0xff && mouse_report[5] == 0x7f);
+    otg_bridge_mouse_button(&b, 1, true);
+    CHECK(touch_report[1] == 1 && touch_report[7] == 1 &&
+          touch_report[3] == 0xff && touch_report[4] == 0x7f &&
+          touch_report[5] == 0xff && touch_report[6] == 0x7f);
+    otg_bridge_mouse_button(&b, 1, false);
+    otg_bridge_close(&b);
+}
+
+static void test_legacy_touch_descriptor(void)
+{
+    struct otg_bridge b;
+    registrations = 0;
+    CHECK(!otg_bridge_open_with_options(&b, "mock", 1080, 2340,
+                                        OTG_MOUSE_ABSOLUTE_TOUCH, true));
+    CHECK(mouse_descriptor_size > 7 && mouse_descriptor[7] == 0x20);
+    otg_bridge_close(&b);
+}
+
 static void test_unlock_cursor_tracking(void)
 {
     struct otg_bridge b;
@@ -751,6 +784,8 @@ int main(void)
     test_side_button_swipes();
     test_sensitivity();
     test_absolute_per_axis();
+    test_touch_pointer_alignment();
+    test_legacy_touch_descriptor();
     test_us_symbol_mapping();
     test_keypad();
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_MOUSE);

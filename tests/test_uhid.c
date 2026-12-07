@@ -119,7 +119,7 @@ static void read_create(df_socket fd, unsigned id, enum otg_mouse_mode mode)
         CHECK(desc[1] == (absolute ? 0x0d : 1) && desc[3] == (absolute ? 1 : 2));
         if (absolute) {
             CHECK(size >= 8 && desc[6] == 9);
-            CHECK(desc[7] == (temporary ? 0x21 : 0x20));
+            CHECK(desc[7] == (mode == OTG_MOUSE_ABSOLUTE ? 0x20 : 0x21));
         }
     }
     else if (id == OTG_HID_ID_TOUCH) {

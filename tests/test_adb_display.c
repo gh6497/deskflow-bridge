@@ -27,17 +27,17 @@ static bool wait_sample(struct otg_display_monitor *m, struct otg_display_size *
 static void check_parse(void)
 {
     struct otg_display_sample s;
-    CHECK(otg_display_parse("Physical size: 1080x2400\nOverride size: 720x1600\nSurfaceOrientation: 1\n", &s));
-    CHECK(s.width == 720 && s.height == 1600 && s.rotation == 1);
-    CHECK(otg_display_parse("Physical size: 2400x1080\n  Viewport EXTERNAL: displayId=2, orientation=3\n"
+    CHECK(otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nOverride size: 720x1600\nSurfaceOrientation: 1\n", &s));
+    CHECK(s.width == 720 && s.height == 1600 && s.rotation == 1 && s.legacy_pointer);
+    CHECK(otg_display_parse("OTG_SDK:35\nPhysical size: 2400x1080\n  Viewport EXTERNAL: displayId=2, orientation=3\n"
                             "  Viewport INTERNAL: displayId=0, orientation=0\n", &s));
-    CHECK(s.width == 2400 && s.rotation == 0);
-    CHECK(!otg_display_parse("Physical size: 1080x2400\nViewport EXTERNAL: displayId=1, orientation=1\n", &s));
-    CHECK(!otg_display_parse("Physical size: 1080x2400\nSurfaceOrientation: 4\n", &s));
-    CHECK(!otg_display_parse("Physical size: 0x2400\nSurfaceOrientation: 0\n", &s));
-    CHECK(!otg_display_parse("Physical size: 32768x2400\nSurfaceOrientation: 0\n", &s));
-    CHECK(!otg_display_parse("Physical size: 1080x2400junk\nSurfaceOrientation: 0\n", &s));
-    CHECK(!otg_display_parse("Physical size: 1080x2400\nViewport INTERNAL: displayId=0\nViewport EXTERNAL: displayId=1 orientation=1\n", &s));
+    CHECK(s.width == 2400 && s.rotation == 0 && !s.legacy_pointer);
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nViewport EXTERNAL: displayId=1, orientation=1\n", &s));
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nSurfaceOrientation: 4\n", &s));
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 0x2400\nSurfaceOrientation: 0\n", &s));
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 32768x2400\nSurfaceOrientation: 0\n", &s));
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400junk\nSurfaceOrientation: 0\n", &s));
+    CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nViewport INTERNAL: displayId=0\nViewport EXTERNAL: displayId=1 orientation=1\n", &s));
     bool locked = false;
     CHECK(parse_lock_state("mKeyguardShowing=true\nmShowingLockscreen=true\nmIsShowing=true\n", &locked) && locked);
     CHECK(parse_lock_state("mKeyguardShowing=false\nmShowingLockscreen=false\nmIsShowing=false\n", &locked) && !locked);
@@ -50,7 +50,7 @@ static void check_observe(void)
     struct otg_display_monitor m = {0};
     m.initial_w = 309; m.initial_h = 549; // Rounded 3.5x sensitivity axes.
     struct otg_display_size size;
-    struct otg_display_sample s = {1080, 1920, 0};
+    struct otg_display_sample s = {1080, 1920, 0, false};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 309 && size.virtual_height == 549);
     CHECK(!observe(&m, &s, &size));
@@ -69,11 +69,11 @@ static void check_observe(void)
 
     // Stale portrait settings while already landscape; natural-landscape tablet.
     memset(&m, 0, sizeof(m)); m.initial_w = 540; m.initial_h = 1200;
-    s = (struct otg_display_sample){1080, 2400, 1};
+    s = (struct otg_display_sample){1080, 2400, 1, false};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 1200 && size.virtual_height == 540);
     memset(&m, 0, sizeof(m)); m.initial_w = 540; m.initial_h = 1200;
-    s = (struct otg_display_sample){2400, 1080, 1};
+    s = (struct otg_display_sample){2400, 1080, 1, false};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 540 && size.virtual_height == 1200);
 }
@@ -81,11 +81,12 @@ static void check_observe(void)
 int main(int argc, char **argv)
 {
     if (argc == 5 && !strcmp(argv[1], "-s")) {
-        if (strcmp(argv[3], "shell") || strcmp(argv[4], "wm size; dumpsys input; dumpsys window policy")) return 5;
+        if (strcmp(argv[3], "shell") || strcmp(argv[4], "echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy")) return 5;
         if (!strcmp(argv[2], "slow")) { for (int i = 0; i < 10000; ++i) delay(); return 0; }
-        if (!strcmp(argv[2], "fail")) { puts("Physical size: 1080x2400\nSurfaceOrientation: 1"); return 1; }
+        if (!strcmp(argv[2], "fail")) { puts("OTG_SDK:29\nPhysical size: 1080x2400\nSurfaceOrientation: 1"); return 1; }
         if (!strcmp(argv[2], "overflow")) { for (int i = 0; i < OUTPUT_MAX + 1024; ++i) putchar('x'); return 0; }
         if (strcmp(argv[2], "exact-phone:5555")) return 6; // Never select another transport.
+        puts("OTG_SDK:29");
         puts("Physical size: 1080x2400");
         for (int i = 0; i < 3000; ++i) puts("ignored input diagnostic line");
         puts("Viewport INTERNAL: displayId=0, orientation=1");
@@ -102,7 +103,8 @@ int main(int argc, char **argv)
     otg_display_monitor_destroy(NULL);
     struct otg_display_monitor *success = otg_display_monitor_create(argv[0], "exact-phone:5555", 540, 1200);
     CHECK(success && wait_sample(success, &size));
-    CHECK(size.width == 2400 && size.height == 1080 && size.virtual_width == 1200 && size.virtual_height == 540);
+    CHECK(size.width == 2400 && size.height == 1080 && size.virtual_width == 1200 && size.virtual_height == 540 && size.legacy_pointer);
+    CHECK(otg_display_monitor_legacy_pointer(success));
     otg_display_monitor_destroy(success);
     const char *modes[] = {"slow", "fail", "overflow"};
     for (unsigned i = 0; i < sizeof(modes) / sizeof(*modes); ++i) {

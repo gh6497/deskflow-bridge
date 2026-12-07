@@ -142,12 +142,21 @@ struct otg_bridge {
 int otg_bridge_open(struct otg_bridge *b, const char *serial,
                     int32_t screen_w, int32_t screen_h,
                     enum otg_mouse_mode mouse_mode);
+int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
+                                 int32_t screen_w, int32_t screen_h,
+                                 enum otg_mouse_mode mouse_mode,
+                                 bool absolute_per_axis);
 
 /* Open the bridge with a caller-owned transport (used by Linux BLE). */
 int otg_bridge_open_transport(struct otg_bridge *b,
                               const struct otg_hid_transport_ops *ops,
                               void *ctx, int32_t screen_w, int32_t screen_h,
                               enum otg_mouse_mode mouse_mode);
+int otg_bridge_open_transport_with_options(struct otg_bridge *b,
+                                           const struct otg_hid_transport_ops *ops,
+                                           void *ctx, int32_t screen_w, int32_t screen_h,
+                                           enum otg_mouse_mode mouse_mode,
+                                           bool absolute_per_axis);
 
 void otg_bridge_close(struct otg_bridge *b);
 

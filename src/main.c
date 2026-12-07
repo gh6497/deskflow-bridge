@@ -785,6 +785,8 @@ static int display_poll(app_state *s)
         s->display_size = size;
         s->display_pending = !s->display_touch_only;
     }
+    if (otg_display_monitor_legacy_pointer(s->display))
+        otg_bridge_set_absolute_per_axis(&s->bridge, true);
     if (!s->display_pending || !s->client) return 0;
     size = s->display_size;
     int result = df_client_resize(s->client, size.virtual_width, size.virtual_height);
@@ -1544,7 +1546,9 @@ int main(int argc, char **argv)
 
     /* 1. Open the selected HID transport and register keyboard + pointer. */
     if (strcmp(opts.transport, "usb") == 0) {
-        if (otg_bridge_open(&state.bridge, opts.serial, opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (otg_bridge_open_with_options(&state.bridge, opts.serial, opts.width,
+                                         opts.height, opts.mouse_mode,
+                                         opts.absolute_per_axis) != 0) {
             return 1;
         }
         otg_bridge_set_middle_button_action(&state.bridge, opts.middle_button_action);
@@ -1564,8 +1568,10 @@ int main(int argc, char **argv)
                 opts.clipboard != 0, true, app_stop_requested))
             return g_stop ? 0 : 1;
         otg_uhid_init(&state.uhid_transport, &state.scrcpy.clipboard, opts.mouse_mode);
-        if (otg_bridge_open_transport(&state.bridge, otg_uhid_ops(), &state.uhid_transport,
-                                     opts.width, opts.height, opts.mouse_mode)) {
+        if (otg_bridge_open_transport_with_options(&state.bridge, otg_uhid_ops(),
+                                                   &state.uhid_transport, opts.width,
+                                                   opts.height, opts.mouse_mode,
+                                                   opts.absolute_per_axis)) {
             scrcpy_session_stop(&state.scrcpy);
             return 1;
         }
@@ -1597,8 +1603,9 @@ int main(int argc, char **argv)
             destroy_transport_owner(&state);return 1;
         }
         const struct otg_hid_transport_ops *ops=opts.ble_session ? otg_ble_session_ops() : otg_ble_hid_ops();
-        if (!state.transport_owner || otg_bridge_open_transport(&state.bridge, ops, state.transport_owner,
-                                              opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (!state.transport_owner || otg_bridge_open_transport_with_options(
+                &state.bridge, ops, state.transport_owner, opts.width, opts.height,
+                opts.mouse_mode, opts.absolute_per_axis) != 0) {
             destroy_transport_owner(&state);
             return 1;
         }
@@ -1611,8 +1618,9 @@ int main(int argc, char **argv)
 #elif defined(OTG_HAVE_BLE_WIN)
         state.transport_owner = opts.ble_win_session ?
             otg_ble_win_create_session(opts.ble_peer, opts.ble_win_session) : otg_ble_win_create(opts.ble_peer);
-        if (!state.transport_owner || otg_bridge_open_transport(&state.bridge,
-                otg_ble_win_ops(), state.transport_owner, opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (!state.transport_owner || otg_bridge_open_transport_with_options(
+                &state.bridge, otg_ble_win_ops(), state.transport_owner, opts.width,
+                opts.height, opts.mouse_mode, opts.absolute_per_axis) != 0) {
             destroy_transport_owner(&state);
             return 1;
         }
@@ -1664,10 +1672,12 @@ int main(int argc, char **argv)
         opts.side_button_1_action != OTG_SIDE_BUTTON_NORMAL ||
         opts.side_button_2_action != OTG_SIDE_BUTTON_NORMAL;
     const bool touch_rotation = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH;
-    const bool aoa_touch_monitor = touch_rotation && strcmp(opts.transport, "usb") == 0 &&
-                                   opts.adb_serial && *opts.adb_serial;
+    const bool experimental_pointer = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || touch_rotation;
+    const char *adb_pointer_target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial :
+        (strcmp(opts.transport, "usb") == 0 ? opts.serial : NULL);
+    const bool adb_pointer_monitor = experimental_pointer && adb_pointer_target && *adb_pointer_target;
     const int base_tick_interval = state.transport_owner || uhid ? 1 :
-                                    opts.clipboard || aoa_touch_monitor ? 5 : opts.audio ? 50 :
+                                    opts.clipboard || adb_pointer_monitor ? 5 : opts.audio ? 50 :
                                    opts.unlock_adb_gate ? 5 : 0;
     df_client_callbacks cbs = {
         .on_connected = cb_connected,
@@ -1724,9 +1734,9 @@ int main(int argc, char **argv)
             if (!opts.clipboard) { ret = 1; break; } /* Preserve audio-only startup semantics. */
             clipboard_failed(&state);
         }
-        state.display_touch_only = touch_rotation && !opts.auto_rotate && !state.unlock_adb_gate;
+        state.display_touch_only = experimental_pointer && !opts.auto_rotate && !state.unlock_adb_gate;
         if (((opts.auto_rotate || touch_rotation) && scrcpy_session_started(&state.scrcpy)) ||
-            aoa_touch_monitor || state.unlock_adb_gate) {
+            adb_pointer_monitor || state.unlock_adb_gate) {
             const char *target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial : opts.serial;
             state.display = otg_display_monitor_create(opts.adb_path, target,
                                                        state.bridge.screen_w, state.bridge.screen_h);

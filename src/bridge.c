@@ -262,8 +262,12 @@ static bool register_mouse_report(struct otg_bridge *b)
     }
     uint8_t desc[sizeof(ABSOLUTE_MOUSE_REPORT_DESC)];
     memcpy(desc, ABSOLUTE_MOUSE_REPORT_DESC, sizeof(desc));
-    /* The Physical Collection's Usage changes from Stylus to Puck. */
-    desc[7] = 0x21;
+    /* Older Android uses the Stylus cursor path for experimental absolute
+     * pointer modes. Newer Android uses the Puck path. The compatibility
+     * option is set before HID registration so the phone sees the correct
+     * tool from the start. */
+    if (!b->absolute_per_axis)
+        desc[7] = 0x21;
     if (!b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
                                            desc, sizeof(desc))) return false;
     return b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH ||
@@ -473,10 +477,13 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
     }
 
     /* Modern Android absolute pointers use a common scale based on the long
-     * edge. The older stylus mapper scales each axis separately. */
+     * edge. The older stylus mapper scales each axis separately. Touch reports
+     * below always use the phone's physical axes; this flag controls only the
+     * accompanying pointer report, which has a different Android mapper. */
     const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
-    const int32_t width = b->absolute_per_axis ? b->screen_w : long_edge;
-    const int32_t height = b->absolute_per_axis ? b->screen_h : long_edge;
+    const bool per_axis = b->absolute_per_axis;
+    const int32_t width = per_axis ? b->screen_w : long_edge;
+    const int32_t height = per_axis ? b->screen_h : long_edge;
     uint16_t x = absolute_axis(b->mouse_x, width);
     uint16_t y = absolute_axis(b->mouse_y, height);
     uint8_t buttons = b->active ? b->mouse_buttons : 0;
@@ -538,6 +545,47 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
 static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
 {
     send_mouse_state_with_touch_hover(b, vs, hs, false);
+}
+
+static void log_click_positions(const struct otg_bridge *b, bool press)
+{
+    const char *action = press ? "down" : "up";
+    if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
+        LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mode=relative screen=%dx%d\n",
+                action, b->server_x, b->server_y, b->mouse_x, b->mouse_y,
+                b->screen_w, b->screen_h);
+        return;
+    }
+
+    const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
+    const bool per_axis = b->absolute_per_axis;
+    const int32_t mouse_width = per_axis ? b->screen_w : long_edge;
+    const int32_t mouse_height = per_axis ? b->screen_h : long_edge;
+    const uint16_t mouse_x = absolute_axis(b->mouse_x, mouse_width);
+    const uint16_t mouse_y = absolute_axis(b->mouse_y, mouse_height);
+    if (b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH) {
+        LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mouse-hid=(%u,%u) "
+                "touch-hid=n/a per-axis=%s screen=%dx%d rotation=%u\n", action,
+                b->server_x, b->server_y, b->mouse_x, b->mouse_y, mouse_x,
+                mouse_y, per_axis ? "true" : "false", b->screen_w, b->screen_h,
+                b->touch_rotation);
+        return;
+    }
+
+    uint16_t touch_x = absolute_axis(b->mouse_x, b->screen_w);
+    uint16_t touch_y = absolute_axis(b->mouse_y, b->screen_h);
+    const uint16_t screen_x = touch_x;
+    switch (b->touch_rotation) {
+        case 1: touch_x = HID_ABSOLUTE_MAX - touch_y; touch_y = screen_x; break;
+        case 2: touch_x = HID_ABSOLUTE_MAX - touch_x; touch_y = HID_ABSOLUTE_MAX - touch_y; break;
+        case 3: touch_x = touch_y; touch_y = HID_ABSOLUTE_MAX - screen_x; break;
+    }
+    LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mouse-hid=(%u,%u) "
+            "touch-hid=(%u,%u) per-axis=%s screen=%dx%d rotation=%u\n", action,
+            b->server_x, b->server_y, b->mouse_x, b->mouse_y, mouse_x, mouse_y,
+            touch_x, touch_y,
+            per_axis ? "true" : "false", b->screen_w, b->screen_h,
+            b->touch_rotation);
 }
 
 static void end_pointer(struct otg_bridge *b)
@@ -659,9 +707,10 @@ static bool usb_uses_puck(const struct otg_bridge *b)
         (b->mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH);
 }
 
-int otg_bridge_open(struct otg_bridge *b, const char *serial,
-                    int32_t screen_w, int32_t screen_h,
-                    enum otg_mouse_mode mouse_mode)
+int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
+                                 int32_t screen_w, int32_t screen_h,
+                                 enum otg_mouse_mode mouse_mode,
+                                 bool absolute_per_axis)
 {
     memset(b, 0, sizeof(*b));
     if (screen_w < 1 || screen_w > INT16_MAX ||
@@ -672,6 +721,7 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
+    b->absolute_per_axis = absolute_per_axis;
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -696,10 +746,19 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
     return 0;
 }
 
-int otg_bridge_open_transport(struct otg_bridge *b,
-                              const struct otg_hid_transport_ops *ops,
-                              void *ctx, int32_t screen_w, int32_t screen_h,
-                              enum otg_mouse_mode mouse_mode)
+int otg_bridge_open(struct otg_bridge *b, const char *serial,
+                    int32_t screen_w, int32_t screen_h,
+                    enum otg_mouse_mode mouse_mode)
+{
+    return otg_bridge_open_with_options(b, serial, screen_w, screen_h,
+                                        mouse_mode, false);
+}
+
+int otg_bridge_open_transport_with_options(struct otg_bridge *b,
+                                           const struct otg_hid_transport_ops *ops,
+                                           void *ctx, int32_t screen_w, int32_t screen_h,
+                                           enum otg_mouse_mode mouse_mode,
+                                           bool absolute_per_axis)
 {
     memset(b, 0, sizeof(*b));
     if (!ops || !ops->register_report || !ops->send || !ops->poll ||
@@ -710,6 +769,7 @@ int otg_bridge_open_transport(struct otg_bridge *b,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
+    b->absolute_per_axis = absolute_per_axis;
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -726,6 +786,15 @@ int otg_bridge_open_transport(struct otg_bridge *b,
         return -1;
     }
     return 0;
+}
+
+int otg_bridge_open_transport(struct otg_bridge *b,
+                              const struct otg_hid_transport_ops *ops,
+                              void *ctx, int32_t screen_w, int32_t screen_h,
+                              enum otg_mouse_mode mouse_mode)
+{
+    return otg_bridge_open_transport_with_options(b, ops, ctx, screen_w,
+                                                   screen_h, mouse_mode, false);
 }
 
 void otg_bridge_close(struct otg_bridge *b)
@@ -802,7 +871,10 @@ bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier)
 
 void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled)
 {
+    if (b->absolute_per_axis == enabled) return;
     b->absolute_per_axis = enabled;
+    if (b->active && b->mouse_mode != OTG_MOUSE_RELATIVE)
+        send_mouse_state(b, 0, 0);
 }
 
 void otg_bridge_set_ble_pointer(struct otg_bridge *b)
@@ -950,7 +1022,8 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
         if (!b->unlock_adb_gated) schedule_unlock(b);
         else LOG_DBG("waiting for ADB lock-state result\n");
     }
-    LOG_DBG("enter at %d,%d mask=0x%04x\n", x, y, mask);
+    LOG_DBG("enter server=(%d,%d) mouse=(%d,%d) mask=0x%04x\n", x, y,
+            b->mouse_x, b->mouse_y, mask);
 }
 
 void otg_bridge_leave(struct otg_bridge *b)
@@ -984,7 +1057,8 @@ void otg_bridge_leave(struct otg_bridge *b)
     if (b->have_mouse_pos) {
         /* server_x/server_y are the Deskflow position at the moment the
          * cursor left the screen; mouse_x/mouse_y may be sensitivity-scaled. */
-        LOG_DBG("leave at %d,%d (screen %dx%d)\n", b->server_x, b->server_y,
+        LOG_DBG("leave server=(%d,%d) mouse=(%d,%d) (screen %dx%d)\n",
+                b->server_x, b->server_y, b->mouse_x, b->mouse_y,
                 b->screen_w, b->screen_h);
     } else {
         LOG_DBG("leave (cursor position unknown)\n");
@@ -1288,6 +1362,7 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     if (!b->active || b->unlock_pending) {
         return;
     }
+    if (button == 1) log_click_positions(b, press);
     if (button == 2 && b->middle_button_action == OTG_MIDDLE_BUTTON_HOME) {
         if (b->middle_button_home_down != press) {
             b->middle_button_home_down = press;

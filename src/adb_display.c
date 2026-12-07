@@ -56,9 +56,10 @@ static int field(const char *line, const char *name)
 
 bool otg_display_parse(const char *text, struct otg_display_sample *sample)
 {
-    int w = 0, h = 0, ow = 0, oh = 0, rotation = -1;
+    int w = 0, h = 0, ow = 0, oh = 0, rotation = -1, sdk = -1;
     for (const char *line = text; *line;) {
         const char *p = line;
+        if (!strncmp(p, "OTG_SDK:", 8)) sdk = field(p, "OTG_SDK");
         while (*p == ' ' || *p == '\t') ++p;
         if (!strncmp(p, "Physical size:", 14)) (void)dimensions(p + 14, &w, &h);
         if (!strncmp(p, "Override size:", 14)) (void)dimensions(p + 14, &ow, &oh);
@@ -73,7 +74,7 @@ bool otg_display_parse(const char *text, struct otg_display_sample *sample)
     }
     if (ow && oh) { w = ow; h = oh; }
     if (!w || !h || rotation < 0 || rotation > 3) return false;
-    *sample = (struct otg_display_sample){w, h, rotation};
+    *sample = (struct otg_display_sample){w, h, rotation, sdk >= 1 && sdk <= 29};
     return true;
 }
 
@@ -215,15 +216,15 @@ static bool start_query(struct otg_display_monitor *m)
     HANDLE writer = NULL, null_file = INVALID_HANDLE_VALUE;
     STARTUPINFOW si = {0}; PROCESS_INFORMATION pi = {0};
     bool ok = false;
-    size_t capacity = 2 * (strlen(m->adb) + strlen(m->serial)) + 128;
+    size_t capacity = 2 * (strlen(m->adb) + strlen(m->serial)) + 256;
     char *command = malloc(capacity);
     wchar_t *wide = NULL;
     if (!command) return false;
     char *p = quote_arg(command, m->adb);
     memcpy(p, " -s ", 4); p = quote_arg(p + 4, m->serial);
     strcpy(p, m->prefer_companion
-        ? " shell \"am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy\""
-        : " shell \"wm size; dumpsys input; dumpsys window policy\"");
+        ? " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy\""
+        : " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy\"");
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command, -1, NULL, 0);
     if (!count) goto done;
     wide = malloc((size_t)count * sizeof(*wide));
@@ -258,8 +259,8 @@ done:
         close(output[0]); close(output[1]);
         if (null_file > STDERR_FILENO) close(null_file);
         const char *command = m->prefer_companion
-            ? "am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy"
-            : "wm size; dumpsys input; dumpsys window policy";
+            ? "echo OTG_SDK:$(getprop ro.build.version.sdk); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy"
+            : "echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy";
         execlp(m->adb, m->adb, "-s", m->serial, "shell", command, (char *)NULL);
         _exit(127);
     }
@@ -301,7 +302,7 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
                     struct otg_display_size *out)
 {
     if (!m->have_candidate || s->width != m->candidate.width || s->height != m->candidate.height ||
-        s->rotation != m->candidate.rotation) {
+        s->rotation != m->candidate.rotation || s->legacy_pointer != m->candidate.legacy_pointer) {
         m->candidate = *s; m->have_candidate = true;
         return false;
     }
@@ -317,13 +318,18 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
     if (vh < 1) vh = 1;
     if (vw > 32767 || vh > 32767) return false;
     struct otg_display_size size = s->rotation % 2
-        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation}
-        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation};
+        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation, s->legacy_pointer}
+        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation, s->legacy_pointer};
     if (m->have_published && size.width == m->published.width && size.height == m->published.height &&
         size.virtual_width == m->published.virtual_width && size.virtual_height == m->published.virtual_height &&
-        size.rotation == m->published.rotation) return false;
+        size.rotation == m->published.rotation && size.legacy_pointer == m->published.legacy_pointer) return false;
     m->published = size; m->have_published = true; *out = size;
     return true;
+}
+
+bool otg_display_monitor_legacy_pointer(const struct otg_display_monitor *m)
+{
+    return m && m->have_candidate && m->candidate.legacy_pointer;
 }
 
 struct otg_display_monitor *otg_display_monitor_create(const char *adb, const char *serial, int w, int h)
