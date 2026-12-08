@@ -16,6 +16,7 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -25,6 +26,7 @@
 #define OUTPUT_MAX (256 * 1024)
 #define QUERY_TIMEOUT_MS 3000
 #define QUERY_INTERVAL_MS 1000
+#define API_QUERY_TIMEOUT_MS 3000
 
 static bool dimensions(const char *p, int *w, int *h)
 {
@@ -74,7 +76,7 @@ bool otg_display_parse(const char *text, struct otg_display_sample *sample)
     }
     if (ow && oh) { w = ow; h = oh; }
     if (!w || !h || rotation < 0 || rotation > 3) return false;
-    *sample = (struct otg_display_sample){w, h, rotation, sdk >= 1 && sdk <= 29};
+    *sample = (struct otg_display_sample){w, h, rotation, sdk};
     return true;
 }
 
@@ -209,6 +211,143 @@ static char *quote_arg(char *out, const char *arg)
 }
 #endif
 
+static bool parse_api_value(const char *text, int *api)
+{
+    while (isspace((unsigned char)*text)) ++text;
+    if (!isdigit((unsigned char)*text)) return false;
+    char *end;
+    long value = strtol(text, &end, 10);
+    while (isspace((unsigned char)*end)) ++end;
+    if (*end || value < 1 || value > 32767) return false;
+    *api = (int)value;
+    return true;
+}
+
+bool otg_android_query_api(const char *adb, const char *serial, int *api)
+{
+    if (!adb || !*adb || !serial || !*serial || !api) return false;
+    char output[128] = {0};
+    size_t used = 0;
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES security = {sizeof(security), NULL, TRUE};
+    HANDLE reader = NULL, writer = NULL, null_file = INVALID_HANDLE_VALUE;
+    STARTUPINFOW startup = {0};
+    PROCESS_INFORMATION process = {0};
+    char command[2 * (strlen(adb) + strlen(serial)) + 128];
+    char *end = quote_arg(command, adb);
+    memcpy(end, " -s ", 5); end += 5;
+    end = quote_arg(end, serial);
+    const char *suffix = " shell getprop ro.build.version.sdk";
+    const size_t suffix_size = strlen(suffix);
+    memcpy(end, suffix, suffix_size + 1);
+    int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                          command, -1, NULL, 0);
+    wchar_t *wide = NULL;
+    bool success = false;
+    if (!wide_length) goto windows_done;
+    wide = malloc((size_t)wide_length * sizeof(*wide));
+    if (!wide || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                      command, -1, wide, wide_length)) goto windows_done;
+    if (!CreatePipe(&reader, &writer, &security, 0) ||
+        !SetHandleInformation(reader, HANDLE_FLAG_INHERIT, 0)) goto windows_done;
+    null_file = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, &security,
+                            OPEN_EXISTING, 0, NULL);
+    if (null_file == INVALID_HANDLE_VALUE) goto windows_done;
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = startup.hStdError = null_file;
+    startup.hStdOutput = writer;
+    if (!CreateProcessW(NULL, wide, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL,
+                        NULL, &startup, &process)) goto windows_done;
+    CloseHandle(writer); writer = NULL;
+    CloseHandle(null_file); null_file = INVALID_HANDLE_VALUE;
+    const ULONGLONG deadline = GetTickCount64() + API_QUERY_TIMEOUT_MS;
+    for (;;) {
+        DWORD available = 0;
+        if (PeekNamedPipe(reader, NULL, 0, NULL, &available, NULL) && available) {
+            DWORD count = 0;
+            const DWORD capacity = (DWORD)(sizeof(output) - 1 - used);
+            if (capacity && ReadFile(reader, output + used,
+                                     available < capacity ? available : capacity,
+                                     &count, NULL) && count) {
+                used += count;
+                output[used] = 0;
+            }
+        }
+        if (WaitForSingleObject(process.hProcess, 0) == WAIT_OBJECT_0) {
+            DWORD count = 0;
+            const DWORD capacity = (DWORD)(sizeof(output) - 1 - used);
+            if (capacity) ReadFile(reader, output + used, capacity, &count, NULL);
+            if (count) { used += count; output[used] = 0; }
+            DWORD exit_code = 1;
+            success = GetExitCodeProcess(process.hProcess, &exit_code) && exit_code == 0;
+            break;
+        }
+        if (GetTickCount64() >= deadline) {
+            TerminateProcess(process.hProcess, 1);
+            WaitForSingleObject(process.hProcess, 1000);
+            break;
+        }
+        Sleep(10);
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+windows_done:
+    if (writer) CloseHandle(writer);
+    if (null_file != INVALID_HANDLE_VALUE) CloseHandle(null_file);
+    if (reader) CloseHandle(reader);
+    free(wide);
+    return success && parse_api_value(output, api);
+#else
+    int output_pipe[2];
+    if (pipe(output_pipe)) return false;
+    if (fcntl(output_pipe[0], F_SETFL, O_NONBLOCK) < 0) {
+        close(output_pipe[0]); close(output_pipe[1]); return false;
+    }
+    const pid_t pid = fork();
+    if (pid == 0) {
+        int null_file = open("/dev/null", O_RDWR);
+        if (null_file < 0 || dup2(output_pipe[1], STDOUT_FILENO) < 0 ||
+            dup2(null_file, STDIN_FILENO) < 0 || dup2(null_file, STDERR_FILENO) < 0) _exit(127);
+        close(output_pipe[0]); close(output_pipe[1]);
+        if (null_file > STDERR_FILENO) close(null_file);
+        execlp(adb, adb, "-s", serial, "shell", "getprop",
+               "ro.build.version.sdk", (char *)NULL);
+        _exit(127);
+    }
+    close(output_pipe[1]);
+    if (pid < 0) { close(output_pipe[0]); return false; }
+    bool success = false;
+    int status = 0;
+    const uint64_t deadline = now_ms() + API_QUERY_TIMEOUT_MS;
+    for (;;) {
+        ssize_t count;
+        do { count = read(output_pipe[0], output + used, sizeof(output) - 1 - used); }
+        while (count < 0 && errno == EINTR);
+        if (count > 0) used += (size_t)count;
+        const pid_t result = waitpid(pid, &status, WNOHANG);
+        if (result == pid) { success = WIFEXITED(status) && WEXITSTATUS(status) == 0; break; }
+        if (result < 0 && errno != EINTR) break;
+        if (now_ms() >= deadline) {
+            (void)kill(pid, SIGKILL);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            break;
+        }
+        struct pollfd waiter = {output_pipe[0], POLLIN, 0};
+        (void)poll(&waiter, 1, 10);
+    }
+    for (;;) {
+        const ssize_t count = read(output_pipe[0], output + used, sizeof(output) - 1 - used);
+        if (count <= 0) break;
+        used += (size_t)count;
+    }
+    close(output_pipe[0]);
+    output[used] = 0;
+    return success && parse_api_value(output, api);
+#endif
+}
+
 static bool start_query(struct otg_display_monitor *m)
 {
 #ifdef _WIN32
@@ -302,7 +441,7 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
                     struct otg_display_size *out)
 {
     if (!m->have_candidate || s->width != m->candidate.width || s->height != m->candidate.height ||
-        s->rotation != m->candidate.rotation || s->legacy_pointer != m->candidate.legacy_pointer) {
+        s->rotation != m->candidate.rotation || s->android_api != m->candidate.android_api) {
         m->candidate = *s; m->have_candidate = true;
         return false;
     }
@@ -318,18 +457,13 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
     if (vh < 1) vh = 1;
     if (vw > 32767 || vh > 32767) return false;
     struct otg_display_size size = s->rotation % 2
-        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation, s->legacy_pointer}
-        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation, s->legacy_pointer};
+        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation, s->android_api}
+        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation, s->android_api};
     if (m->have_published && size.width == m->published.width && size.height == m->published.height &&
         size.virtual_width == m->published.virtual_width && size.virtual_height == m->published.virtual_height &&
-        size.rotation == m->published.rotation && size.legacy_pointer == m->published.legacy_pointer) return false;
+        size.rotation == m->published.rotation && size.android_api == m->published.android_api) return false;
     m->published = size; m->have_published = true; *out = size;
     return true;
-}
-
-bool otg_display_monitor_legacy_pointer(const struct otg_display_monitor *m)
-{
-    return m && m->have_candidate && m->candidate.legacy_pointer;
 }
 
 struct otg_display_monitor *otg_display_monitor_create(const char *adb, const char *serial, int w, int h)

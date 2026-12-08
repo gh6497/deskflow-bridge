@@ -10,7 +10,7 @@
 
 - Linux 常驻服务默认通过共享定向路径开启多机。核验脚本将已知含上游修复的参考二进制与 `/proc/PID/exe` 比对，把本次系统总线 ID 和 `org.bluez` 唯一所有者记在 `/run`。服务校验该记录，所有者变化即结束。旧版单机模式不再作为 GUI 连接方式。
 - `ble_directed.inc` 按在线 Device1 地址、对象路径和 HCI peripheral 链路核对路由。每个目标各有键盘、鼠标和触屏 FD、输入值、LED、暂停状态与连接代次。重连后先对该手机发送三份释放报告，再接收新输入。BlueZ 对已配对手机保留 CCC 而不重建 FD 时，该手机会停在等待订阅状态。
-- `ble_multi_session.inc` 通过带仅 BLE 门控的 v2 接入操作一次性预留地址和屏幕名。GUI 核对 `directed` 与 `bleOnly`，所有会话共用一次共享服务授权。GUI 会按需启动服务并为每台手机运行 `deskflow-bridge --transport ble --ble-session --ble-directed-session --adapter hci0 --ble-legacy-handles --ble-peer MAC --name SCREEN`。低句柄与服务保持一致。`--absolute-per-axis` 只需加在需要的桥接上。监督器在验证适配器已切换到仅 BLE 后降权启动服务，最后一个客户端退出后恢复。GUI 在首次接入前取消时，监督器处理启动管道 EOF 并恢复适配器。
+- `ble_multi_session.inc` 通过带仅 BLE 门控的 v2 接入操作一次性预留地址和屏幕名。GUI 核对 `directed` 与 `bleOnly`，所有会话共用一次共享服务授权。GUI 会按需启动服务并为每台手机运行 `deskflow-bridge --transport ble --ble-session --ble-directed-session --adapter hci0 --ble-legacy-handles --ble-peer MAC --name SCREEN`。低句柄与服务保持一致。Android pointer profile 作为每个桥接会话的独立设置传递。监督器在验证适配器已切换到仅 BLE 后降权启动服务，最后一个客户端退出后恢复。GUI 在首次接入前取消时，监督器处理启动管道 EOF 并恢复适配器。
 - 私有总线回归使用真实传递的通知 FD，覆盖隔离、掉线、重新订阅、先释放再恢复。真实 Unix socket/fork 回归验证双客户端共享服务、地址和屏幕名冲突、EOF 后另一路继续和最后退出。交接基线包含 BlueZ 双订阅分发函数实验。新版触屏布局仍待 K20 Pro 和 R17 真机验收。
 
 - 控制器接入第一台手机时可能停用用于接入的可连接广播，BlueZ 的 `ActiveInstances` 仍可能计入该登记。双机服务观察到 LE peripheral 链路变化而且还有空位时，异步重新登记自身的广播。日志 `BLE advertisement re-registered for another connection` 确认 BlueZ 已接受登记。私有 D-Bus 回归验证登记、失败重试、键鼠报告继续投递和会话退出清理。
@@ -43,7 +43,7 @@
 
 - **Redmi K20 Pro** 已在 AX210 和 BlueZ 5.72 上完成单机 BLE 键鼠、切屏和重连测试。保留这一组合用于单机回归和双机对照。[既有 Linux BLE 交接](LINUX_BLE_HANDOVER.md)
 - **OPPO R17（Android 10）** 在双模下曾只建经典蓝牙 ACL。切换仅 BLE 后可建立加密 LE，但原布局没有成功订阅键鼠。旧版 Android 会截断用于 CCCD 查找的 16 位句柄，R17 抓包中出现对 `0x000B` 的写入。`d997011` 的 `--ble-legacy-handles` 使用 `0x0040..0x0051`，配合仅 BLE 模式已通过双订阅和 Deskflow 键鼠真机测试。[低句柄兼容记录](LINUX_BLE_HANDOVER.md#旧版-android-hid-兼容选项)
-- **共享布局**由同一 GATT 服务注册。首轮可用低句柄布局尝试两台手机，以满足 R17，需验证 K20 Pro 也能在这个布局下订阅。R17 另需 `--absolute-per-axis` 才能让指针到达全屏边缘。`42aeec1` 已通过 USB AOA 和 BLE 真机对照，坐标选项可按桥接会话设置，HID 描述符保持一致。真实设备重连时若缺订阅，关开 R17 的蓝牙曾有效。
+- **共享布局**由同一 GATT 服务注册。首轮可用低句柄布局尝试两台手机，以满足 R17，需验证 K20 Pro 也能在这个布局下订阅。R17 使用 `legacy-pointer` profile 才能让指针到达全屏边缘。`42aeec1` 已通过 USB AOA 和 BLE 真机对照，坐标选项可按桥接会话设置，HID 描述符保持一致。真实设备重连时若缺订阅，关开 R17 的蓝牙曾有效。
 
 ## 实施顺序和验收标准
 

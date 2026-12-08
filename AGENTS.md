@@ -162,10 +162,11 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   `BTN_LEFT/RIGHT/...`，而不是 `BTN_0/...`；按钮和坐标在同一个输入设备、同一条报告中。
 - 10 字节报告：`[flags][buttons][X LE16][Y LE16][padding 2][wheel i8][pan i8]`。
   flags bit0=Tip Switch，bit1=默认工具 In Range，BLE bit2=兼容模式 Stylus In Range。X/Y 逻辑范围 0..32767。
-- 绝对模式默认用虚拟屏幕长边作为两轴的共同缩放基准。`--absolute-per-axis` 兼容分别缩放两轴的
-  旧版 Android，分别映射 `[0,width-1]` 与 `[0,height-1]` 到完整 HID 范围。GUI 按设备保存，
-  Windows BLE resume 末尾的可选 `per-axis` 同步此设置，旧命令默认采用共同缩放。
-  BLE 同时选择 Stylus 悬停，因为 Android 10 把 Puck 坐标转换成带加速的相对位移。两种 BLE 模式共用描述符，
+- 绝对模式默认用虚拟屏幕长边作为两轴的共同缩放基准。Android 指针配置由 `--android-profile auto|legacy-pointer|standard-pointer`
+  选择，GUI 按设备保存。自动模式在有 ADB 目标时读取 `ro.build.version.sdk`，API 1～29 使用旧版 profile，
+  采用逐轴缩放和 Stylus 悬停；API 30 及更高版本使用标准 profile，采用共同缩放和 Puck 悬停。没有 ADB 时使用标准 profile。
+  profile 由 `src/android_compat.c` 的 API 范围表解析，后续 Android 版本可以增加独立范围和特性集合。
+  BLE resume/attach 传递 profile 名称，BLE 描述符共用两种悬停工具，单个会话可以改变 profile。
   切换单个设备的选项不重注册 GATT。按键、滚轮报告携带当前位置，下一条报告可恢复丢失的一次移动。
   2026-11-24 在 Android 10 的 OPPO R17 对照验证。1080×2340 竖屏下，默认横向右端只到约 x=498，
   开启兼容选项后 USB AOA 和 Linux 仅 BLE 均到达 x≈1080、y≈2340，以手机 InputReader 坐标确认。

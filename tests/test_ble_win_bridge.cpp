@@ -114,7 +114,10 @@ int main()
     CHECK(f.queue.pop().bytes == (std::array<uint8_t, OTG_REPORT_MAX_SIZE>{}));
     CHECK(f.queue.pop().bytes[0] == 0);
 
-    otg_bridge_set_absolute_per_axis(&bridge, true);
+    const struct otg_android_pointer_features legacy = {
+        OTG_ANDROID_AXIS_PER_AXIS, OTG_ANDROID_HOVER_STYLUS
+    };
+    otg_bridge_set_android_features(&bridge, &legacy);
     otg_bridge_enter(&bridge, 810, 660, 0);
     const auto pen = f.queue.pop();
     CHECK(pen.id == AOA_HID_ID_MOUSE && pen.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE);

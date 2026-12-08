@@ -273,6 +273,9 @@ void MainWindow::retranslateUi()
     if (absoluteMouse >= 0) m_mouseMode->setItemText(absoluteMouse, qtTrId("otg.mouse.absolute_mouse"));
     const int absoluteTouch = m_mouseMode->findData("absolute-touch");
     if (absoluteTouch >= 0) m_mouseMode->setItemText(absoluteTouch, qtTrId("otg.mouse.absolute_touch"));
+    m_androidProfile->setItemText(0, qtTrId("otg.android_profile.auto"));
+    m_androidProfile->setItemText(1, qtTrId("otg.android_profile.legacy"));
+    m_androidProfile->setItemText(2, qtTrId("otg.android_profile.standard"));
     m_middleButtonAction->setItemText(0, qtTrId("otg.middle_button.normal"));
     m_middleButtonAction->setItemText(1, qtTrId("otg.middle_button.home"));
     m_rightButtonAction->setItemText(0, qtTrId("otg.right_button.normal"));
@@ -790,6 +793,14 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     m_mouseMode->addItem(qtTrId("otg.mouse.relative"), "relative");
     addTranslatedRow(featuresForm, "otg.label.mouse_mode", m_mouseMode);
 
+    m_androidProfile = new NoWheelWidget<QComboBox>;
+    m_androidProfile->setObjectName("androidProfile");
+    m_androidProfile->addItem(qtTrId("otg.android_profile.auto"), "auto");
+    m_androidProfile->addItem(qtTrId("otg.android_profile.legacy"), "legacy-pointer");
+    m_androidProfile->addItem(qtTrId("otg.android_profile.standard"), "standard-pointer");
+    setTranslatedProperty(m_androidProfile, "toolTip", "otg.android_profile.tooltip");
+    addTranslatedRow(featuresForm, "otg.label.android_profile", m_androidProfile);
+
     m_middleButtonAction = new NoWheelWidget<QComboBox>;
     m_middleButtonAction->setObjectName("middleButtonAction");
     m_middleButtonAction->addItem(qtTrId("otg.middle_button.normal"), "normal");
@@ -827,11 +838,6 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     m_sideSwipeDistance->setSuffix(QStringLiteral(" %"));
     setTranslatedProperty(m_sideSwipeDistance, "toolTip", "otg.side_swipe_distance.tooltip");
     addTranslatedRow(featuresForm, "otg.label.side_swipe_distance", m_sideSwipeDistance);
-
-    m_absolutePerAxis = translated(new QCheckBox, "text", "otg.mouse.per_axis");
-    m_absolutePerAxis->setObjectName("absolutePerAxis");
-    setTranslatedProperty(m_absolutePerAxis, "toolTip", "otg.mouse.per_axis_hint");
-    featuresForm->addRow(m_absolutePerAxis);
 
     formLayout->addWidget(featuresBox);
 
@@ -1150,7 +1156,8 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     m_tlsFingerprint->setText(settings.value("tlsFingerprint").toString());
     m_tlsFingerprintFile->setText(settings.value("tlsFingerprintFile").toString());
     m_mouseMode->setCurrentIndex(qMax(0, m_mouseMode->findData(settings.value("mouseMode", "absolute"))));
-    m_absolutePerAxis->setChecked(settings.value("absolutePerAxis", false).toBool());
+    m_androidProfile->setCurrentIndex(qMax(0, m_androidProfile->findData(
+        settings.value("androidProfile", "auto"))));
     m_middleButtonAction->setCurrentIndex(qMax(0, m_middleButtonAction->findData(
         settings.value("middleButtonAction", "home"))));
     m_rightButtonAction->setCurrentIndex(qMax(0, m_rightButtonAction->findData(
@@ -1271,9 +1278,9 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
     connect(m_uhidUsbSerial, &QLineEdit::textChanged, this, targetChanged);
     connect(m_uhidWirelessTarget, &QLineEdit::textChanged, this, targetChanged);
     connect(m_adb, &QLineEdit::textChanged, this, &MainWindow::updateEnabled);
-    connect(m_absolutePerAxis, &QCheckBox::toggled, this, [this] {
+    connect(m_androidProfile, &QComboBox::currentIndexChanged, this, [this] {
         if (!m_loadingDevice) { storeDevice(); persistDevices(); }
-        updateVirtualSize();
+        updateEnabled();
     });
     connect(m_bleAutoAttach, &QCheckBox::toggled, this, [this](bool enabled) {
         if (m_loadingDevice) return;
@@ -1902,7 +1909,7 @@ void MainWindow::addDevice()
         profile["autoRotate"] = false;
         profile["bleIdentity"] = "";
         profile["bleAutoAttach"] = true;
-        profile["absolutePerAxis"] = false;
+        profile["androidProfile"] = "auto";
         profile["autoConnect"] = false;
         profile["uhidUsbAutoConnect"] = false;
         profile["unlockEnabled"] = false;
@@ -2041,6 +2048,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
     options.serial = profile.value("serial").toString();
     options.adbSerial = profileAdbTarget(profile);
     options.adbEnabled = profile.value("adbEnabled", false).toBool();
+    options.androidApiDetection = options.adbEnabled;
     options.transport = profile.value("transport", "usb").toString();
     if (options.transport == "uhid") options.adbEnabled = true;
 #ifdef OTG_GUI_HAVE_AUDIO
@@ -2056,7 +2064,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
         options.adbEnabled && (options.transport == "uhid" || options.audio || options.clipboard) &&
         profile.value("autoRotate", false).toBool();
     options.mouseMode = options.transport == "ble" ? "absolute-touch" : profile.value("mouseMode", "absolute").toString();
-    options.absolutePerAxis = options.mouseMode != "relative" && profile.value("absolutePerAxis", false).toBool();
+    options.androidProfile = profile.value("androidProfile", "auto").toString();
     options.middleButtonAction = profile.value("middleButtonAction", "home").toString();
     options.rightButtonAction = profile.value("rightButtonAction", "back").toString();
     options.sideButton1Action = profile.value("sideButton1Action", "swipe-up").toString();
@@ -2433,7 +2441,6 @@ void MainWindow::updateVirtualSize()
     const bool absolute = m_mouseMode->currentData() != "relative";
     m_sensitivity->setEnabled(absolute);
     m_motionMultiplier->setEnabled(absolute);
-    m_absolutePerAxis->setEnabled(absolute);
     const auto size = virtualScreenSize();
     m_virtualSize->setText(QString("%1 × %2%3").arg(size.width()).arg(size.height()).arg(
         absolute ? qtTrId("otg.size.absolute_note") : qtTrId("otg.size.relative_note")));
@@ -2971,8 +2978,8 @@ QVariantMap MainWindow::deviceProfile() const
             {"sensitivityMultiplier", m_sensitivity->value()},
             {"motionMultiplier", m_motionMultiplier->value()},
             {"phone", m_phone->text()},
-                {"mouseMode", m_mouseMode->currentData()}, {"audio", m_audio->isChecked()},
-                {"absolutePerAxis", m_absolutePerAxis->isChecked()},
+                {"mouseMode", m_mouseMode->currentData()}, {"androidProfile", m_androidProfile->currentData()},
+                {"audio", m_audio->isChecked()},
                 {"audioGainDb", m_audioGain->value()},
                   {"middleButtonAction", m_middleButtonAction->currentData()},
                   {"rightButtonAction", m_rightButtonAction->currentData()},
@@ -3015,7 +3022,8 @@ void MainWindow::applyDeviceProfile(const QVariantMap &profile)
     m_autoConnectEnabled->setChecked(profile.value("autoConnect", false).toBool());
     m_uhidAutoConnectEnabled->setChecked(profile.value("uhidUsbAutoConnect", false).toBool());
     m_mouseMode->setCurrentIndex(qMax(0, m_mouseMode->findData(profile.value("mouseMode", "absolute"))));
-    m_absolutePerAxis->setChecked(profile.value("absolutePerAxis", false).toBool());
+    m_androidProfile->setCurrentIndex(qMax(0, m_androidProfile->findData(
+        profile.value("androidProfile", "auto"))));
     m_middleButtonAction->setCurrentIndex(qMax(0, m_middleButtonAction->findData(
         profile.value("middleButtonAction", "home"))));
     m_rightButtonAction->setCurrentIndex(qMax(0, m_rightButtonAction->findData(
@@ -3116,7 +3124,7 @@ void MainWindow::saveSettings()
     settings.setValue("height", size.height());
     settings.setValue("phone", m_phone->text());
     settings.setValue("mouseMode", m_mouseMode->currentData());
-    settings.setValue("absolutePerAxis", m_absolutePerAxis->isChecked());
+    settings.setValue("androidProfile", m_androidProfile->currentData());
     settings.setValue("middleButtonAction", m_middleButtonAction->currentData());
     settings.setValue("rightButtonAction", m_rightButtonAction->currentData());
     settings.setValue("sideButton1Action", m_sideButton1Action->currentData());

@@ -434,8 +434,10 @@ int main(int argc, char **argv)
         if (ble && (args.contains("--serial") ||
                     args.value(args.indexOf("--mouse-mode") + 1) != "absolute-touch")) return 9;
         if (ble && args.contains("--ble-peer") && args.value(args.indexOf("--ble-peer") + 1).isEmpty()) return 9;
-        if (ble && qEnvironmentVariableIsSet("OTG_TEST_EXPECT_PER_AXIS") &&
-            !args.contains("--absolute-per-axis")) return 9;
+        if (ble && qEnvironmentVariableIsSet("OTG_TEST_EXPECT_ANDROID_PROFILE") &&
+            (!args.contains("--android-profile") ||
+             args.value(args.indexOf("--android-profile") + 1) !=
+                 qEnvironmentVariable("OTG_TEST_EXPECT_ANDROID_PROFILE"))) return 9;
         const auto bleMode = qEnvironmentVariable("OTG_TEST_BLE_STATUS");
         if (ble && args.contains("--ble-legacy-handles") != (bleMode == "legacy" || bleMode == "directed-legacy")) return 9;
         if (ble && args.contains("--ble-directed-session") != (bleMode == "directed" || bleMode == "directed-legacy")) return 9;

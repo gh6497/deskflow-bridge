@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "android_compat.h"
 #include "aoa_hid.h"
 
 /*
@@ -72,7 +73,7 @@ struct otg_bridge {
 
     /* mouse state */
     enum otg_mouse_mode mouse_mode;
-    bool absolute_per_axis;
+    struct otg_android_pointer_features android_features;
     bool ble_pointer;
     bool touch_down;
     uint8_t touch_rotation;
@@ -145,7 +146,7 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
 int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
                                  int32_t screen_w, int32_t screen_h,
                                  enum otg_mouse_mode mouse_mode,
-                                 bool absolute_per_axis);
+                                 const struct otg_android_pointer_features *features);
 
 /* Open the bridge with a caller-owned transport (used by Linux BLE). */
 int otg_bridge_open_transport(struct otg_bridge *b,
@@ -156,7 +157,7 @@ int otg_bridge_open_transport_with_options(struct otg_bridge *b,
                                            const struct otg_hid_transport_ops *ops,
                                            void *ctx, int32_t screen_w, int32_t screen_h,
                                            enum otg_mouse_mode mouse_mode,
-                                           bool absolute_per_axis);
+                                           const struct otg_android_pointer_features *features);
 
 void otg_bridge_close(struct otg_bridge *b);
 
@@ -189,8 +190,11 @@ void otg_bridge_set_side_button_action(struct otg_bridge *b, uint8_t button,
 void otg_bridge_set_side_swipe_distance(struct otg_bridge *b, uint8_t percent);
 /* Configure absolute-mode motion scaling. Must be set while the bridge is idle. */
 bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier);
-/* Match both display edges on hosts that scale the absolute axes separately. */
-void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled);
+/* Apply a resolved Android compatibility profile. HID descriptors must already
+ * match this profile for USB/UHID. BLE descriptors contain both hover tools,
+ * so the profile can also change while the provider is parked. */
+void otg_bridge_set_android_features(struct otg_bridge *b,
+                                     const struct otg_android_pointer_features *features);
 /* The BLE report map can select the pen tool for legacy absolute positioning. */
 void otg_bridge_set_ble_pointer(struct otg_bridge *b);
 void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y);

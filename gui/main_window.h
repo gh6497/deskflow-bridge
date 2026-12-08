@@ -172,9 +172,9 @@ private:
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_trayDisconnect = nullptr;
     QWidget *m_form;
-    QComboBox *m_mouseMode, *m_middleButtonAction, *m_rightButtonAction,
+    QComboBox *m_mouseMode, *m_androidProfile, *m_middleButtonAction, *m_rightButtonAction,
               *m_sideButton1Action, *m_sideButton2Action;
-    QCheckBox *m_unlockEnabled, *m_unlockWithSpace, *m_absolutePerAxis;
+    QCheckBox *m_unlockEnabled, *m_unlockWithSpace;
     QLineEdit *m_unlockPin;
     QCheckBox *m_adbEnabled;
     QLabel *m_adbStatus;

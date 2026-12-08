@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "session.h"
+#include "android_compat.h"
 #include "audio_gain.h"
 #include "device_info.h"
 #include "process_utils.h"
@@ -209,11 +210,6 @@ static bool adbRequested(const ConnectionOptions &options)
     return options.transport == "uhid" || options.audio || options.clipboard || options.unlockAdb;
 }
 
-static bool adbRequired(const ConnectionOptions &options)
-{
-    return options.adbEnabled && adbRequested(options);
-}
-
 static QString adbTarget(const ConnectionOptions &options)
 {
     if (!options.adbSerial.trimmed().isEmpty()) return options.adbSerial.trimmed();
@@ -224,17 +220,32 @@ static QString adbTarget(const ConnectionOptions &options)
 #endif
 }
 
+static bool androidApiQueryRequested(const ConnectionOptions &options)
+{
+    const bool implicitUsbTarget = options.androidApiDetection && options.transport == "usb" &&
+        !options.serial.trimmed().isEmpty();
+    return options.androidApiDetection && options.androidProfile == OTG_ANDROID_PROFILE_AUTO &&
+        options.adbEnabled &&
+        !options.adb.isEmpty() &&
+        (!options.adbSerial.trimmed().isEmpty() || implicitUsbTarget);
+}
+
+static bool adbRequired(const ConnectionOptions &options)
+{
+    return options.adbEnabled && adbRequested(options);
+}
+
 static QStringList fixedBleSettings(const ConnectionOptions &options)
 {
     QStringList settings;
     if (!options.windowsBleToken.isEmpty()) settings << "multi" << options.windowsBleToken;
     if (options.tls)
         settings << "tls" << options.tlsCertificate << options.tlsFingerprint << options.tlsFingerprintFile;
-    if (!adbRequired(options)) return settings;
+    if (!adbRequired(options) && !androidApiQueryRequested(options)) return settings;
     /* Windows BLE keeps the provider alive between sessions.  Every value
      * consumed by the bridge's ADB path must therefore invalidate a retained
      * provider; otherwise a later session silently reuses the old target. */
-    return settings + QStringList{options.adb, options.adbSerial, options.scrcpyServer, options.scrcpyVersion,
+    return settings + QStringList{options.adb, adbTarget(options), options.scrcpyServer, options.scrcpyVersion,
             options.audio ? QStringLiteral("audio") : QStringLiteral("no-audio"),
             options.audio ? QString::number(options.audioGainDb) : QString(),
             options.clipboard ? QStringLiteral("clipboard") : QStringLiteral("no-clipboard"),
@@ -277,8 +288,10 @@ static const char *connectionOptionsError(const ConnectionOptions &options)
         return "otg.error.mouse_mode";
     if (ble && options.mouseMode != "absolute" && options.mouseMode != "absolute-touch")
         return "otg.error.ble_mouse_mode";
-    if (options.mouseMode == "relative" && options.absolutePerAxis)
-        return "otg.error.relative_per_axis";
+    if (options.androidProfile != OTG_ANDROID_PROFILE_AUTO &&
+        options.androidProfile != OTG_ANDROID_PROFILE_LEGACY_POINTER &&
+        options.androidProfile != OTG_ANDROID_PROFILE_STANDARD_POINTER)
+        return "otg.error.android_profile";
     if (options.middleButtonAction != "normal" && options.middleButtonAction != "home")
         return "otg.error.middle_button_action";
     if (options.rightButtonAction != "normal" && options.rightButtonAction != "back")
@@ -678,11 +691,10 @@ static QByteArray bleSettingsCommand(const QString &command, const ConnectionOpt
     QStringList fields{command, options.manageServer ? QStringLiteral("127.0.0.1") : options.host,
         QString::number(options.port), options.phone, QString::number(options.width), QString::number(options.height),
         options.middleButtonAction, options.rightButtonAction, options.sideButton1Action, options.sideButton2Action,
-        QString::number(options.sideSwipeDistancePercent), QString::number(qRound(options.motionMultiplier * 100))};
-    if (options.absolutePerAxis) fields << QStringLiteral("per-axis");
+        QString::number(options.sideSwipeDistancePercent), QString::number(qRound(options.motionMultiplier * 100)),
+        options.androidProfile};
     if (sendAdbSettings) {
-        if (!options.absolutePerAxis) fields << QStringLiteral("common-axis");
-        const bool needsAdb = adbRequired(options);
+        const bool needsAdb = adbRequired(options) || androidApiQueryRequested(options);
         const bool usesScrcpy = options.audio || options.clipboard;
         const auto hex = [](const QString &value) { return QString::fromLatin1(value.toUtf8().toHex()); };
         fields << (options.audio ? QString::number(options.audioGainDb) : QStringLiteral("off"))
@@ -715,6 +727,7 @@ void Session::launchBridge()
                     "--port", QString::number(m_options.port), "--name", m_options.phone,
                      "--width", QString::number(m_options.width),
                       "--height", QString::number(m_options.height), "--mouse-mode", ble ? "absolute-touch" : m_options.mouseMode,
+                      "--android-profile", m_options.androidProfile,
                       "--sensitivity", QString::number(m_options.motionMultiplier, 'f', 2),
                      "--middle-button-action", m_options.middleButtonAction,
                       "--right-button-action", m_options.rightButtonAction,
@@ -722,10 +735,9 @@ void Session::launchBridge()
                      "--side-button-2-action", m_options.sideButton2Action,
                       "--side-swipe-distance", QString::number(m_options.sideSwipeDistancePercent)};
     if (m_options.bleDiscovery) args << "--gui-ble-auto";
-    if (m_options.absolutePerAxis) args << "--absolute-per-axis";
     if (!m_options.unlockPin.isEmpty() && !m_options.unlockWithSpace)
         args << "--unlock-with-swipe";
-    if (adbRequired(m_options)) {
+    if (adbRequired(m_options) || androidApiQueryRequested(m_options)) {
         if (m_options.audio) {
             args << "--audio";
             if (m_options.audioGainDb) args << "--audio-gain-db" << QString::number(m_options.audioGainDb);
@@ -739,9 +751,6 @@ void Session::launchBridge()
         if (!m_options.adbSerial.isEmpty()) args << "--adb-serial" << m_options.adbSerial;
         if (m_options.autoRotate) args << "--auto-rotate";
         if (m_options.adbSerial.isEmpty()) args << "--adb-serial" << m_options.serial;
-    } else if (m_options.transport == "usb" && m_options.mouseMode == "absolute-touch" &&
-               m_options.adbEnabled && !m_options.adb.isEmpty() && !m_options.adbSerial.trimmed().isEmpty()) {
-        args << "--adb" << m_options.adb << "--adb-serial" << m_options.adbSerial.trimmed();
     }
     if (ble && m_options.unlockAdb)
         args << "--unlock-pin-file" << m_unlockPinFile.fileName();

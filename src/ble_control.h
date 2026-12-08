@@ -4,6 +4,7 @@
 #define OTG_BLE_CONTROL_H
 #include <stdbool.h>
 #include <stddef.h>
+#include "android_compat.h"
 
 enum otg_ble_control_phase { OTG_BLE_ACTIVE, OTG_BLE_PAUSING, OTG_BLE_IDLE };
 #define OTG_BLE_ADB_FIELD_SIZE 4096
@@ -22,7 +23,7 @@ struct otg_ble_control {
     char host[1025], name[256];
     char line[1536 + 8 * OTG_BLE_ADB_FIELD_SIZE]; // Hex-encoded ADB fields.
     unsigned port, width, height, sensitivity_centi;
-    bool absolute_per_axis;
+    char android_profile[64];
     bool middle_button_home;
     bool right_button_back;
     unsigned side_button_1_action;
@@ -35,12 +36,9 @@ struct otg_ble_control {
 /* Commands are bounded UTF-8 lines: pause, stop, or
  * resume<TAB>host<TAB>port<TAB>screen<TAB>width<TAB>height<TAB>middle-action
  * [<TAB>right-action<TAB>side-1-action<TAB>side-2-action<TAB>distance-percent
- * <TAB>sensitivity-hundredths [<TAB>per-axis]].
- * Legacy commands without the optional fields default to normal actions and
- * a 17 percent swipe distance, 1x sensitivity and common axis scaling.
- * attach uses the same settings on both platforms. A legacy attach with only
- * host, port, screen, width, height and optional per-axis keeps the launch mappings.
- * A full attach may include a per-axis/common-axis field followed by ADB settings:
+ * <TAB>sensitivity-hundredths<TAB>android-profile].
+ * attach uses the same settings on both platforms. A full attach may include
+ * the Android profile followed by ADB settings:
  * audio gain (or off), clipboard (0/1), hex-encoded ADB path, target, scrcpy server
  * and version, optional PIN, and space/swipe. PINs only travel on the private pipe.
  * discover uses the same fields as resume and requests the identity/attach

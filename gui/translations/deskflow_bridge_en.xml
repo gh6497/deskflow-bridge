@@ -275,8 +275,11 @@
   <message id="otg.mouse.absolute_mouse"><source>Absolute (mouse, experimental)</source><translation>Absolute (mouse, experimental)</translation></message>
   <message id="otg.mouse.absolute_touch"><source>Absolute (touch clicks, experimental)</source><translation>Absolute (touch clicks, experimental)</translation></message>
   <message id="otg.label.mouse_mode"><source>Mouse mode</source><translation>Mouse mode</translation></message>
-  <message id="otg.mouse.per_axis"><source>Pointer compatibility for older Android</source><translation>Pointer compatibility for older Android</translation></message>
-  <message id="otg.mouse.per_axis_hint"><source>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</source><translation>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</translation></message>
+  <message id="otg.label.android_profile"><source>Android pointer profile</source><translation>Android pointer profile</translation></message>
+  <message id="otg.android_profile.auto"><source>Automatic (by Android API)</source><translation>Automatic (by Android API)</translation></message>
+  <message id="otg.android_profile.legacy"><source>Legacy pointer (API 1–29)</source><translation>Legacy pointer (API 1–29)</translation></message>
+  <message id="otg.android_profile.standard"><source>Standard pointer (API 30+)</source><translation>Standard pointer (API 30+)</translation></message>
+  <message id="otg.android_profile.tooltip"><source>Automatic mode selects a profile from the Android API range. Without ADB, it uses the standard pointer profile.</source><translation>Automatic mode selects a profile from the Android API range. Without ADB, it uses the standard pointer profile.</translation></message>
   <message id="otg.middle_button.normal"><source>Normal middle button</source><translation>Normal middle button</translation></message>
   <message id="otg.middle_button.home"><source>Android Home (Win+Enter)</source><translation>Android Home (Win+Enter)</translation></message>
   <message id="otg.label.middle_button_action"><source>Middle button action</source><translation>Middle button action</translation></message>
@@ -356,7 +359,7 @@
   <message id="otg.error.ble_peer"><source>Bluetooth target address is invalid. Enter the phone's paired identity address as six hexadecimal pairs, for example AA:BB:CC:DD:EE:FF.</source><translation>Bluetooth target address is invalid. Enter the phone's paired identity address as six hexadecimal pairs, for example AA:BB:CC:DD:EE:FF.</translation></message>
   <message id="otg.error.mouse_mode"><source>The selected mouse mode is unavailable for this connection type.</source><translation>The selected mouse mode is unavailable for this connection type.</translation></message>
   <message id="otg.error.ble_mouse_mode"><source>Bluetooth LE uses Absolute (touch clicks, experimental).</source><translation>Bluetooth LE uses Absolute (touch clicks, experimental).</translation></message>
-  <message id="otg.error.relative_per_axis"><source>Pointer compatibility for older Android requires absolute mouse mode.</source><translation>Pointer compatibility for older Android requires absolute mouse mode.</translation></message>
+  <message id="otg.error.android_profile"><source>The Android pointer profile is invalid.</source><translation>The Android pointer profile is invalid.</translation></message>
   <message id="otg.error.middle_button_action"><source>Middle mouse button action is invalid. Select normal or Home.</source><translation>Middle mouse button action is invalid. Select normal or Home.</translation></message>
   <message id="otg.error.right_button_action"><source>Right mouse button action is invalid. Select normal or Back.</source><translation>Right mouse button action is invalid. Select normal or Back.</translation></message>
   <message id="otg.error.side_button1_action"><source>Side button 1 action is invalid. Select normal, swipe up or swipe down.</source><translation>Side button 1 action is invalid. Select normal, swipe up or swipe down.</translation></message>

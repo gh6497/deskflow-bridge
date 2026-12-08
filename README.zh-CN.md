@@ -65,7 +65,7 @@ ADB 只在 ADB＋UHID 以及音频、剪贴板、旋转跟随、文件分享等�
 
 - 必须有 Deskflow server；本项目不替代 Deskflow 的服务端。
 - Android 物理键盘建议使用**英语（美国）**布局，其他布局只做部分修正。
-- 默认指针使用绝对 HID 坐标。Linux 和 Windows 的 BLE 把左键点击和拖动作为单指触屏输入。已连接 ADB 的实验性指针模式会在 Android 10 及更早系统上自动使用逐轴映射。AOA 或其他未连接 ADB 的方式如果出现光标漂移或点击落点与光标不一致，请启用 **「兼容旧版 Android 指针」**。实际兼容性取决于手机型号、Android 版本和 ROM。
+- 默认指针使用绝对 HID 坐标。Linux 和 Windows 的 BLE 把左键点击和拖动作为单指触屏输入。「Android 指针配置」把 HID 工具和坐标映射集中在一个设置中。自动模式通过 ADB 在注册 HID 前读取 Android API，API 1～29 使用旧版指针配置，API 30 及更高版本使用标准指针配置。没有 ADB 时，自动模式使用标准指针配置。实际兼容性取决于手机型号、Android 版本和 ROM。
 - Windows BLE 是实验功能；Linux BLE 也有额外的 BlueZ、生命周期和蓝牙适配器要求，请看[交接文档](docs/LINUX_BLE_HANDOVER.md)。
 - Windows 安装包和 macOS DMG 可能尚未签名或公证。运行前请确认下载来源是本仓库。
 - 当前支持键盘和鼠标输入，不支持游戏手柄或视频输出。

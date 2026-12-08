@@ -185,8 +185,8 @@ private slots:
         row("relative-multiplier", "otg.error.relative_multiplier", [](auto &o) {
             o.mouseMode = "relative"; o.motionMultiplier = 2.0;
         });
-        row("relative-per-axis", "otg.error.relative_per_axis", [](auto &o) {
-            o.mouseMode = "relative"; o.absolutePerAxis = true;
+        row("android-profile", "otg.error.android_profile", [](auto &o) {
+            o.androidProfile = "unknown-profile";
         });
         row("width-low", "otg.error.width_range", [](auto &o) { o.width = 0; });
         row("width-high", "otg.error.width_range", [](auto &o) { o.width = 32768; });

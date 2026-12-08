@@ -19,6 +19,7 @@ add_library(otg_gui_support STATIC
   tls_certificate.cpp tls_certificate.h
   i18n.cpp i18n.h
   system_theme.cpp system_theme.h
+  ../src/android_compat.c ../src/android_compat.h
 )
 target_include_directories(otg_gui_support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(otg_gui_support PUBLIC "${PROJECT_BINARY_DIR}/generated")

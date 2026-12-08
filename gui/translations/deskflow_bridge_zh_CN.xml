@@ -275,8 +275,11 @@
   <message id="otg.mouse.absolute_mouse"><source>Absolute (mouse, experimental)</source><translation>绝对坐标（普通鼠标，实验性）</translation></message>
   <message id="otg.mouse.absolute_touch"><source>Absolute (touch clicks, experimental)</source><translation>绝对坐标（触屏点击，实验性）</translation></message>
   <message id="otg.label.mouse_mode"><source>Mouse mode</source><translation>鼠标模式</translation></message>
-  <message id="otg.mouse.per_axis"><source>Pointer compatibility for older Android</source><translation>兼容旧版 Android 指针</translation></message>
-  <message id="otg.mouse.per_axis_hint"><source>Scale each axis separately and use pen-style hover over Bluetooth to correct pointer drift and click offsets on older Android phones.</source><translation>分别缩放横轴和纵轴，并在蓝牙连接时使用触控笔方式悬停，解决旧版 Android 的光标漂移和点击偏移。</translation></message>
+  <message id="otg.label.android_profile"><source>Android pointer profile</source><translation>Android 指针配置</translation></message>
+  <message id="otg.android_profile.auto"><source>Automatic (by Android API)</source><translation>自动（根据 Android API）</translation></message>
+  <message id="otg.android_profile.legacy"><source>Legacy pointer (API 1–29)</source><translation>旧版指针（API 1～29）</translation></message>
+  <message id="otg.android_profile.standard"><source>Standard pointer (API 30+)</source><translation>标准指针（API 30+）</translation></message>
+  <message id="otg.android_profile.tooltip"><source>Automatic mode selects a profile from the Android API range. Without ADB, it uses the standard pointer profile.</source><translation>自动模式根据 Android API 范围选择配置。没有 ADB 时使用标准指针配置。</translation></message>
   <message id="otg.middle_button.normal"><source>Normal middle button</source><translation>普通中键</translation></message>
   <message id="otg.middle_button.home"><source>Android Home (Win+Enter)</source><translation>返回安卓桌面（Win+Enter）</translation></message>
   <message id="otg.label.middle_button_action"><source>Middle button action</source><translation>中键功能</translation></message>
@@ -356,7 +359,7 @@
   <message id="otg.error.ble_peer"><source>Bluetooth target address is invalid. Enter the phone's paired identity address as six hexadecimal pairs, for example AA:BB:CC:DD:EE:FF.</source><translation>蓝牙目标地址无效。请填写手机已配对的身份地址，格式为六组两位十六进制数，例如 AA:BB:CC:DD:EE:FF。</translation></message>
   <message id="otg.error.mouse_mode"><source>The selected mouse mode is unavailable for this connection type.</source><translation>当前连接方式无法使用所选鼠标模式。</translation></message>
   <message id="otg.error.ble_mouse_mode"><source>Bluetooth LE uses Absolute (touch clicks, experimental).</source><translation>低功耗蓝牙统一使用「绝对坐标（触屏点击，实验性）」。</translation></message>
-  <message id="otg.error.relative_per_axis"><source>Pointer compatibility for older Android requires absolute mouse mode.</source><translation>兼容旧版 Android 指针需要使用绝对鼠标模式。</translation></message>
+  <message id="otg.error.android_profile"><source>The Android pointer profile is invalid.</source><translation>Android 指针配置无效。</translation></message>
   <message id="otg.error.middle_button_action"><source>Middle mouse button action is invalid. Select normal or Home.</source><translation>鼠标中键动作无效。请选择普通中键或 Home。</translation></message>
   <message id="otg.error.right_button_action"><source>Right mouse button action is invalid. Select normal or Back.</source><translation>鼠标右键动作无效。请选择普通右键或返回。</translation></message>
   <message id="otg.error.side_button1_action"><source>Side button 1 action is invalid. Select normal, swipe up or swipe down.</source><translation>侧键 1 动作无效。请选择普通按键、向上滑动或向下滑动。</translation></message>

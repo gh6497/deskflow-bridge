@@ -13,7 +13,9 @@ reject(--transport ble --ble-session --ble-directed-session --ble-peer AA:BB:CC:
 reject(--transport ble --ble-isolate)
 reject(--ble-multi invalid)
 reject(--ble-service --ble-multi invalid --ble-isolate --gui)
-reject(--adb-serial 192.168.1.20:5555)
+# An explicit ADB target is also a valid API probe when the Android profile is
+# automatic. A fixed profile has no reason to open an ADB target by itself.
+reject(--android-profile standard-pointer --adb-serial 192.168.1.20:5555)
 # The internal PIN-file hand-off authorizes a BLE bridge to use an explicit
 # ADB target; standalone BLE service operations must still reject it.
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/unlock-pin.txt" "1234")
@@ -38,7 +40,7 @@ reject(--ble-status --adapter hci0/../../x)
 reject(--ble-status --adapter hci65535)
 reject(--ble-status --ble-stop-service)
 reject(--ble-service --gui)
-reject(--mouse-mode relative --absolute-per-axis)
+reject(--android-profile unknown-profile)
 reject(--ble-legacy-handles)
 reject(--ble-status --ble-legacy-handles)
 reject(--ble-stop-service --ble-legacy-handles)

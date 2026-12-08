@@ -262,11 +262,8 @@ static bool register_mouse_report(struct otg_bridge *b)
     }
     uint8_t desc[sizeof(ABSOLUTE_MOUSE_REPORT_DESC)];
     memcpy(desc, ABSOLUTE_MOUSE_REPORT_DESC, sizeof(desc));
-    /* Older Android uses the Stylus cursor path for experimental absolute
-     * pointer modes. Newer Android uses the Puck path. The compatibility
-     * option is set before HID registration so the phone sees the correct
-     * tool from the start. */
-    if (!b->absolute_per_axis)
+    /* The Android profile selects the tool before HID registration. */
+    if (b->android_features.hover_tool == OTG_ANDROID_HOVER_PUCK)
         desc[7] = 0x21;
     if (!b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
                                            desc, sizeof(desc))) return false;
@@ -481,7 +478,7 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
      * below always use the phone's physical axes; this flag controls only the
      * accompanying pointer report, which has a different Android mapper. */
     const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
-    const bool per_axis = b->absolute_per_axis;
+    const bool per_axis = b->android_features.axis_mapping == OTG_ANDROID_AXIS_PER_AXIS;
     const int32_t width = per_axis ? b->screen_w : long_edge;
     const int32_t height = per_axis ? b->screen_h : long_edge;
     uint16_t x = absolute_axis(b->mouse_x, width);
@@ -515,8 +512,10 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
         }
     }
     /* Older Android turns Puck coordinates into accelerated relative motion.
-     * Use the pen tool for absolute hover in BLE compatibility mode. */
-    const uint8_t range = b->ble_pointer && b->absolute_per_axis ? OTG_HID_POINTER_STYLUS_IN_RANGE : 0x02;
+     * Use the pen tool for absolute hover in the legacy profile. */
+    const uint8_t range = b->ble_pointer &&
+        b->android_features.hover_tool == OTG_ANDROID_HOVER_STYLUS ?
+        OTG_HID_POINTER_STYLUS_IN_RANGE : 0x02;
     /* Like Android's mouse, left/right/middle count as pointer down. */
     uint8_t flags = b->active ? (uint8_t)(range | !!(buttons & 0x07)) : 0;
     uint8_t report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE] = {
@@ -558,7 +557,7 @@ static void log_click_positions(const struct otg_bridge *b, bool press)
     }
 
     const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
-    const bool per_axis = b->absolute_per_axis;
+    const bool per_axis = b->android_features.axis_mapping == OTG_ANDROID_AXIS_PER_AXIS;
     const int32_t mouse_width = per_axis ? b->screen_w : long_edge;
     const int32_t mouse_height = per_axis ? b->screen_h : long_edge;
     const uint16_t mouse_x = absolute_axis(b->mouse_x, mouse_width);
@@ -710,7 +709,7 @@ static bool usb_uses_puck(const struct otg_bridge *b)
 int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
                                  int32_t screen_w, int32_t screen_h,
                                  enum otg_mouse_mode mouse_mode,
-                                 bool absolute_per_axis)
+                                 const struct otg_android_pointer_features *features)
 {
     memset(b, 0, sizeof(*b));
     if (screen_w < 1 || screen_w > INT16_MAX ||
@@ -721,7 +720,8 @@ int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
-    b->absolute_per_axis = absolute_per_axis;
+    b->android_features = features ? *features :
+        (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -751,14 +751,14 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
                     enum otg_mouse_mode mouse_mode)
 {
     return otg_bridge_open_with_options(b, serial, screen_w, screen_h,
-                                        mouse_mode, false);
+                                        mouse_mode, NULL);
 }
 
 int otg_bridge_open_transport_with_options(struct otg_bridge *b,
                                            const struct otg_hid_transport_ops *ops,
                                            void *ctx, int32_t screen_w, int32_t screen_h,
                                            enum otg_mouse_mode mouse_mode,
-                                           bool absolute_per_axis)
+                                           const struct otg_android_pointer_features *features)
 {
     memset(b, 0, sizeof(*b));
     if (!ops || !ops->register_report || !ops->send || !ops->poll ||
@@ -769,7 +769,8 @@ int otg_bridge_open_transport_with_options(struct otg_bridge *b,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
-    b->absolute_per_axis = absolute_per_axis;
+    b->android_features = features ? *features :
+        (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -794,7 +795,7 @@ int otg_bridge_open_transport(struct otg_bridge *b,
                               enum otg_mouse_mode mouse_mode)
 {
     return otg_bridge_open_transport_with_options(b, ops, ctx, screen_w,
-                                                   screen_h, mouse_mode, false);
+                                                   screen_h, mouse_mode, NULL);
 }
 
 void otg_bridge_close(struct otg_bridge *b)
@@ -869,10 +870,13 @@ bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier)
     return true;
 }
 
-void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled)
+void otg_bridge_set_android_features(struct otg_bridge *b,
+                                     const struct otg_android_pointer_features *features)
 {
-    if (b->absolute_per_axis == enabled) return;
-    b->absolute_per_axis = enabled;
+    if (!b || !features ||
+        (b->android_features.axis_mapping == features->axis_mapping &&
+         b->android_features.hover_tool == features->hover_tool)) return;
+    b->android_features = *features;
     if (b->active && b->mouse_mode != OTG_MOUSE_RELATIVE)
         send_mouse_state(b, 0, 0);
 }
