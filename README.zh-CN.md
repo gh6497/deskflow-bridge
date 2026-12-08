@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 
 - 让一套电脑键盘鼠标控制一台或多台安卓手机。
 - 让每台手机在 Deskflow 中表现为一块普通的附加屏幕。
-- 支持点击、拖动、滚轮、打字，以及中键 Home、右键 Back 和可选侧键手势。Android 17 使用标准鼠标路径接收滚轮，Back 映射使用 HID 鼠标侧键。
+- 支持点击、拖动、滚轮、打字，以及中键 Home、右键 Back 和可选侧键手势。ADB＋UHID 在 Android 17 上通过独立标准鼠标设备配合绝对指针实现滚轮；AOA/BLE 的 Android 17 滚轮仍需真机验证。Back 映射使用 HID 鼠标侧键。
 - 通过 ADB 支持手动传输剪贴板文本、可选的自动同步、音频转发、手机截图和文件分享。
 - 提供 Windows、macOS、Linux 的 Qt 图形界面，也提供命令行客户端。
 

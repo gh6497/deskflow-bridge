@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 
 - Shares one desktop keyboard and mouse with one or more Android phones.
 - Makes each phone appear as a normal secondary screen in Deskflow.
-- Supports clicking, dragging, scrolling, typing, Android Home/Back mouse mappings, and optional side-button gestures. Android 17 receives scrolling through the standard mouse path, and the Back mapping uses the HID mouse side button.
+- Supports clicking, dragging, scrolling, typing, Android Home/Back mouse mappings, and optional side-button gestures. With ADB + UHID, Android 17 scrolling uses a dedicated standard mouse alongside the absolute pointer; AOA/BLE scrolling on Android 17 still requires device validation. The Back mapping uses the HID mouse side button.
 - Offers manual clipboard transfer and optional automatic text sharing, plus audio forwarding, screenshots, and file sharing through ADB.
 - Provides a Qt GUI for Windows, macOS, and Linux, plus a command-line client.
 

@@ -134,10 +134,14 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
 的 `Input(Relative)` 改成 `Input(Absolute)`：Android 普通鼠标 mapper 只处理 REL_X/Y。
 
 - USB/UHID 绝对指针的顶层 Application 使用 **Digitizer (0x0D/0x01)**，让 Android
-  17 使用绝对坐标的 `TouchInputMapper`。报告保留相对 Wheel/Pan 字段供滚轮使用，不能
-  声明相对 X/Y，否则 Android 会创建 `CursorInputMapper` 并按加速相对位移处理光标。
-  BLE Report Map 再改成 Consumer Control (0x0C/0x01) 并补充兼容字段，兼容旧版
-  `hid-multitouch`。
+  17 使用绝对坐标的 `TouchInputMapper`。不能声明相对 X/Y，否则 Android 会创建
+  `CursorInputMapper` 并按加速相对位移处理光标。Android 17 实测中，绝对 Puck 即使在
+  evdev 产生 `REL_WHEEL`，该 Mapper 也不向应用提供滚动；仅补回相对 X/Y 同样无效。
+  UHID 非相对模式首次滚动时另建 ID=5 的标准 Mouse，原指针清除 Wheel/Pan 后保留坐标，
+  独立鼠标以零 X/Y 位移发送原始 Wheel/AC Pan，交给 `CursorInputMapper`。实验模式切出时
+  一并销毁，普通绝对模式随会话保留，相对模式不增加该设备。AOA/BLE 未采用此独立路径，
+  Android 17 滚轮仍需另行验证。BLE Report Map 再改成 Consumer Control (0x0C/0x01) 并补充兼容字段，
+  兼容旧版 `hid-multitouch`。
 - Stylus Physical Collection 中的 **Tip Switch + In Range** 产生 `BTN_TOUCH + BTN_TOOL_PEN`，
   让 Android `TouchInputMapper::dispatchPointerStylus()` 按绝对坐标定位并支持悬停。
   默认保留 Stylus 以兼容旧系统。UHID 可选 `--mouse-mode absolute-mouse`，把该集合改为 Puck，
@@ -345,10 +349,14 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   UHID 单独注册 ID=3 的 Generic Desktop/System Control/System Wake Up（usage0x83）设备。
   每次 CINN 先发送唤醒按下/释放，再走 bridge enter 和 GUI 的 ADB 锁屏检测；注册本身不唤醒。
   BUS_VIRTUAL 键鼠在 Android 被视为内部设备，不能依靠普通 Enter/移动唤醒。只发 KEY_WAKEUP，
-  不发会切换亮灭的 Power/Sleep，不使用 SDK 输入注入；关闭释放唤醒键并销毁三台UHID设备。
+  不发会切换亮灭的 Power/Sleep，不使用 SDK 输入注入；关闭释放唤醒键并销毁全部UHID设备。
   2026-11-16 用户确认当前 Linux 真机 UHID 息屏切入的唤醒和自动解锁均正常，
   不外推为所有 ROM 或 Windows/macOS 验收。
   `uhid_protocol`/`uhid_cli`/Qt 为离线测试，详见 `docs/UHID.md`。
+  2026-12-08，独立模拟 Deskflow＋真实新二进制验证 Android 17 API 37：Pixel 10 设置页面
+  在绝对悬停和独立标准滚轮设备并存时实际滚动；K20 Pro 的滚轮节点上报纵横 REL_WHEEL，
+  EventHub 为 CURSOR，InputReader 登记 VSCROLL/HSCROLL 并使用 CursorInputMapper。
+  仅覆盖 Linux 主机 ADB＋UHID，不外推 AOA/BLE、其他桌面系统或 ROM。
 
 - **所有下拉框禁止通过鼠标滚轮修改值**，无论是否获得焦点；新增下拉框也必须遵守。
   复用 `gui/main_window.cpp` 的 `NoWheelWidget<QComboBox>`（其他窗口应复用或提取同等公共实现），
@@ -360,8 +368,8 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   当前 `bridge.c` 通过 HID 发送 Home 组合键，并将 Back 映射为标准鼠标侧键，无需伴侣、无障碍或ADB。
   首次鼠标按下发完整的 Meta-down / chord-down / chord-up / Meta-up，长按与重复不补发，
   组合报告不修改真实键盘状态，保留已有键与修饰键。右键 Back 使用 HID 鼠标侧键，Android 输入层
-  将其映射为 `KEYCODE_BACK`。绝对指针报告额外携带相对 X/Y，使 Android 17 将设备分类为鼠标并接收滚轮。
-  报告扩展同步到 UHID、Linux BLE 和 Windows BLE，旧版 Android 仍保留绝对坐标字段。
+  将其映射为 `KEYCODE_BACK`。绝对指针不额外声明相对 X/Y；UHID 的 Android 17 滚轮使用
+  上述独立 ID=5 标准鼠标，AOA/BLE 仍保留各自的绝对报告布局，不能混称均已验收。
   切出、重置、键盘屏障取消、关闭须清除映射按下标记。Windows BLE resume 同步两项映射，
   旧七字段命令将右键重置为 normal，不注销 provider。离线 fake 回归不代表真机 ROM 兼容性。
   2026-11-05 用户确认旧版系统快捷键路径使用正常；本次 Android 17 兼容报告仍需用户在 K20 Pro 上实测，

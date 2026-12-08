@@ -65,6 +65,7 @@ def read(n):
     return out
 created = set()
 pin_keys = set()
+report_sizes = {1: 8, 2: 10, 3: 1, 4: 8, 5: 5}
 with (root / 'reports').open('w', buffering=1) as log:
     while True:
         try:
@@ -79,8 +80,9 @@ with (root / 'reports').open('w', buffering=1) as log:
             header = read(7); ident, vendor, product, length = struct.unpack('>HHHB', header)
             name = read(length).decode()
             desc = read(struct.unpack('>H', read(2))[0])
-            assert ident in (1, 2, 3) and ident not in created
-            expected = {1: b'\x05\x01\x09\x06', 2: b'\x05\x0d\x09\x01', 3: b'\x05\x01\x09\x80'}
+            assert ident in (1, 2, 3, 5) and ident not in created
+            expected = {1: b'\x05\x01\x09\x06', 2: b'\x05\x0d\x09\x01',
+                        3: b'\x05\x01\x09\x80', 5: b'\x05\x01\x09\x02'}
             assert desc[:4] == expected[ident]
             if ident == 3: assert b'\x09\x83' in desc
             created.add(ident)
@@ -90,7 +92,7 @@ with (root / 'reports').open('w', buffering=1) as log:
                 control.sendall(b'\x01\x00\x01\x00')
         elif kind == 13:
             ident, size = struct.unpack('>HH', read(4)); data = read(size)
-            assert ident in created and size == (1 if ident == 3 else 10 if ident == 2 else 8)
+            assert ident in created and size == report_sizes[ident]
             log.write(json.dumps(['input', ident, data.hex()]) + '\n')
             if ident == 3:
                 assert data in (b'\0', b'\x01')

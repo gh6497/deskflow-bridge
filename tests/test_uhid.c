@@ -99,14 +99,15 @@ static void pair(df_socket fds[2])
 }
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
-static void read_create(df_socket fd, unsigned id, enum otg_mouse_mode mode)
+static void read_create_fields(df_socket fd, unsigned id, enum otg_mouse_mode mode,
+                               const uint8_t header[8])
 {
     const bool absolute = mode != OTG_MOUSE_RELATIVE;
-    uint8_t header[8], name[128], length[2], desc[4096];
-    CHECK(io_read_full(fd, header, sizeof(header)) == 1);
+    uint8_t name[128], length[2], desc[4096];
     CHECK(header[0] == 12 && be16(header + 1) == id && header[7] < 128);
     const bool temporary = mode == OTG_MOUSE_ABSOLUTE_MOUSE || mode == OTG_MOUSE_ABSOLUTE_TOUCH;
-    CHECK(be16(header + 5) == (id == OTG_HID_ID_TOUCH ? 2 : id == 2 && temporary ? 1 : 0));
+    CHECK(be16(header + 5) == (id == OTG_UHID_ID_WHEEL ? 3 : id == OTG_HID_ID_TOUCH ? 2 :
+                              id == 2 && temporary ? 1 : 0));
     CHECK(io_read_full(fd, name, header[7]) == 1);
     CHECK(!memcmp(name, "Deskflow UHID ", 14));
     CHECK(io_read_full(fd, length, 2) == 1);
@@ -122,6 +123,9 @@ static void read_create(df_socket fd, unsigned id, enum otg_mouse_mode mode)
             CHECK(desc[7] == (mode == OTG_MOUSE_ABSOLUTE ? 0x20 : 0x21));
         }
     }
+    else if (id == OTG_UHID_ID_WHEEL) {
+        CHECK(desc[1] == 1 && desc[3] == 2); /* Standard Mouse */
+    }
     else if (id == OTG_HID_ID_TOUCH) {
         CHECK(desc[1] == 0x0d && desc[3] == 4); /* Touch Screen */
     }
@@ -132,6 +136,13 @@ static void read_create(df_socket fd, unsigned id, enum otg_mouse_mode mode)
                                0x75,1,0x95,1,0x81,2,0x75,7,0x95,1,0x81,3,0xc0};
         CHECK(id == OTG_UHID_ID_WAKE && size == sizeof(wake) && !memcmp(desc, wake, size));
     }
+}
+
+static void read_create(df_socket fd, unsigned id, enum otg_mouse_mode mode)
+{
+    uint8_t header[8];
+    CHECK(io_read_full(fd, header, sizeof(header)) == 1);
+    read_create_fields(fd, id, mode, header);
 }
 
 static void bridge_wire(enum otg_mouse_mode mode)
@@ -160,21 +171,37 @@ static void bridge_wire(enum otg_mouse_mode mode)
         CHECK(bridge.keys[4]); /* Wake device must not modify real keyboard state. */
         otg_bridge_mouse_move(&bridge, 1079, 2339);
         otg_bridge_mouse_button(&bridge, 1, true);
-        otg_bridge_mouse_wheel(&bridge, 0, 120);
+        otg_bridge_mouse_wheel(&bridge, -120, 120);
     }
     otg_bridge_close(&bridge);
+    channel.control_resume_ms = 0;
+    for (unsigned poll = 0; poll < 8 && otg_control_channel_pending(&channel); ++poll) {
+        channel.control_resume_ms = 0;
+        CHECK(!otg_control_channel_flush(&channel));
+    }
+    CHECK(!otg_control_channel_pending(&channel));
     unsigned destroyed = 0, key_down = 0, key_release = 0, corner = 0, drag = 0, wheel = 0, out = 0;
     unsigned wake_down = 0, wake_up = 0;
     bool wake_held = false;
-    while (destroyed != 14) {
+    const unsigned all_destroyed = (1U << 1) | (1U << 2) | (1U << OTG_UHID_ID_WAKE) |
+        (absolute ? (1U << OTG_UHID_ID_WHEEL) : 0);
+    while (destroyed != all_destroyed) {
         uint8_t header[5], report[OTG_REPORT_MAX_SIZE];
         CHECK(io_read_full(fds[1], header, 3) == 1);
         unsigned id = be16(header + 1);
-        CHECK(id >= 1 && id <= OTG_UHID_ID_WAKE);
+        CHECK(id >= 1 && id <= OTG_UHID_ID_WHEEL);
+        if (header[0] == 12) {
+            uint8_t create_header[8];
+            memcpy(create_header, header, 3);
+            CHECK(io_read_full(fds[1], create_header + 3, 5) == 1);
+            CHECK(absolute && id == OTG_UHID_ID_WHEEL && !destroyed);
+            read_create_fields(fds[1], id, mode, create_header);
+            continue;
+        }
         if (header[0] == 14) { CHECK(!wake_held); destroyed |= 1U << id; continue; }
         CHECK(header[0] == 13 && !destroyed);
-        unsigned size = id == OTG_UHID_ID_WAKE ? 1 :
-            id == AOA_HID_ID_MOUSE ? OTG_POINTER_REPORT_SIZE : OTG_TOUCH_REPORT_SIZE;
+        unsigned size = id == OTG_UHID_ID_WAKE ? 1 : id == OTG_UHID_ID_WHEEL ? 5 :
+            id == AOA_HID_ID_MOUSE ? (absolute ? OTG_POINTER_REPORT_SIZE : 5) : OTG_TOUCH_REPORT_SIZE;
         CHECK(io_read_full(fds[1], header + 3, 2) == 1 && be16(header + 3) == size);
         CHECK(io_read_full(fds[1], report, size) == 1);
         if (wake_held) CHECK(id == OTG_UHID_ID_WAKE && !report[0]);
@@ -189,12 +216,17 @@ static void bridge_wire(enum otg_mouse_mode mode)
             CHECK(report[2] != 0x28); /* No synthetic Enter for wake-only input. */
             if (report[2] == 4) ++key_down;
             if (key_down && !memcmp(report, "\0\0\0\0\0\0\0\0", 8)) ++key_release;
+        } else if (id == OTG_UHID_ID_WHEEL) {
+            CHECK(absolute && !report[0] && !report[1] && !report[2]);
+            CHECK(report[3] == 1 && report[4] == 0xff);
+            ++wheel;
         } else {
             const uint16_t corner_x = (uint16_t)((uint32_t)1079 * 32767 / 2339);
             if (report[2] == (uint8_t)corner_x && report[3] == (uint8_t)(corner_x >> 8) &&
                 report[4] == 0xff && report[5] == 0x7f) ++corner;
             if (report[0] == 3 && report[1] == 1) ++drag;
-            if (report[OTG_POINTER_WHEEL_OFFSET] == 1) ++wheel;
+            if (absolute && id == AOA_HID_ID_MOUSE)
+                CHECK(!report[OTG_POINTER_WHEEL_OFFSET] && !report[OTG_POINTER_PAN_OFFSET]);
             if (!report[0] && !report[1]) ++out;
         }
     }
@@ -210,7 +242,8 @@ static void read_input(df_socket fd, unsigned id, uint8_t report[OTG_REPORT_MAX_
 {
     uint8_t header[5];
     CHECK(io_read_full(fd, header, sizeof(header)) == 1);
-    const unsigned size = id == AOA_HID_ID_MOUSE ? OTG_POINTER_REPORT_SIZE : OTG_TOUCH_REPORT_SIZE;
+    const unsigned size = id == AOA_HID_ID_MOUSE ? OTG_POINTER_REPORT_SIZE :
+        id == OTG_UHID_ID_WHEEL ? 5 : OTG_TOUCH_REPORT_SIZE;
     CHECK(header[0] == 13 && be16(header + 1) == id && be16(header + 3) == size);
     CHECK(io_read_full(fd, report, size) == 1);
 }
@@ -260,8 +293,10 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         CHECK(otg_bridge_ready(&bridge));
         CHECK(!df_socket_wait_timeout(fds[1], 0));
         channel.control_resume_ms = 0;
-        for (unsigned poll = 0; poll < 4 && otg_control_channel_pending(&channel); ++poll)
+        for (unsigned poll = 0; poll < 8 && otg_control_channel_pending(&channel); ++poll) {
+            channel.control_resume_ms = 0;
             CHECK(!otg_control_channel_flush(&channel));
+        }
         CHECK(!otg_control_channel_pending(&channel));
 
         uint8_t report[OTG_REPORT_MAX_SIZE];
@@ -274,10 +309,13 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
             2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 0, 0, 0, 0},
             OTG_POINTER_REPORT_SIZE));
+        read_create(fds[1], OTG_UHID_ID_WHEEL, mode);
         read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
-            2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 0, 0, 1, 255},
+            2, 0, (uint8_t)wheel_x, (uint8_t)(wheel_x >> 8), 0, 0, 0, 0, 0, 0},
             OTG_POINTER_REPORT_SIZE));
+        read_input(fds[1], OTG_UHID_ID_WHEEL, report);
+        CHECK(!memcmp(report, (const uint8_t[]){0, 0, 0, 1, 255}, 5));
         read_mouse_input(fds[1], report);
         CHECK(!memcmp(report, (const uint8_t[OTG_POINTER_REPORT_SIZE]){
             2, 0, 0, 0, 0, 0, 0, 0, 0, 0}, OTG_POINTER_REPORT_SIZE));
@@ -315,6 +353,8 @@ static void temporary_mouse_wire(enum otg_mouse_mode mode)
         read_mouse_input(fds[1], report); CHECK(report[0] == 2 && !report[1]);
         CHECK(report[4] == 0xff && report[5] == 0x7f);
         read_mouse_input(fds[1], report); CHECK(!report[0] && !report[1]);
+        CHECK(io_read_full(fds[1], report, 3) == 1 && report[0] == 14 &&
+              be16(report + 1) == OTG_UHID_ID_WHEEL);
         CHECK(io_read_full(fds[1], report, 3) == 1 && report[0] == 14 && be16(report + 1) == 2);
         CHECK(!df_socket_wait_timeout(fds[1], 0));
     }

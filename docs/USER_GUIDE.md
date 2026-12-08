@@ -174,7 +174,7 @@ Linux needs USB access permissions; see [Linux USB permissions](../README.md#roo
 ### Click, go back and scroll
 
 - Left-click to select; hold the left button while moving to drag.
-- Use the wheel to scroll; the exact behavior depends on the phone app.
+- Use the wheel to scroll; the exact behavior depends on the phone app. On Android 17, ADB + UHID uses a separate standard mouse for wheel events while the absolute pointer keeps its position. AOA/BLE do not use this dedicated wheel path yet, so their Android 17 scrolling compatibility still requires validation.
 - Fresh GUI profiles assign the middle button to Android Home and the right button to Android Back. Back is sent as the standard HID mouse side button so Android 17 can handle it directly. Select normal button behavior under **Input and features** if preferred. Existing profiles retain their saved choices.
 - Side button 1 defaults to swipe up, and side button 2 to swipe down. **Side swipe distance** defaults to `17%`. Change the direction or restore normal side buttons as needed.
 - Navigation mappings do not require the companion app or ADB. Home/Back depend on your phone system supporting the corresponding shortcuts.
