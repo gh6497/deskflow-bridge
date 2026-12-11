@@ -68,7 +68,7 @@ The Windows installer and macOS image are currently unsigned/not notarized, so t
 - An Android phone or tablet and a USB cable that supports **data transfer**; charging-only cables will not work.
 - Keep the phone unlocked during initial setup so you can approve requests and see the pointer.
 - For ADB + UHID, enable USB debugging and authorize the computer. Root is not required.
-- On macOS, give **Deskflow** Accessibility permission. Allow Input Monitoring or USB accessory access if requested.
+- On macOS, give **Deskflow** Accessibility permission. Allow Input Monitoring or USB accessory access if requested. Also allow **Deskflow Bridge** under **System Settings → Privacy & Security → Local Network**. Without local network permission, the bridge can reach the phone but cannot connect to a Deskflow server on the LAN or a direct Ethernet link.
 - Linux Wayland desktops may ask you to approve keyboard/mouse sharing. USB access on Linux also needs the appropriate device permissions.
 
 Use just one phone for your first setup.
