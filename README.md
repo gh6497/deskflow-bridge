@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 
 - Shares one desktop keyboard and mouse with one or more Android phones.
 - Makes each phone appear as a normal secondary screen in Deskflow.
-- Supports clicking, dragging, scrolling, typing, Android Home/Back mouse mappings, and optional side-button gestures.
+- Supports clicking, dragging, scrolling, typing, Android Home/Back mouse mappings, and optional side-button gestures. With ADB + UHID, Android 17 scrolling uses a dedicated standard mouse alongside the absolute pointer; AOA/BLE scrolling on Android 17 still requires device validation. The Back mapping uses the HID mouse side button.
 - Offers manual clipboard transfer and optional automatic text sharing, plus audio forwarding, screenshots, and file sharing through ADB.
 - Provides a Qt GUI for Windows, macOS, and Linux, plus a command-line client.
 
@@ -65,7 +65,7 @@ These features are separate from the basic keyboard and mouse path:
 
 - A Deskflow server is required; this project does not replace Deskflow's server.
 - The Android physical keyboard should use the English (US) layout. Other layouts are only partially adjusted.
-- The default pointer uses absolute HID coordinates. On Linux and Windows, BLE sends left clicks and drags as single-finger touches. Enable **Pointer compatibility for older Android** if the pointer drifts or clicks land away from it. Compatibility depends on the Android device and ROM.
+- The default pointer uses absolute HID coordinates. On Linux and Windows, BLE sends left clicks and drags as single-finger touches. **Android pointer profile** selects the HID tool and coordinate mapping as one setting. Automatic mode queries the Android API through ADB before HID registration, uses the legacy profile for API 1–29 and the standard profile for API 30 and newer. Without ADB, automatic mode uses the standard profile. Compatibility depends on the Android device and ROM.
 - Windows BLE is experimental. Linux BLE has additional BlueZ, lifecycle, and adapter requirements; see its [handover document](docs/LINUX_BLE_HANDOVER.md).
 - Windows installer and macOS DMG releases may be unsigned/not notarized. Verify that downloads come from this repository before running them.
 - This project supports keyboard and mouse input, not gamepads or video output.

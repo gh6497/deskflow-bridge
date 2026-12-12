@@ -525,9 +525,9 @@ private slots:
             distance->setValue(25);
             right->setCurrentIndex(right->findData("back"));
             QCOMPARE(middle->currentData().toString(), "home");
-            QCOMPARE(right->currentText(), "安卓返回键（Win+Backspace）");
+            QCOMPARE(right->currentText(), "安卓返回键（鼠标侧键）");
             english->trigger();
-            QCOMPARE(right->currentText(), "Android Back (Win+Backspace)");
+            QCOMPARE(right->currentText(), "Android Back (mouse side button)");
             QCOMPARE(unlockWithSpace->text(), QStringLiteral("Use Space instead of swiping"));
             QCOMPARE(right->currentData().toString(), "back");
             addTestDevice(window);
@@ -2104,9 +2104,9 @@ private slots:
 #endif
         auto *manager = window.findChild<ConnectionManager *>();
         QVERIFY(manager);
-        auto *perAxis = window.findChild<QCheckBox *>("absolutePerAxis");
-        QVERIFY(perAxis && perAxis->isEnabled() && !perAxis->isChecked());
-        perAxis->setChecked(true);
+        auto *profile = window.findChild<QComboBox *>("androidProfile");
+        QVERIFY(profile && profile->isEnabled() && profile->currentData() == "auto");
+        profile->setCurrentIndex(profile->findData("legacy-pointer"));
         QTRY_COMPARE(manager->state("initial"), Session::State::Connected);
         auto *session = manager->session("initial");
         QVERIFY(!button->isEnabled());
@@ -2229,7 +2229,8 @@ private slots:
         AutoConnectTestWindow restored;
         QVERIFY(!restored.findChild<QCheckBox *>("bleAutoAttach")->isChecked());
         QCOMPARE(restored.findChild<QSpinBox *>("screenWidth")->value(), 720);
-        QVERIFY(restored.findChild<QCheckBox *>("absolutePerAxis")->isChecked());
+        QCOMPARE(restored.findChild<QComboBox *>("androidProfile")->currentData().toString(),
+                 "legacy-pointer");
 #ifdef Q_OS_LINUX
         QCOMPARE(settings.value("sharedBle/adapter").toString(), "hci1");
 #endif
@@ -2512,7 +2513,7 @@ private slots:
         }
         QVERIFY(targetChecked);
         QCOMPARE(attach.size(), 21);
-        QCOMPARE(attach[12].toString(), "common-axis");
+        QCOMPARE(attach[12].toString(), "auto");
 #ifdef OTG_GUI_HAVE_AUDIO
         QCOMPARE(attach[13].toString(), "6");
 #else
@@ -3328,10 +3329,10 @@ private slots:
             window.resize(1100, 955);
             window.show();
             QCoreApplication::processEvents();
-            auto *perAxis = window.findChild<QCheckBox *>("absolutePerAxis");
+            auto *profile = window.findChild<QComboBox *>("androidProfile");
             auto *scroll = window.findChild<QScrollArea *>("deviceSettingsScroll");
-            QVERIFY(perAxis && scroll);
-            QTRY_VERIFY(perAxis->isEnabled());
+            QVERIFY(profile && scroll);
+            QTRY_VERIFY(profile->isEnabled());
             QVERIFY(window.findChild<QLineEdit *>("uhidUsbSerial")->isReadOnly());
             const auto suffix = language == "en" ? "en.png" : "zh-CN.png";
             QVERIFY(window.grab().save(QDir(capture).filePath(QString("device-") + suffix)));
@@ -3346,7 +3347,7 @@ private slots:
                 QVERIFY(dialog->grab().save(QDir(capture).filePath(QString("add-device-") + suffix)));
             });
             window.findChild<QPushButton *>("addDeviceButton")->click();
-            scroll->ensureWidgetVisible(perAxis, 0, 12);
+            scroll->ensureWidgetVisible(profile, 0, 12);
             QCoreApplication::processEvents();
             QVERIFY(window.grab().save(QDir(capture).filePath(QString("input-") + suffix)));
             window.close();
@@ -3405,9 +3406,9 @@ private slots:
         auto *virtualSize = window.findChild<QLabel *>("virtualScreenSize");
         auto *swap = window.findChild<QPushButton *>("swapDimensions");
         auto *mode = window.findChild<QComboBox *>("mouseMode");
-        auto *perAxis = window.findChild<QCheckBox *>("absolutePerAxis");
-        QVERIFY(multiplier && motion && virtualSize && swap && mode && perAxis);
-        QVERIFY(perAxis->isEnabled() && !perAxis->isChecked());
+        auto *profile = window.findChild<QComboBox *>("androidProfile");
+        QVERIFY(multiplier && motion && virtualSize && swap && mode && profile);
+        QVERIFY(profile->isEnabled() && profile->currentData() == "auto");
         width->setValue(1080);
         height->setValue(2340);
         multiplier->setValue(1.5);
@@ -3427,13 +3428,13 @@ private slots:
         mode->setCurrentIndex(mode->findData("relative"));
         QVERIFY(!multiplier->isEnabled());
         QVERIFY(!motion->isEnabled());
-        QVERIFY(!perAxis->isEnabled());
+        QVERIFY(profile->isEnabled());
         QVERIFY(virtualSize->text().startsWith("1080 × 2340"));
         mode->setCurrentIndex(mode->findData("absolute"));
         QVERIFY(multiplier->isEnabled());
         QVERIFY(motion->isEnabled());
-        QVERIFY(perAxis->isEnabled());
-        perAxis->setChecked(true);
+        QVERIFY(profile->isEnabled());
+        profile->setCurrentIndex(profile->findData("legacy-pointer"));
         QVERIFY(virtualSize->text().startsWith("720 × 1560"));
         width->setValue(1);
         height->setValue(3);
@@ -3453,7 +3454,7 @@ private slots:
         QCOMPARE(settings.value("originalHeight").toInt(), 2340);
         QCOMPARE(settings.value("sensitivityMultiplier").toDouble(), 1.5);
         QCOMPARE(settings.value("motionMultiplier").toDouble(), 1.5);
-        QCOMPARE(settings.value("absolutePerAxis").toBool(), true);
+        QCOMPARE(settings.value("androidProfile").toString(), "legacy-pointer");
         QCOMPARE(settings.value("width").toInt(), 720);
         QCOMPARE(settings.value("height").toInt(), 1560);
         AutoConnectTestWindow restored;
@@ -3461,6 +3462,8 @@ private slots:
         QCOMPARE(restored.findChild<QSpinBox *>("screenWidth")->value(), 1080);
         QCOMPARE(restored.findChild<QDoubleSpinBox *>("sensitivityMultiplier")->value(), 1.5);
         QCOMPARE(restored.findChild<QDoubleSpinBox *>("motionMultiplier")->value(), 1.5);
+        QCOMPARE(restored.findChild<QComboBox *>("androidProfile")->currentData().toString(),
+                 "legacy-pointer");
         QVERIFY(restored.findChild<QLabel *>("virtualScreenSize")->text().startsWith("720 × 1560"));
         // An explicit size read replaces the baseline, retaining the chosen multiplier.
         restored.findChild<QPushButton *>("adbReadDisplay")->click();

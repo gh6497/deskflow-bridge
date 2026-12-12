@@ -434,8 +434,10 @@ int main(int argc, char **argv)
         if (ble && (args.contains("--serial") ||
                     args.value(args.indexOf("--mouse-mode") + 1) != "absolute-touch")) return 9;
         if (ble && args.contains("--ble-peer") && args.value(args.indexOf("--ble-peer") + 1).isEmpty()) return 9;
-        if (ble && qEnvironmentVariableIsSet("OTG_TEST_EXPECT_PER_AXIS") &&
-            !args.contains("--absolute-per-axis")) return 9;
+        if (ble && qEnvironmentVariableIsSet("OTG_TEST_EXPECT_ANDROID_PROFILE") &&
+            (!args.contains("--android-profile") ||
+             args.value(args.indexOf("--android-profile") + 1) !=
+                 qEnvironmentVariable("OTG_TEST_EXPECT_ANDROID_PROFILE"))) return 9;
         const auto bleMode = qEnvironmentVariable("OTG_TEST_BLE_STATUS");
         if (ble && args.contains("--ble-legacy-handles") != (bleMode == "legacy" || bleMode == "directed-legacy")) return 9;
         if (ble && args.contains("--ble-directed-session") != (bleMode == "directed" || bleMode == "directed-legacy")) return 9;
@@ -542,6 +544,10 @@ int main(int argc, char **argv)
         if (uhid) output("{\"event\":\"uhid-ready\"}\n");
         else if (!ble) output("{\"event\":\"usb-ready\",\"usb-id\":\"1:2\"}\n");
         if (serial == "slow") output("{\"event\":\"waiting-for-screen\"}\n");
+        if (serial == "layout-restart") {
+            QTimer::singleShot(250, &app, [] { output("{\"event\":\"deskflow-reconnecting\"}\n"); });
+            QTimer::singleShot(600, &app, [] { output("{\"event\":\"connected\"}\n"); });
+        }
         if (ble && qEnvironmentVariableIsSet("OTG_TEST_BLE_RECONNECT") &&
             !qEnvironmentVariableIsSet("OTG_TEST_BLE_WAIT")) {
             QTimer::singleShot(250, &app, [] { output("{\"event\":\"disconnected\"}\n"); });

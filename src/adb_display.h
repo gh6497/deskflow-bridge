@@ -4,9 +4,16 @@
 #define OTG_ADB_DISPLAY_H
 #include <stdbool.h>
 
-struct otg_display_sample { int width, height, rotation; };
-struct otg_display_size { int width, height, virtual_width, virtual_height, rotation; };
+struct otg_display_sample { int width, height, rotation, android_api; };
+struct otg_display_size {
+    int width, height, virtual_width, virtual_height, rotation, android_api;
+};
 bool otg_display_parse(const char *text, struct otg_display_sample *sample);
+
+/* Query the API before HID registration so a profile can select its complete
+ * descriptor. Returns false when the target is unavailable or the value is
+ * invalid. */
+bool otg_android_query_api(const char *adb, const char *serial, int *api);
 
 struct otg_display_monitor;
 /* No ADB command is run until poll. All queries are asynchronous, bounded and

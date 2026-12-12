@@ -75,7 +75,7 @@ struct otg_ble_session {
     gint64 last_supervisor_note;
     bool in_flight, have_pointer_state;
     uint8_t pointer_state[2];
-    uint8_t last_touch[8];
+    uint8_t last_touch[OTG_REPORT_MAX_SIZE];
     gint64 request_deadline, last_request;
     uint64_t interval_us;
     char identity[18];
@@ -84,7 +84,8 @@ struct otg_ble_session {
     unsigned head, count;
     struct queued_report {
         uint16_t id;
-        uint8_t data[8];
+        uint16_t size;
+        uint8_t data[OTG_REPORT_MAX_SIZE];
         bool motion;
     } reports[MAX_REPORTS];
 };
@@ -640,7 +641,7 @@ static bool session_pump(struct otg_ble_session *s,bool poll_status)
     bool report=s->ready && s->count && !s->interval_us;
     if(report) {
         struct queued_report *r=&s->reports[s->head];
-        op=REPORT;id=r->id;size=sizeof(r->data);data=r->data;
+        op=REPORT;id=r->id;size=r->size;data=r->data;
     } else if(s->interval_us || (poll_status && now-s->last_request>=STATUS_INTERVAL_US)) {
         if(s->interval_us){data=&s->interval_us;size=sizeof(s->interval_us);}
     } else return true;
@@ -659,7 +660,8 @@ static bool session_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size
     if(!s->ready)return true; /* A reply just reported a phone disconnect. */
     bool pointer=id==AOA_HID_ID_MOUSE;
     bool motion=pointer && s->have_pointer_state &&
-        !memcmp(s->pointer_state,data,2) && !data[6] && !data[7];
+        !memcmp(s->pointer_state,data,2) &&
+        !data[OTG_POINTER_WHEEL_OFFSET] && !data[OTG_POINTER_PAN_OFFSET];
     if (id==OTG_HID_ID_TOUCH) motion=ble_drag_motion(s->last_touch,data);
     struct queued_report *last=s->count ? &s->reports[(s->head+s->count-1)%MAX_REPORTS] : NULL;
     if(motion && last && last->motion && last->id==id && !memcmp(last->data,data,2)) {
@@ -667,7 +669,7 @@ static bool session_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size
     } else {
         if(s->count==MAX_REPORTS)return session_fail(s,"input queue full");
         struct queued_report *r=&s->reports[(s->head+s->count++)%MAX_REPORTS];
-        r->id=id;r->motion=motion;memcpy(r->data,data,size);
+        r->id=id;r->size=size;r->motion=motion;memcpy(r->data,data,size);
     }
     if(pointer){memcpy(s->pointer_state,data,2);s->have_pointer_state=true;}
     if(id==OTG_HID_ID_TOUCH)memcpy(s->last_touch,data,size);

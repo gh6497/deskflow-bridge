@@ -283,10 +283,12 @@ static int get_report_fd(struct otg_ble_hid *b,GDBusConnection *caller,const cha
     return fd;
 }
 
-static void expect_report(int fd,const uint8_t expected[8])
+static void expect_report(int fd,const uint8_t *expected)
 {
-    uint8_t data[9];
-    CHECK(recv(fd,data,sizeof(data),MSG_DONTWAIT)==8 && !memcmp(data,expected,8));
+    uint8_t data[OTG_REPORT_MAX_SIZE];
+    const ssize_t size = recv(fd,data,sizeof(data),MSG_DONTWAIT);
+    CHECK((size == OTG_KEYBOARD_REPORT_SIZE || size == OTG_POINTER_REPORT_SIZE) &&
+          !memcmp(data,expected,(size_t)size));
 }
 
 static void expect_touch(int fd,const uint8_t bridge_report[8])
@@ -323,7 +325,7 @@ static void test_directed_advertisement(GDBusConnection *bus,struct mock_bluez *
     int keys=get_report_fd(&hid,mock->bus,peer,0),pointer=get_report_fd(&hid,mock->bus,peer,1);
     int touch=get_report_fd(&hid,mock->bus,peer,BLE_TOUCH);CHECK(touch>=0);
     CHECK(keys>=0 && pointer>=0 && directed_poll(&hid) && first->ready && hid.adv_rearm);
-    const uint8_t neutral[8]={0},key[8]={0,0,30};
+    const uint8_t neutral[OTG_REPORT_MAX_SIZE]={0},key[OTG_REPORT_MAX_SIZE]={0,0,30};
     expect_report(keys,neutral);expect_report(pointer,neutral);
     const uint64_t generation=first->generation;
 
@@ -411,10 +413,11 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(!g_strcmp0(one_name,"Pixel 测试") && !g_strcmp0(two_name,"Second phone"));
     g_free(one_name);g_free(two_name);
     CHECK(!otg_ble_route_waiting_for_subscriptions(one) && !otg_ble_route_waiting_for_subscriptions(two));
-    uint8_t neutral[8]={0},key[8]={0,0,30},drag[8]={3,1,32,0,42};
+    uint8_t neutral[OTG_REPORT_MAX_SIZE]={0},key[OTG_REPORT_MAX_SIZE]={0,0,30},
+        drag[OTG_REPORT_MAX_SIZE]={3,1,32,0,42};
     expect_report(ak,neutral);expect_report(ap,neutral);expect_report(bk,neutral);expect_report(bp,neutral);
     expect_touch(at,neutral);expect_touch(bt,neutral);
-    uint8_t contact[8]={1,1,0,32,0,42,0,1};
+    uint8_t contact[OTG_TOUCH_REPORT_SIZE]={1,1,0,32,0,42,0,1};
     otg_ble_route_send(one,OTG_HID_ID_TOUCH,contact);
     expect_touch(at,contact);
     struct pollfd other_touch={bt,POLLIN,0};CHECK(!poll(&other_touch,1,0));
@@ -489,7 +492,8 @@ static void test_directed(GDBusConnection *bus,struct mock_bluez *mock)
     CHECK(!poll(&other_touch,1,0));
     /* Per-client pacing can merge drag coordinates; a scroll must flush the
      * final drag position and then arrive as a separate packet. */
-    uint8_t move[8]={3,1,53,0,42},scroll[8]={3,1,53,0,42,0,1};
+    uint8_t move[OTG_POINTER_REPORT_SIZE]={3,1,53,0,42},
+        scroll[OTG_POINTER_REPORT_SIZE]={3,1,53,0,42,0,0,0,1};
     otg_ble_route_send(two,2,move);otg_ble_route_send(two,2,scroll);
     expect_report(bp,move);expect_report(bp,scroll);
     close(ak);close(ap);close(at);
@@ -551,8 +555,8 @@ int main(void)
     const uint8_t map[]={5,1,9,6,0xa1,1,0x85,1,0xc0,
                          5,0x0c,9,1,0xa1,1,0x85,2,5,0x0d,9,0x21,0xa1,0,9,0x42,9,0x32,
                          0x15,0,0x25,1,0x75,1,0x95,2,0x81,2,0xc0,
-                         9,0x20,0xa1,0,9,0x32,0x95,1,0x81,2,0xc0,
-                         9,0x21,0xa1,0,0x75,5,0x95,1,0x81,1,0xc0,0xc0,
+                         9,0x20,0xa1,0,9,0x32,0x15,0,0x25,1,0x75,1,0x95,1,0x81,2,0xc0,
+                         0x75,5,0x95,1,0x81,1,0xc0,0xc0,
                          5,0x0d,9,4,0xa1,1,0x85,OTG_HID_ID_TOUCH,0xc0};
     CHECK(b.report_map_size==sizeof(map) && !memcmp(b.report_map,map,sizeof(map)));
     GVariant *result=invoke(&b,ROOT,"org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,true);
@@ -607,7 +611,7 @@ int main(void)
     update_channel_state(&b);CHECK(!b.channel_ready);
     result=invoke(&b,ROOT "/hid/touch","org.bluez.GattCharacteristic1","StartNotify",NULL,true);g_variant_unref(result);
     update_channel_state(&b);CHECK(b.channel_ready);
-    const uint8_t down[8]={1,1,0,35,12,44,8,1};
+    const uint8_t down[OTG_TOUCH_REPORT_SIZE]={1,1,0,35,12,44,8,1};
     CHECK(send_report(&b,OTG_HID_ID_TOUCH,down,sizeof(down)));
     result=read_at(&b,ROOT "/hid/touch",0,true);
     value=g_variant_get_child_value(result,0);data=g_variant_get_fixed_array(value,&size,1);

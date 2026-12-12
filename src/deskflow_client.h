@@ -93,19 +93,24 @@ df_client *df_client_connect_ex(const char *host, uint16_t port, const char *nam
                                 const df_client_callbacks *cbs, void *ud,
                                 const df_client_tls_options *tls);
 
-/* As above, distinguishing an unavailable server (no TCP listener or hello EOF) from TLS/protocol errors
- * when reconnecting while the server applies its new screen layout. */
+/* As above, distinguishing an unavailable server (no TCP listener or lost
+ * connection during hello) from TLS authentication and protocol errors. */
 df_client *df_client_connect_attempt(const char *host, uint16_t port, const char *name,
                                      int32_t screen_w, int32_t screen_h,
                                      const df_client_callbacks *cbs, void *ud,
                                      const df_client_tls_options *tls, bool *unavailable);
 
-enum { DF_RUN_UNKNOWN_SCREEN = 2 };
+enum {
+    DF_RUN_IO_ERROR = -2,
+    DF_RUN_PEER_CLOSED = 1,
+    DF_RUN_UNKNOWN_SCREEN = 2,
+};
 
 /*
  * Run the message loop until the server closes the connection, an error
- * occurs, or *stop (if non-NULL) becomes non-zero.  Returns 0 on clean
- * shutdown, DF_RUN_UNKNOWN_SCREEN for EUNK before acceptance, or -1 on error.
+ * occurs, or *stop (if non-NULL) becomes non-zero. Returns 0 for a local stop,
+ * DF_RUN_PEER_CLOSED for EOF or CBYE, DF_RUN_IO_ERROR for socket failures,
+ * DF_RUN_UNKNOWN_SCREEN for EUNK before acceptance, or -1 on other errors.
  */
 int df_client_run(df_client *c, volatile sig_atomic_t *stop);
 

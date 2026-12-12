@@ -25,9 +25,14 @@ static inline uint8_t ble_report_id(unsigned index)
     return ids[index];
 }
 
+static inline size_t ble_report_size(uint32_t id)
+{
+    return id == AOA_HID_ID_MOUSE ? OTG_POINTER_REPORT_SIZE : OTG_TOUCH_REPORT_SIZE;
+}
+
 /* The USB touchscreen already has a local Report ID (1). Replace it in the
  * combined map. Its GATT value omits that byte, as required by HOGP. IPC and
- * the bridge retain the original eight bytes on all three channels. */
+ * the bridge retain the report bytes without the GATT Report ID. */
 static inline size_t ble_descriptor_body(uint16_t id, const uint8_t *desc, size_t size)
 {
     if (!desc || size < 7 || desc[0] != 0x05 || desc[2] != 0x09 ||
@@ -67,9 +72,9 @@ static inline size_t ble_hogp_descriptor(uint16_t id, const uint8_t *desc, size_
         0x05, 0x0d, 0x09, 0x21, 0xa1, 0,
         0x09, 0x42, 0x09, 0x32, 0x15, 0, 0x25, 1,
         0x75, 1, 0x95, 2, 0x81, 2, 0xc0,                 /* Tip, Puck in range */
-        0x09, 0x20, 0xa1, 0, 0x09, 0x32,
-        0x95, 1, 0x81, 2, 0xc0,                          /* Stylus in range */
-        0x09, 0x21, 0xa1, 0, 0x75, 5, 0x95, 1, 0x81, 1, /* Padding, then Pointer */
+        0x09, 0x20, 0xa1, 0, 0x09, 0x32, 0x15, 0, 0x25, 1,
+        0x75, 1, 0x95, 1, 0x81, 2, 0xc0,                 /* Stylus in range */
+        0x75, 5, 0x95, 1, 0x81, 1,                     /* Padding, then Pointer */
     };
     size_t body = ble_descriptor_body(id, desc, size);
     bool pointer = id == AOA_HID_ID_MOUSE;
@@ -88,19 +93,19 @@ static inline size_t ble_hogp_descriptor(uint16_t id, const uint8_t *desc, size_
 
 static inline bool ble_valid_report(uint32_t id, const uint8_t *data, size_t size)
 {
-    return data && size == 8 && ble_input_index(id) >= 0 &&
+    return data && ble_input_index(id) >= 0 && size == ble_report_size(id) &&
            (id != OTG_HID_ID_TOUCH || data[0] == 1);
 }
 
-static inline bool ble_drag_motion(const uint8_t previous[8], const uint8_t next[8])
+static inline bool ble_drag_motion(const uint8_t *previous, const uint8_t *next)
 {
     return previous[1] == 1 && next[1] == 1 && previous[2] == next[2] &&
            previous[7] == 1 && next[7] == 1;
 }
 
-static inline bool ble_coordinate_motion(unsigned index, const uint8_t previous[8], const uint8_t next[8])
+static inline bool ble_coordinate_motion(unsigned index, const uint8_t *previous, const uint8_t *next)
 {
     if (index == BLE_TOUCH) return ble_drag_motion(previous, next);
     return index == BLE_POINTER && previous[0] == next[0] && previous[1] == next[1] &&
-           !next[6] && !next[7];
+           !next[OTG_POINTER_WHEEL_OFFSET] && !next[OTG_POINTER_PAN_OFFSET];
 }

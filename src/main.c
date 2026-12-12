@@ -22,6 +22,7 @@
 #endif
 
 #include "audio_gain.h"
+#include "android_compat.h"
 #include "bridge.h"
 #include "build_version.h"
 #include "deskflow_client.h"
@@ -89,7 +90,9 @@ struct app_options {
     int background_stop;
 #endif
     enum otg_mouse_mode mouse_mode;
-    bool absolute_per_axis;
+    const char *android_profile;
+    struct otg_android_pointer_features android_features;
+    int android_api;
     enum otg_middle_button_action middle_button_action;
     enum otg_right_button_action right_button_action;
     enum otg_side_button_action side_button_1_action;
@@ -339,7 +342,7 @@ static void usage(const char *prog)
              "      --height H        Deskflow/bridge screen height, 1..32767 (default %d)\n"
              "      --mouse-mode MODE AOA/UHID: absolute (default), relative, absolute-mouse or absolute-touch\n"
              "                        BLE always uses absolute-touch (touchscreen left click and drag)\n"
-             "      --absolute-per-axis  Scale each axis separately for older Android (BLE: pen hover)\n"
+              "      --android-profile PROFILE  auto (default), legacy-pointer or standard-pointer\n"
              "      --sensitivity X   Absolute-mode motion multiplier, 1..10 (default 1)\n"
                "      --middle-button-action MODE home (default) or normal (Android Meta+Enter)\n"
                "      --right-button-action MODE back (default) or normal (Android Meta+Backspace)\n"
@@ -396,6 +399,43 @@ static double parse_sensitivity(const char *arg)
         return 0.0;
     }
     return value;
+}
+
+static const char *android_api_target(const struct app_options *opts)
+{
+    if (opts->adb_serial && *opts->adb_serial) return opts->adb_serial;
+    if (!strcmp(opts->transport, "usb") && opts->serial && *opts->serial) return opts->serial;
+    return NULL;
+}
+
+static bool resolve_android_features(struct app_options *opts)
+{
+    const char *target = android_api_target(opts);
+    if (!strcmp(opts->android_profile, OTG_ANDROID_PROFILE_AUTO) && target) {
+        fprintf(stderr, "INFO: querying Android API target=%s adb=%s\n",
+                target, opts->adb_path);
+        int api = OTG_ANDROID_API_UNKNOWN;
+        if (otg_android_query_api(opts->adb_path, target, &api)) {
+            opts->android_api = api;
+        } else {
+            fprintf(stderr, "WARN: Android API unavailable for %s; using standard-pointer fallback\n",
+                    target);
+        }
+    } else if (!strcmp(opts->android_profile, OTG_ANDROID_PROFILE_AUTO)) {
+        fprintf(stderr, "INFO: no ADB target for automatic Android profile; using standard-pointer fallback\n");
+    }
+    enum otg_android_profile resolved;
+    if (!otg_android_profile_resolve(opts->android_profile, opts->android_api,
+                                     &opts->android_features, &resolved)) {
+        fprintf(stderr, "ERROR: could not resolve Android profile: %s\n", opts->android_profile);
+        return false;
+    }
+    const struct otg_android_profile_info *info = otg_android_profile_info(resolved);
+    fprintf(stderr, "INFO: Android pointer profile=%s api=%d axis=%s hover=%s\n",
+            info->name, opts->android_api,
+            info->features.axis_mapping == OTG_ANDROID_AXIS_PER_AXIS ? "per-axis" : "common-axis",
+            info->features.hover_tool == OTG_ANDROID_HOVER_STYLUS ? "stylus" : "puck");
+    return true;
 }
 
 #if defined(OTG_HAVE_BLE) || defined(OTG_HAVE_BLE_WIN)
@@ -499,13 +539,16 @@ static void ble_progress(app_state *s)
 
 static bool apply_ble_settings(app_state *s, struct app_options *opts)
 {
+    enum otg_android_profile profile;
     opts->host = g_control.host;
     opts->name = g_control.name;
     opts->port = g_control.port;
     opts->width = (int)g_control.width;
     opts->height = (int)g_control.height;
     if (!otg_bridge_resize(&s->bridge, opts->width, opts->height)) return false;
-    otg_bridge_set_absolute_per_axis(&s->bridge, g_control.absolute_per_axis);
+    if (!otg_android_profile_resolve(g_control.android_profile, opts->android_api,
+                                     &opts->android_features, &profile)) return false;
+    otg_bridge_set_android_features(&s->bridge, &opts->android_features);
     otg_bridge_set_middle_button_action(&s->bridge, g_control.middle_button_home ? OTG_MIDDLE_BUTTON_HOME : OTG_MIDDLE_BUTTON_NORMAL);
     otg_bridge_set_right_button_action(&s->bridge, g_control.right_button_back ? OTG_RIGHT_BUTTON_BACK : OTG_RIGHT_BUTTON_NORMAL);
     otg_bridge_set_side_button_action(&s->bridge, 4, (enum otg_side_button_action)g_control.side_button_1_action);
@@ -557,6 +600,21 @@ static bool apply_ble_adb_settings(app_state *s, struct app_options *opts)
     opts->unlock_pin = adb->unlock_pin;
     opts->unlock_adb_gate = adb->unlock_pin[0] != 0;
     opts->unlock_with_space = adb->unlock_with_space;
+    if (!strcmp(opts->android_profile, OTG_ANDROID_PROFILE_AUTO) && opts->adb_serial && *opts->adb_serial) {
+        int api = OTG_ANDROID_API_UNKNOWN;
+        if (otg_android_query_api(opts->adb_path, opts->adb_serial, &api)) {
+            opts->android_api = api;
+            enum otg_android_profile profile;
+            if (!otg_android_profile_resolve(opts->android_profile, api,
+                                             &opts->android_features, &profile)) return false;
+            otg_bridge_set_android_features(&s->bridge, &opts->android_features);
+            fprintf(stderr, "INFO: Android API %d selected BLE pointer profile=%s\n",
+                    api, otg_android_profile_info(profile)->name);
+        } else {
+            fprintf(stderr, "WARN: Android API unavailable for BLE target %s; retaining current profile\n",
+                    opts->adb_serial);
+        }
+    }
     return adb_features_built(opts) && apply_unlock_settings(s, opts);
 }
 #endif
@@ -839,11 +897,11 @@ static int cb_tick_interval(void *ud, int configured_ms)
     return s->bridge.side_swipe_pending ? 1 : configured_ms;
 }
 
-/* Deskflow closes the unknown screen's socket while its GUI is asking where
- * to place it. Keep the HID, ADB and audio resources owned by the outer session. */
+/* Retry Deskflow separately from the phone's HID, ADB and audio session. */
 static int run_deskflow(app_state *s, const struct app_options *opts, const df_client_callbacks *cbs)
 {
     bool waiting_for_screen = false;
+    bool reconnecting = false;
     unsigned unavailable_attempts = 0;
     for (;;) {
         bool unavailable;
@@ -857,19 +915,41 @@ static int run_deskflow(app_state *s, const struct app_options *opts, const df_c
             s->client = NULL;
             s->held_key_count = 0;
             df_client_disconnect(client);
-            if (result == DF_RUN_UNKNOWN_SCREEN) {
+            if (app_stop_requested()) return 0;
+
+            const bool connection_lost = result == DF_RUN_PEER_CLOSED || result == DF_RUN_IO_ERROR;
+            if (connection_lost && s->deskflow_connected && !s->transport_owner) {
+                // Applying a layout in Deskflow can restart the server. Release
+                // input from the old connection before accepting more events.
+                otg_bridge_leave(&s->bridge);
+                otg_bridge_reset_input(&s->bridge);
+                s->deskflow_connected = false;
+                s->input_ready_reported = false;
+                s->unlock_lock_query_pending = false;
+                waiting_for_screen = false;
+                reconnecting = true;
+                unavailable_attempts = 0;
+                if (!g_gui && !s->uhid) df_client_set_stop_check(app_stop_requested);
+                fprintf(stderr, "INFO: Deskflow connection lost; retrying without closing the phone session\n");
+                gui_event("deskflow-reconnecting");
+            } else if (result == DF_RUN_UNKNOWN_SCREEN && !reconnecting) {
                 if (!waiting_for_screen)
                     fprintf(stderr, "INFO: waiting for screen \"%s\" to be added to the Deskflow server; retrying automatically\n", opts->name);
                 waiting_for_screen = true;
                 unavailable_attempts = 0;
                 gui_event("waiting-for-screen");
-            } else {
-                // Applying the layout restarts the core. A pending handshake can
-                // see EOF or CBYE before the replacement listener is ready.
-                if (result || !waiting_for_screen || s->deskflow_connected) return result;
+            } else if (connection_lost && !s->deskflow_connected && (waiting_for_screen || reconnecting)) {
                 unavailable = true;
+            } else {
+                if (result == DF_RUN_UNKNOWN_SCREEN) {
+                    fprintf(stderr, "ERROR: screen \"%s\" is no longer in the Deskflow layout\n", opts->name);
+                    return 1;
+                }
+                if (result == DF_RUN_PEER_CLOSED) return 0;
+                if (result == DF_RUN_IO_ERROR) return -1;
+                return result;
             }
-        } else if (!waiting_for_screen || !unavailable) {
+        } else if ((!waiting_for_screen && !reconnecting) || !unavailable) {
             return 1;
         }
         if (unavailable && ++unavailable_attempts >= 5) return 1;
@@ -1001,6 +1081,9 @@ int main(int argc, char **argv)
         .transport = "usb",
         .adapter = "hci0",
         .mouse_mode = OTG_MOUSE_ABSOLUTE,
+        .android_profile = OTG_ANDROID_PROFILE_AUTO,
+        .android_features = {OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK},
+        .android_api = OTG_ANDROID_API_UNKNOWN,
         .middle_button_action = OTG_MIDDLE_BUTTON_HOME,
         .right_button_action = OTG_RIGHT_BUTTON_BACK,
         .side_button_1_action = OTG_SIDE_BUTTON_SWIPE_UP,
@@ -1111,8 +1194,8 @@ int main(int argc, char **argv)
                 fprintf(stderr, "invalid mouse mode: %s (use absolute, relative, absolute-mouse or absolute-touch)\n", mode);
                 return 2;
             }
-        } else if (strcmp(a, "--absolute-per-axis") == 0) {
-            opts.absolute_per_axis = true;
+        } else if (strcmp(a, "--android-profile") == 0 && i + 1 < argc) {
+            opts.android_profile = argv[++i];
         } else if (strcmp(a, "--sensitivity") == 0 && i + 1 < argc) {
             opts.sensitivity_multiplier = parse_sensitivity(argv[++i]);
         } else if (strcmp(a, "--right-button-action") == 0 && i + 1 < argc) {
@@ -1229,8 +1312,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "sensitivity is supported only in absolute mouse mode\n");
         return 2;
     }
-    if (opts.mouse_mode == OTG_MOUSE_RELATIVE && opts.absolute_per_axis) {
-        fprintf(stderr, "--absolute-per-axis requires absolute mouse mode\n");
+    if (!opts.android_profile ||
+        (strcmp(opts.android_profile, OTG_ANDROID_PROFILE_AUTO) &&
+         strcmp(opts.android_profile, OTG_ANDROID_PROFILE_LEGACY_POINTER) &&
+         strcmp(opts.android_profile, OTG_ANDROID_PROFILE_STANDARD_POINTER))) {
+        fprintf(stderr, "invalid Android profile: %s (use auto, legacy-pointer or standard-pointer)\n",
+                opts.android_profile ? opts.android_profile : "");
         return 2;
     }
     opts.unlock_pin = getenv("OTG_UNLOCK_PIN");
@@ -1273,7 +1360,10 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    const int adb_features = uhid || opts.audio || opts.clipboard || opts.unlock_adb_gate;
+    const bool android_api_query = !strcmp(opts.android_profile, OTG_ANDROID_PROFILE_AUTO) &&
+        android_api_target(&opts) != NULL;
+    const int adb_features = uhid || opts.audio || opts.clipboard || opts.unlock_adb_gate ||
+                             android_api_query;
 #ifndef OTG_HAVE_UHID
     if (uhid) {
         fprintf(stderr, "ERROR: UHID support was not built; configure with -DBUILD_UHID=ON\n");
@@ -1434,7 +1524,9 @@ int main(int argc, char **argv)
         strcpy(g_control.host, opts.host); strcpy(g_control.name, opts.name);
         g_control.port = opts.port; g_control.width = (unsigned)opts.width; g_control.height = (unsigned)opts.height;
         g_control.sensitivity_centi = sensitivity_centi(opts.sensitivity_multiplier);
-        g_control.absolute_per_axis = opts.absolute_per_axis;
+        strncpy(g_control.android_profile, opts.android_profile,
+                sizeof(g_control.android_profile) - 1);
+        g_control.android_profile[sizeof(g_control.android_profile) - 1] = 0;
         g_control.middle_button_home = opts.middle_button_action == OTG_MIDDLE_BUTTON_HOME;
         g_control.right_button_back = opts.right_button_action == OTG_RIGHT_BUTTON_BACK;
         g_control.side_button_1_action = opts.side_button_1_action;
@@ -1515,6 +1607,8 @@ int main(int argc, char **argv)
         }
     }
 
+    if (!resolve_android_features(&opts)) return 2;
+
     app_state state;
     memset(&state, 0, sizeof(state));
     state.serial = opts.serial;
@@ -1522,7 +1616,9 @@ int main(int argc, char **argv)
 
     /* 1. Open the selected HID transport and register keyboard + pointer. */
     if (strcmp(opts.transport, "usb") == 0) {
-        if (otg_bridge_open(&state.bridge, opts.serial, opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (otg_bridge_open_with_options(&state.bridge, opts.serial, opts.width,
+                                         opts.height, opts.mouse_mode,
+                                         &opts.android_features) != 0) {
             return 1;
         }
         otg_bridge_set_middle_button_action(&state.bridge, opts.middle_button_action);
@@ -1542,8 +1638,10 @@ int main(int argc, char **argv)
                 opts.clipboard != 0, true, app_stop_requested))
             return g_stop ? 0 : 1;
         otg_uhid_init(&state.uhid_transport, &state.scrcpy.clipboard, opts.mouse_mode);
-        if (otg_bridge_open_transport(&state.bridge, otg_uhid_ops(), &state.uhid_transport,
-                                     opts.width, opts.height, opts.mouse_mode)) {
+        if (otg_bridge_open_transport_with_options(&state.bridge, otg_uhid_ops(),
+                                                   &state.uhid_transport, opts.width,
+                                                   opts.height, opts.mouse_mode,
+                                                   &opts.android_features)) {
             scrcpy_session_stop(&state.scrcpy);
             return 1;
         }
@@ -1575,8 +1673,9 @@ int main(int argc, char **argv)
             destroy_transport_owner(&state);return 1;
         }
         const struct otg_hid_transport_ops *ops=opts.ble_session ? otg_ble_session_ops() : otg_ble_hid_ops();
-        if (!state.transport_owner || otg_bridge_open_transport(&state.bridge, ops, state.transport_owner,
-                                              opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (!state.transport_owner || otg_bridge_open_transport_with_options(
+                &state.bridge, ops, state.transport_owner, opts.width, opts.height,
+                opts.mouse_mode, &opts.android_features) != 0) {
             destroy_transport_owner(&state);
             return 1;
         }
@@ -1589,8 +1688,9 @@ int main(int argc, char **argv)
 #elif defined(OTG_HAVE_BLE_WIN)
         state.transport_owner = opts.ble_win_session ?
             otg_ble_win_create_session(opts.ble_peer, opts.ble_win_session) : otg_ble_win_create(opts.ble_peer);
-        if (!state.transport_owner || otg_bridge_open_transport(&state.bridge,
-                otg_ble_win_ops(), state.transport_owner, opts.width, opts.height, opts.mouse_mode) != 0) {
+        if (!state.transport_owner || otg_bridge_open_transport_with_options(
+                &state.bridge, otg_ble_win_ops(), state.transport_owner, opts.width,
+                opts.height, opts.mouse_mode, &opts.android_features) != 0) {
             destroy_transport_owner(&state);
             return 1;
         }
@@ -1610,7 +1710,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "invalid transport: %s (use usb or ble)\n", opts.transport);
         return 2;
     }
-    otg_bridge_set_absolute_per_axis(&state.bridge, opts.absolute_per_axis);
     if (!otg_bridge_set_sensitivity(&state.bridge, opts.sensitivity_multiplier)) {
         fprintf(stderr, "ERROR: invalid mouse sensitivity\n");
         otg_bridge_close(&state.bridge);
@@ -1642,10 +1741,12 @@ int main(int argc, char **argv)
         opts.side_button_1_action != OTG_SIDE_BUTTON_NORMAL ||
         opts.side_button_2_action != OTG_SIDE_BUTTON_NORMAL;
     const bool touch_rotation = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH;
-    const bool aoa_touch_monitor = touch_rotation && strcmp(opts.transport, "usb") == 0 &&
-                                   opts.adb_serial && *opts.adb_serial;
+    const bool experimental_pointer = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || touch_rotation;
+    const char *adb_pointer_target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial :
+        (strcmp(opts.transport, "usb") == 0 ? opts.serial : NULL);
+    const bool adb_pointer_monitor = experimental_pointer && adb_pointer_target && *adb_pointer_target;
     const int base_tick_interval = state.transport_owner || uhid ? 1 :
-                                    opts.clipboard || aoa_touch_monitor ? 5 : opts.audio ? 50 :
+                                    opts.clipboard || adb_pointer_monitor ? 5 : opts.audio ? 50 :
                                    opts.unlock_adb_gate ? 5 : 0;
     df_client_callbacks cbs = {
         .on_connected = cb_connected,
@@ -1702,9 +1803,9 @@ int main(int argc, char **argv)
             if (!opts.clipboard) { ret = 1; break; } /* Preserve audio-only startup semantics. */
             clipboard_failed(&state);
         }
-        state.display_touch_only = touch_rotation && !opts.auto_rotate && !state.unlock_adb_gate;
+        state.display_touch_only = experimental_pointer && !opts.auto_rotate && !state.unlock_adb_gate;
         if (((opts.auto_rotate || touch_rotation) && scrcpy_session_started(&state.scrcpy)) ||
-            aoa_touch_monitor || state.unlock_adb_gate) {
+            adb_pointer_monitor || state.unlock_adb_gate) {
             const char *target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial : opts.serial;
             state.display = otg_display_monitor_create(opts.adb_path, target,
                                                        state.bridge.screen_w, state.bridge.screen_h);

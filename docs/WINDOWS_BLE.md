@@ -40,8 +40,8 @@ GUI 使用 `--gui --gui-ble-control --gui-ble-auto --transport ble` 前台子进
 「断开」通过 stdin 发 `pause`：先关闭 Deskflow TCP，再丢弃未发动作，把键盘、按钮与范围
 释放排在已有在途通知后面。确认队列/在途通知处理完（或手机已失联）才回 `ble-idle`，GUI 才恢复空闲。
 同一 GATT provider、特征和订阅一直保留；空闲时不重连 Deskflow、不接受新输入。
-发现手机后，GUI 在 `attach` 和 `resume` 中传递相同的服务器、屏幕名、尺寸、按键映射、侧滑距离、移动倍率和按轴缩放设置。
-旧 `attach` 的五个必填字段和可选 `per-axis` 仍可用。复用现有进程和 HID 注册。协议有长度、状态与数值校验，
+发现手机后，GUI 在 `attach` 和 `resume` 中传递相同的服务器、屏幕名、尺寸、按键映射、侧滑距离、移动倍率和 Android profile 设置。
+`attach` 和 `resume` 会传递 Android profile 名称，例如 `auto`、`legacy-pointer` 或 `standard-pointer`。复用现有进程和 HID 注册。协议有长度、状态与数值校验，
 只通过 GUI 私有的子进程 stdin 使用，不能改变目标手机或 HID 描述符。普通 `--gui` 仍为任意字节停止。
 释放/控制超时（8 秒）会失败关闭自己的 provider，日志明确提示 GATT 连续性丢失，不假报成功保留。
 释放是尽力而为，手机失联或驱动错误时不能保证送达。

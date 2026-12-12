@@ -98,7 +98,7 @@ static const struct otg_hid_transport_ops USB_TRANSPORT = {
 
 /* scrcpy SC_HID_KEYBOARD_REPORT_DESC (8-byte report: 1 modifier + 1 reserved
  * + 6 key slots). Keep the F13..F24 range for keyboard compatibility and
- * existing BLE descriptor caches; navigation uses standard Meta shortcuts. */
+ * existing BLE descriptor caches. */
 static const uint8_t KEYBOARD_REPORT_DESC_FULL[] = {
     0x05, 0x01,       /* Usage Page (Generic Desktop) */
     0x09, 0x06,       /* Usage (Keyboard) */
@@ -144,14 +144,14 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
     0xA1, 0x00,       /* Collection (Physical) */
     0x05, 0x09,       /* Usage Page (Buttons) */
     0x19, 0x01,       /* Usage Minimum (1) */
-    0x29, 0x05,       /* Usage Maximum (5) */
+    0x29, 0x07,       /* Usage Maximum (7, including Back) */
     0x15, 0x00,       /* Logical Minimum (0) */
     0x25, 0x01,       /* Logical Maximum (1) */
-    0x95, 0x05,       /* Report Count (5) */
+    0x95, 0x07,       /* Report Count (7) */
     0x75, 0x01,       /* Report Size (1) */
-    0x81, 0x02,       /* Input (Data, Variable, Absolute): 5 buttons */
+    0x81, 0x02,       /* Input (Data, Variable, Absolute): buttons */
     0x95, 0x01,       /* Report Count (1) */
-    0x75, 0x03,       /* Report Size (3) */
+    0x75, 0x01,       /* Report Size (1) */
     0x81, 0x01,       /* Input (Constant): padding */
     0x05, 0x01,       /* Usage Page (Generic Desktop) */
     0x09, 0x30,       /* Usage (X) */
@@ -174,13 +174,12 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
 };
 
 /*
- * Absolute tablet: flags + buttons + uint16 LE X/Y + wheel + pan.
- * Android's normal mouse mapper only handles REL_X/Y and accelerates them.
- * A Digitizer application sets INPUT_PROP_POINTER; Tip Switch and In Range
- * provide BTN_TOUCH and BTN_TOOL_PEN, selecting absolute stylus positioning
- * with a visible pointer and hover instead of relative touchpad gestures.
+ * Absolute pointer: flags + buttons + uint16 LE X/Y + two constant bytes +
+ * wheel + pan. A Digitizer application makes Android use TouchInputMapper for
+ * absolute coordinates. The two constant bytes keep the report size shared
+ * with the BLE and UHID transport layout without declaring relative X/Y.
  * Keep Stylus as the default for older Android versions. The opt-in Puck
- * variant uses the absolute mouse path available on newer Android versions.
+ * variant uses the mouse tool while retaining the same absolute axes.
  * Buttons live in the Pointer physical collection so Linux
  * maps them to BTN_LEFT/RIGHT/etc., on the SAME input device as the axes.
  */
@@ -222,6 +221,9 @@ static const uint8_t ABSOLUTE_MOUSE_REPORT_DESC[] = {
     0x75, 0x10,       /* Report Size (16) */
     0x95, 0x02,       /* Report Count (2) */
     0x81, 0x02,       /* Input (Data, Variable, Absolute): X/Y */
+    0x75, 0x08,       /* Report Size (8) */
+    0x95, 0x02,       /* Report Count (2) */
+    0x81, 0x01,       /* Input (Constant): shared-layout padding */
     0x09, 0x38,       /* Usage (Wheel) */
     0x15, 0x81,       /* Logical Minimum (-127) */
     0x25, 0x7F,       /* Logical Maximum (127) */
@@ -260,10 +262,9 @@ static bool register_mouse_report(struct otg_bridge *b)
     }
     uint8_t desc[sizeof(ABSOLUTE_MOUSE_REPORT_DESC)];
     memcpy(desc, ABSOLUTE_MOUSE_REPORT_DESC, sizeof(desc));
-    /* The Physical Collection's Usage changes from Stylus to Puck.
-     * The kernel then emits BTN_TOOL_MOUSE for the In Range bit. */
-    const size_t tool_usage_offset = 7;
-    desc[tool_usage_offset] = 0x21;
+    /* The Android profile selects the tool before HID registration. */
+    if (b->android_features.hover_tool == OTG_ANDROID_HOVER_PUCK)
+        desc[7] = 0x21;
     if (!b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
                                            desc, sizeof(desc))) return false;
     return b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH ||
@@ -473,10 +474,13 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
     }
 
     /* Modern Android absolute pointers use a common scale based on the long
-     * edge. The older stylus mapper scales each axis separately. */
+     * edge. The older stylus mapper scales each axis separately. Touch reports
+     * below always use the phone's physical axes; this flag controls only the
+     * accompanying pointer report, which has a different Android mapper. */
     const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
-    const int32_t width = b->absolute_per_axis ? b->screen_w : long_edge;
-    const int32_t height = b->absolute_per_axis ? b->screen_h : long_edge;
+    const bool per_axis = b->android_features.axis_mapping == OTG_ANDROID_AXIS_PER_AXIS;
+    const int32_t width = per_axis ? b->screen_w : long_edge;
+    const int32_t height = per_axis ? b->screen_h : long_edge;
     uint16_t x = absolute_axis(b->mouse_x, width);
     uint16_t y = absolute_axis(b->mouse_y, height);
     uint8_t buttons = b->active ? b->mouse_buttons : 0;
@@ -508,13 +512,15 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
         }
     }
     /* Older Android turns Puck coordinates into accelerated relative motion.
-     * Use the pen tool for absolute hover in BLE compatibility mode. */
-    const uint8_t range = b->ble_pointer && b->absolute_per_axis ? OTG_HID_POINTER_STYLUS_IN_RANGE : 0x02;
+     * Use the pen tool for absolute hover in the legacy profile. */
+    const uint8_t range = b->ble_pointer &&
+        b->android_features.hover_tool == OTG_ANDROID_HOVER_STYLUS ?
+        OTG_HID_POINTER_STYLUS_IN_RANGE : 0x02;
     /* Like Android's mouse, left/right/middle count as pointer down. */
     uint8_t flags = b->active ? (uint8_t)(range | !!(buttons & 0x07)) : 0;
     uint8_t report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE] = {
         flags, buttons, (uint8_t)x, (uint8_t)(x >> 8),
-        (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)vs, (uint8_t)hs,
+        (uint8_t)y, (uint8_t)(y >> 8), 0, 0, (uint8_t)vs, (uint8_t)hs,
     };
     /* Android hides the cursor on touch down. evdev drops an unchanged hover
      * after touch up, so explicitly re-enter range at the same coordinates.
@@ -528,8 +534,7 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
         }
         report[0] = flags;
     }
-    if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report,
-                                sizeof(report))) {
+    if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report, sizeof(report))) {
         LOG_WARN("failed to send absolute mouse report\n");
     } else if (b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH) {
         memcpy(b->last_absolute_mouse_state, report, sizeof(b->last_absolute_mouse_state));
@@ -539,6 +544,47 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
 static void send_mouse_state(struct otg_bridge *b, int8_t vs, int8_t hs)
 {
     send_mouse_state_with_touch_hover(b, vs, hs, false);
+}
+
+static void log_click_positions(const struct otg_bridge *b, bool press)
+{
+    const char *action = press ? "down" : "up";
+    if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
+        LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mode=relative screen=%dx%d\n",
+                action, b->server_x, b->server_y, b->mouse_x, b->mouse_y,
+                b->screen_w, b->screen_h);
+        return;
+    }
+
+    const int32_t long_edge = b->screen_w > b->screen_h ? b->screen_w : b->screen_h;
+    const bool per_axis = b->android_features.axis_mapping == OTG_ANDROID_AXIS_PER_AXIS;
+    const int32_t mouse_width = per_axis ? b->screen_w : long_edge;
+    const int32_t mouse_height = per_axis ? b->screen_h : long_edge;
+    const uint16_t mouse_x = absolute_axis(b->mouse_x, mouse_width);
+    const uint16_t mouse_y = absolute_axis(b->mouse_y, mouse_height);
+    if (b->mouse_mode != OTG_MOUSE_ABSOLUTE_TOUCH) {
+        LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mouse-hid=(%u,%u) "
+                "touch-hid=n/a per-axis=%s screen=%dx%d rotation=%u\n", action,
+                b->server_x, b->server_y, b->mouse_x, b->mouse_y, mouse_x,
+                mouse_y, per_axis ? "true" : "false", b->screen_w, b->screen_h,
+                b->touch_rotation);
+        return;
+    }
+
+    uint16_t touch_x = absolute_axis(b->mouse_x, b->screen_w);
+    uint16_t touch_y = absolute_axis(b->mouse_y, b->screen_h);
+    const uint16_t screen_x = touch_x;
+    switch (b->touch_rotation) {
+        case 1: touch_x = HID_ABSOLUTE_MAX - touch_y; touch_y = screen_x; break;
+        case 2: touch_x = HID_ABSOLUTE_MAX - touch_x; touch_y = HID_ABSOLUTE_MAX - touch_y; break;
+        case 3: touch_x = touch_y; touch_y = HID_ABSOLUTE_MAX - screen_x; break;
+    }
+    LOG_DBG("click %s server=(%d,%d) mouse=(%d,%d) mouse-hid=(%u,%u) "
+            "touch-hid=(%u,%u) per-axis=%s screen=%dx%d rotation=%u\n", action,
+            b->server_x, b->server_y, b->mouse_x, b->mouse_y, mouse_x, mouse_y,
+            touch_x, touch_y,
+            per_axis ? "true" : "false", b->screen_w, b->screen_h,
+            b->touch_rotation);
 }
 
 static void end_pointer(struct otg_bridge *b)
@@ -660,9 +706,10 @@ static bool usb_uses_puck(const struct otg_bridge *b)
         (b->mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH);
 }
 
-int otg_bridge_open(struct otg_bridge *b, const char *serial,
-                    int32_t screen_w, int32_t screen_h,
-                    enum otg_mouse_mode mouse_mode)
+int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
+                                 int32_t screen_w, int32_t screen_h,
+                                 enum otg_mouse_mode mouse_mode,
+                                 const struct otg_android_pointer_features *features)
 {
     memset(b, 0, sizeof(*b));
     if (screen_w < 1 || screen_w > INT16_MAX ||
@@ -673,6 +720,8 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
+    b->android_features = features ? *features :
+        (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -697,10 +746,19 @@ int otg_bridge_open(struct otg_bridge *b, const char *serial,
     return 0;
 }
 
-int otg_bridge_open_transport(struct otg_bridge *b,
-                              const struct otg_hid_transport_ops *ops,
-                              void *ctx, int32_t screen_w, int32_t screen_h,
-                              enum otg_mouse_mode mouse_mode)
+int otg_bridge_open(struct otg_bridge *b, const char *serial,
+                    int32_t screen_w, int32_t screen_h,
+                    enum otg_mouse_mode mouse_mode)
+{
+    return otg_bridge_open_with_options(b, serial, screen_w, screen_h,
+                                        mouse_mode, NULL);
+}
+
+int otg_bridge_open_transport_with_options(struct otg_bridge *b,
+                                           const struct otg_hid_transport_ops *ops,
+                                           void *ctx, int32_t screen_w, int32_t screen_h,
+                                           enum otg_mouse_mode mouse_mode,
+                                           const struct otg_android_pointer_features *features)
 {
     memset(b, 0, sizeof(*b));
     if (!ops || !ops->register_report || !ops->send || !ops->poll ||
@@ -711,6 +769,8 @@ int otg_bridge_open_transport(struct otg_bridge *b,
     b->screen_w = screen_w;
     b->screen_h = screen_h;
     b->mouse_mode = mouse_mode;
+    b->android_features = features ? *features :
+        (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
@@ -727,6 +787,15 @@ int otg_bridge_open_transport(struct otg_bridge *b,
         return -1;
     }
     return 0;
+}
+
+int otg_bridge_open_transport(struct otg_bridge *b,
+                              const struct otg_hid_transport_ops *ops,
+                              void *ctx, int32_t screen_w, int32_t screen_h,
+                              enum otg_mouse_mode mouse_mode)
+{
+    return otg_bridge_open_transport_with_options(b, ops, ctx, screen_w,
+                                                   screen_h, mouse_mode, NULL);
 }
 
 void otg_bridge_close(struct otg_bridge *b)
@@ -764,6 +833,8 @@ void otg_bridge_set_right_button_action(struct otg_bridge *b,
     }
     if (b->right_button_back_down && action != OTG_RIGHT_BUTTON_BACK) {
         b->right_button_back_down = false;
+        b->mouse_buttons &= (uint8_t)~(1U << 3);
+        if (b->active) send_mouse_state(b, 0, 0);
     }
     b->right_button_action = action;
 }
@@ -799,9 +870,15 @@ bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier)
     return true;
 }
 
-void otg_bridge_set_absolute_per_axis(struct otg_bridge *b, bool enabled)
+void otg_bridge_set_android_features(struct otg_bridge *b,
+                                     const struct otg_android_pointer_features *features)
 {
-    b->absolute_per_axis = enabled;
+    if (!b || !features ||
+        (b->android_features.axis_mapping == features->axis_mapping &&
+         b->android_features.hover_tool == features->hover_tool)) return;
+    b->android_features = *features;
+    if (b->active && b->mouse_mode != OTG_MOUSE_RELATIVE)
+        send_mouse_state(b, 0, 0);
 }
 
 void otg_bridge_set_ble_pointer(struct otg_bridge *b)
@@ -949,7 +1026,8 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
         if (!b->unlock_adb_gated) schedule_unlock(b);
         else LOG_DBG("waiting for ADB lock-state result\n");
     }
-    LOG_DBG("enter at %d,%d mask=0x%04x\n", x, y, mask);
+    LOG_DBG("enter server=(%d,%d) mouse=(%d,%d) mask=0x%04x\n", x, y,
+            b->mouse_x, b->mouse_y, mask);
 }
 
 void otg_bridge_leave(struct otg_bridge *b)
@@ -961,8 +1039,11 @@ void otg_bridge_leave(struct otg_bridge *b)
         b->mouse_y = b->side_swipe_saved_mouse_y;
         b->side_swipe_pending = false;
     }
-    if (b->middle_button_home_down || b->right_button_back_down) {
+    const bool release_back = b->right_button_back_down;
+    if (b->middle_button_home_down || release_back) {
+        if (release_back) b->mouse_buttons &= (uint8_t)~(1U << 3);
         b->middle_button_home_down = b->right_button_back_down = false;
+        if (release_back) send_mouse_state(b, 0, 0);
     }
     if (b->mouse_buttons) {
         /* Never leave a button stuck down on the device. */
@@ -980,7 +1061,8 @@ void otg_bridge_leave(struct otg_bridge *b)
     if (b->have_mouse_pos) {
         /* server_x/server_y are the Deskflow position at the moment the
          * cursor left the screen; mouse_x/mouse_y may be sensitivity-scaled. */
-        LOG_DBG("leave at %d,%d (screen %dx%d)\n", b->server_x, b->server_y,
+        LOG_DBG("leave server=(%d,%d) mouse=(%d,%d) (screen %dx%d)\n",
+                b->server_x, b->server_y, b->mouse_x, b->mouse_y,
                 b->screen_w, b->screen_h);
     } else {
         LOG_DBG("leave (cursor position unknown)\n");
@@ -1110,11 +1192,16 @@ void otg_bridge_unlock_tick(struct otg_bridge *b)
 
 void otg_bridge_release_keyboard(struct otg_bridge *b)
 {
+    const bool release_back = b->right_button_back_down;
     b->hid_mods = 0;
     memset(b->keys, 0, sizeof(b->keys));
     memset(b->key_buttons, 0, sizeof(b->key_buttons));
     b->middle_button_home_down = false;
     b->right_button_back_down = false;
+    if (release_back) {
+        b->mouse_buttons &= (uint8_t)~(1U << 3);
+        if (b->active) send_mouse_state(b, 0, 0);
+    }
     send_keyboard_report(b);
 }
 
@@ -1279,6 +1366,7 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     if (!b->active || b->unlock_pending) {
         return;
     }
+    if (button == 1) log_click_positions(b, press);
     if (button == 2 && b->middle_button_action == OTG_MIDDLE_BUTTON_HOME) {
         if (b->middle_button_home_down != press) {
             b->middle_button_home_down = press;
@@ -1289,7 +1377,9 @@ void otg_bridge_mouse_button(struct otg_bridge *b, uint8_t button, bool press)
     if (button == 3 && b->right_button_action == OTG_RIGHT_BUTTON_BACK) {
         if (b->right_button_back_down != press) {
             b->right_button_back_down = press;
-            if (press) send_navigation_shortcut(b, HID_KEY_BACKSPACE);
+            if (press) b->mouse_buttons |= (uint8_t)(1U << 3); /* HID button 4 -> BTN_SIDE -> Back. */
+            else b->mouse_buttons &= (uint8_t)~(1U << 3);
+            send_mouse_state(b, 0, 0);
         }
         return;
     }

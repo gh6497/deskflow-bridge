@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 
 - 让一套电脑键盘鼠标控制一台或多台安卓手机。
 - 让每台手机在 Deskflow 中表现为一块普通的附加屏幕。
-- 支持点击、拖动、滚轮、打字，以及中键 Home、右键 Back 和可选侧键手势。
+- 支持点击、拖动、滚轮、打字，以及中键 Home、右键 Back 和可选侧键手势。ADB＋UHID 在 Android 17 上通过独立标准鼠标设备配合绝对指针实现滚轮；AOA/BLE 的 Android 17 滚轮仍需真机验证。Back 映射使用 HID 鼠标侧键。
 - 通过 ADB 支持手动传输剪贴板文本、可选的自动同步、音频转发、手机截图和文件分享。
 - 提供 Windows、macOS、Linux 的 Qt 图形界面，也提供命令行客户端。
 
@@ -65,7 +65,7 @@ ADB 只在 ADB＋UHID 以及音频、剪贴板、旋转跟随、文件分享等�
 
 - 必须有 Deskflow server；本项目不替代 Deskflow 的服务端。
 - Android 物理键盘建议使用**英语（美国）**布局，其他布局只做部分修正。
-- 默认指针使用绝对 HID 坐标。Linux 和 Windows 的 BLE 把左键点击和拖动作为单指触屏输入。如果光标漂移或点击落点与光标不一致，可启用 **「兼容旧版 Android 指针」**。实际兼容性取决于手机型号、Android 版本和 ROM。
+- 默认指针使用绝对 HID 坐标。Linux 和 Windows 的 BLE 把左键点击和拖动作为单指触屏输入。「Android 指针配置」把 HID 工具和坐标映射集中在一个设置中。自动模式通过 ADB 在注册 HID 前读取 Android API，API 1～29 使用旧版指针配置，API 30 及更高版本使用标准指针配置。没有 ADB 时，自动模式使用标准指针配置。实际兼容性取决于手机型号、Android 版本和 ROM。
 - Windows BLE 是实验功能；Linux BLE 也有额外的 BlueZ、生命周期和蓝牙适配器要求，请看[交接文档](docs/LINUX_BLE_HANDOVER.md)。
 - Windows 安装包和 macOS DMG 可能尚未签名或公证。运行前请确认下载来源是本仓库。
 - 当前支持键盘和鼠标输入，不支持游戏手柄或视频输出。

@@ -365,7 +365,7 @@ static int tls_setup(df_client *client, const df_client_tls_options *options)
     return 0;
 }
 
-static int tls_handshake(df_client *client)
+static int tls_handshake(df_client *client, bool *unavailable)
 {
     if (!client->tls_enabled) return 0;
     if (df_socket_set_nonblocking(client->fd, true) != 0) {
@@ -383,6 +383,15 @@ static int tls_handshake(df_client *client)
         } else if (error == SSL_ERROR_WANT_WRITE) {
             if (tls_wait(client->fd, DF_POLL_WRITE) != 0) return -1;
         } else {
+            if (unavailable) {
+                *unavailable = error == SSL_ERROR_ZERO_RETURN || error == SSL_ERROR_SYSCALL;
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+                const unsigned long reason = ERR_peek_last_error();
+                if (error == SSL_ERROR_SSL && ERR_GET_LIB(reason) == ERR_LIB_SSL &&
+                    ERR_GET_REASON(reason) == SSL_R_UNEXPECTED_EOF_WHILE_READING)
+                    *unavailable = true;
+#endif
+            }
             tls_log_error("handshake");
             return -1;
         }
@@ -510,15 +519,15 @@ static int send_packet(df_socket fd, const void *payload, uint32_t len)
 
 /*
  * Read one length-prefixed packet into a freshly malloc'd buffer.
- * Returns the payload length, or -1 on error, or 0 on EOF.  *out is set to
- * the allocated buffer (caller frees) on success.
+ * Returns the payload length, 0 on EOF, DF_RUN_IO_ERROR on a failed read,
+ * or -1 for an invalid length or allocation failure. The caller frees *out.
  */
 static int recv_packet(df_socket fd, uint8_t **out)
 {
     uint8_t hdr[4];
     int r = io_read_full(fd, hdr, 4);
     if (r <= 0) {
-        return r; /* 0 = EOF, -1 = error */
+        return r == 0 ? 0 : DF_RUN_IO_ERROR;
     }
     uint32_t len = ((uint32_t)hdr[0] << 24) | ((uint32_t)hdr[1] << 16) |
                    ((uint32_t)hdr[2] << 8) | (uint32_t)hdr[3];
@@ -532,7 +541,7 @@ static int recv_packet(df_socket fd, uint8_t **out)
     }
     if (io_read_full(fd, buf, len) != 1) {
         free(buf);
-        return -1;
+        return DF_RUN_IO_ERROR;
     }
     *out = buf;
     return (int)len;
@@ -712,7 +721,7 @@ static int clipboard_send_chunk(df_client *c, uint8_t mark, const void *data, si
     if (size) memcpy(packet + 14, data, size);
     int result = send_packet(c->fd, packet, (uint32_t)(14 + size));
     free(packet);
-    return result;
+    return result ? DF_RUN_IO_ERROR : 0;
 }
 
 static int clipboard_send(df_client *c)
@@ -724,14 +733,17 @@ static int clipboard_send(df_client *c)
     }
     char size[32];
     int n = snprintf(size, sizeof(size), "%zu", c->clipboard_local_size);
-    if (clipboard_send_chunk(c, 1, size, (size_t)n)) return -1;
+    int result = clipboard_send_chunk(c, 1, size, (size_t)n);
+    if (result) return result;
     for (size_t pos = 0; pos < c->clipboard_local_size;) {
         size_t chunk = c->clipboard_local_size - pos;
         if (chunk > 32768) chunk = 32768;
-        if (clipboard_send_chunk(c, 2, c->clipboard_local + pos, chunk)) return -1;
+        result = clipboard_send_chunk(c, 2, c->clipboard_local + pos, chunk);
+        if (result) return result;
         pos += chunk;
     }
-    if (clipboard_send_chunk(c, 3, NULL, 0)) return -1;
+    result = clipboard_send_chunk(c, 3, NULL, 0);
+    if (result) return result;
     /* Keep ownership, but do not resend unchanged data on the next leave. */
     free(c->clipboard_local); c->clipboard_local = NULL; c->clipboard_local_size = 0;
     return 0;
@@ -753,7 +765,7 @@ int df_client_set_clipboard(df_client *c, const char *text, size_t size)
     uint8_t grab[9] = {'C', 'C', 'L', 'P', 0};
     otg_clipboard_put32(grab + 5, c->clipboard_seq);
     if (send_packet(c->fd, grab, sizeof(grab))) return -1;
-    return c->clipboard_active ? 0 : clipboard_send(c);
+    return !c->clipboard_active && clipboard_send(c) ? -1 : 0;
 }
 
 /* DCLP 1.6+: START contains decimal marshalled size, CHUNK raw bytes, END empty.
@@ -968,7 +980,7 @@ df_client *df_client_connect_attempt(const char *host, uint16_t port, const char
     c->clipboard_server = true;
     c->clipboard_limit = OTG_CLIPBOARD_WIRE_MAX;
 
-    if (tls_setup(c, tls) != 0 || tls_handshake(c) != 0) {
+    if (tls_setup(c, tls) != 0 || tls_handshake(c, unavailable) != 0) {
         goto fail;
     }
     /* Packet helpers use the active client to select TLS or plain socket I/O.
@@ -980,7 +992,7 @@ df_client *df_client_connect_attempt(const char *host, uint16_t port, const char
     uint8_t *hello = NULL;
     int hello_len = recv_packet(fd, &hello);
     if (hello_len < 11) {
-        if (unavailable && hello_len == 0) *unavailable = true;
+        if (unavailable && (hello_len == 0 || hello_len == DF_RUN_IO_ERROR)) *unavailable = true;
         LOG_ERR("failed to read server hello\n");
         free(hello);
         goto fail;
@@ -1064,7 +1076,7 @@ static int handle_message(df_client *c, const char code[4], struct msg *m)
 
     if (memcmp(code, "QINF", 4) == 0) {
         ++c->info_pending;
-        return send_dinfo(c->fd, c->screen_w, c->screen_h);
+        return send_dinfo(c->fd, c->screen_w, c->screen_h) ? DF_RUN_IO_ERROR : 0;
     }
     if (memcmp(code, "CIAK", 4) == 0) {
         if (c->info_pending) --c->info_pending;
@@ -1110,13 +1122,13 @@ static int handle_message(df_client *c, const char code[4], struct msg *m)
         return 0; /* reset options */
     }
     if (memcmp(code, "CALV", 4) == 0) {
-        return send_keepalive(c->fd); /* echo keep-alive */
+        return send_keepalive(c->fd) ? DF_RUN_IO_ERROR : 0;
     }
     if (memcmp(code, "CNOP", 4) == 0) {
         return 0;
     }
     if (memcmp(code, "CBYE", 4) == 0) {
-        return 1; /* server asked us to close */
+        return DF_RUN_PEER_CLOSED;
     }
     if (memcmp(code, "LSYN", 4) == 0 && c->proto_minor >= 8) {
         char list[DF_LANGUAGE_LIST_SIZE];
@@ -1329,7 +1341,7 @@ int df_client_run(df_client *c, volatile sig_atomic_t *stop)
                 continue;
             }
             LOG_ERR("socket wait failed: %d\n", df_socket_error());
-            result = -1;
+            result = DF_RUN_IO_ERROR;
             break;
         }
         if (pr == 0) {
@@ -1344,16 +1356,17 @@ int df_client_run(df_client *c, volatile sig_atomic_t *stop)
         int plen = recv_packet(fd, &pkt);
         if (plen == 0) {
             LOG_INFO("server closed the connection\n");
-            result = 0;
+            result = DF_RUN_PEER_CLOSED;
             break;
         }
         if (plen < 0) {
+            result = plen;
             if ((stop && *stop) || (stop_check && stop_check())) {
                 LOG_INFO("socket read cancelled by stop check\n");
-            } else {
+                result = -1;
+            } else if (plen == DF_RUN_IO_ERROR) {
                 LOG_ERR("socket read failed: %d\n", df_socket_error());
             }
-            result = -1;
             break;
         }
 
@@ -1369,19 +1382,15 @@ int df_client_run(df_client *c, volatile sig_atomic_t *stop)
         int h = handle_message(c, code, &m);
         free(pkt);
 
-        if (h < 0) {
-            result = -1;
-            break;
-        }
-        if (h > 0) {
-            result = h == DF_RUN_UNKNOWN_SCREEN ? DF_RUN_UNKNOWN_SCREEN : 0;
+        if (h != 0) {
+            result = h;
             break;
         }
 
         /* Acknowledge every handled message with a no-op, matching the
          * deskflow client's handleMessage() behaviour. */
         if (send_noop(fd) != 0) {
-            result = -1;
+            result = DF_RUN_IO_ERROR;
             break;
         }
     }

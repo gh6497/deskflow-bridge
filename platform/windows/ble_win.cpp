@@ -130,8 +130,8 @@ struct State {
     std::string waiting;
     std::string peer_name;
     otg_ble_win_detail::Queue queue;
-    std::array<std::array<uint8_t, 8>, BLE_INPUT_COUNT> values{};
-    std::array<uint8_t, 8> last_mouse{}, last_touch{};
+    std::array<std::array<uint8_t, OTG_REPORT_MAX_SIZE>, BLE_INPUT_COUNT> values{};
+    std::array<uint8_t, OTG_REPORT_MAX_SIZE> last_mouse{}, last_touch{};
     uint8_t leds = 0;
     std::vector<uint8_t> report_map;
     std::shared_ptr<Router> router;
@@ -198,9 +198,12 @@ template<class Bytes> static IBuffer buffer(const Bytes& bytes)
     return writer.DetachBuffer();
 }
 
-static IBuffer input_value(unsigned kind, const std::array<uint8_t, 8>& report)
+static IBuffer input_value(unsigned kind,
+                           const std::array<uint8_t, OTG_REPORT_MAX_SIZE>& report)
 {
-    return buffer(array_view<const uint8_t>(report.data() + (kind == BLE_TOUCH), report.data() + report.size()));
+    const size_t skip = kind == BLE_TOUCH;
+    return buffer(array_view<const uint8_t>(report.data() + skip,
+                                            report.data() + ble_report_size(ble_report_id(kind))));
 }
 
 /* Only the worker waits for WinRT operations. Cancellation/timeouts never
@@ -978,7 +981,8 @@ public:
             invalidate(s, "phone disconnected during pairing check");
             return;
         }
-        if (current[BLE_KEYBOARD].MaxNotificationSize() < 8 || current[BLE_POINTER].MaxNotificationSize() < 8 ||
+        if (current[BLE_KEYBOARD].MaxNotificationSize() < OTG_KEYBOARD_REPORT_SIZE ||
+            current[BLE_POINTER].MaxNotificationSize() < OTG_POINTER_REPORT_SIZE ||
             current[BLE_TOUCH].MaxNotificationSize() < 7)
             throw std::runtime_error("negotiated notification size is too small for the HID report");
         bool read_name;
@@ -1297,8 +1301,8 @@ static void remote_worker(const std::shared_ptr<State>& s, const std::string& to
                     auto next = s->queue.pop();
                     packet.op = Op::report;
                     packet.id = next.id;
-                    packet.length = 8;
-                    std::copy(next.bytes.begin(), next.bytes.end(), packet.data.begin());
+                    packet.length = static_cast<uint16_t>(ble_report_size(next.id));
+                    std::copy(next.bytes.begin(), next.bytes.begin() + packet.length, packet.data.begin());
                     s->in_flight = true;
                     s->remote_idle = false;
                 }
@@ -1340,7 +1344,7 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t si
             std::lock_guard<std::mutex> lock(s->mutex);
             if (!s->ready || s->failed || s->closing) return false;
             otg_ble_win_detail::Report report{id, {}, false, s->epoch};
-            std::memcpy(report.bytes.data(), data, 8);
+            std::memcpy(report.bytes.data(), data, size);
             overflow = !s->queue.push(report);
             if (id == 2 && !overflow) s->last_mouse = report.bytes;
             if (id == OTG_HID_ID_TOUCH && !overflow) s->last_touch = report.bytes;

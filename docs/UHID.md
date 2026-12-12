@@ -1,6 +1,6 @@
 # ADB＋UHID 键鼠连接
 
-`--transport uhid` 通过 ADB/scrcpy 控制连接，在 Android 内核创建 HID 键盘和指针。
+`--transport uhid` 通过 ADB/scrcpy 控制连接，在 Android 内核创建 HID 键盘、绝对指针和滚轮鼠标。
 Linux、Windows、macOS 共用 `src/uhid.c`；不调用 libusb，不使用 Android SDK 按键注入。
 Windows 使用正常 Google/厂商 ADB 驱动，无需为 AOA 替换 USB 接口驱动。
 
@@ -29,6 +29,8 @@ Windows 新配置默认选择 UHID，旧配置不会自动迁移到另一种传�
 
 「绝对坐标（触屏点击，实验性）」对应 `--mouse-mode absolute-touch`。左键的点击与拖动转换为独立的单指 HID 触屏报告，移出、旋转或结束会话时释放触点。滚轮和其它普通鼠标按钮仍走鼠标。两种实验模式在切入时创建鼠标，切出时先释放并结束悬停，再销毁鼠标。这样 Android 可立即移除对应光标。
 
+Android 17 的绝对 Digitizer/Puck 虽然能在 evdev 收到 `REL_WHEEL`，但其 `TouchInputMapper` 不会把该事件交给应用滚动。所有非相对模式在首次滚动时另建 ID=5 的 `Deskflow UHID wheel` 标准 Mouse：原绝对指针继续发送坐标和按钮，但清除其中的滚轮字段；独立鼠标只发送零相对 X/Y 和原始 Wheel/AC Pan。这样 Android 使用 `CursorInputMapper` 处理滚动，不会重复消费滚轮。实验模式切出时销毁该滚轮设备，下次需要时重建；普通绝对模式随会话保留它。相对鼠标模式仍使用原设备，不增加 ID=5。
+
 **有线插入自动连接（GUI）**：选择 USB ADB 序列号，勾选「USB 插入时自动连接此设备」（默认关闭），
 手动连接至「已连接」。程序运行期间（包括托盘）每 2 秒通过 `adb devices -l` 检查已授权的在线设备，
 启动时已插入也能接入。只使用该 UHID 配置成功连接过的 ADB 序列号；同名 AOA 配置、无线地址、mDNS 服务、
@@ -56,7 +58,9 @@ Windows 使用 `deskflow-bridge.exe` 和对应文件路径；GUI 自动定位包
 ## 协议与生命周期
 
 - `src/bridge.c` 继续生成原有键盘和绝对数位板描述符/报告；UHID 仅封装 scrcpy
-  `UHID_CREATE=12`、`UHID_INPUT=13`、`UHID_DESTROY=14`。键盘 ID=1，指针 ID=2，唤醒设备 ID=3。
+  `UHID_CREATE=12`、`UHID_INPUT=13`、`UHID_DESTROY=14`。键盘 ID=1，指针 ID=2，唤醒设备 ID=3，
+  触屏 ID=4，Android 17 兼容滚轮设备 ID=5。滚轮设备使用 scrcpy 的标准 5 字节 Mouse 报告，
+  只承载零位移及纵横滚动；其创建、输入、销毁与相邻指针报告保持顺序。
 - scrcpy 使用 `BUS_VIRTUAL`，Android 通常把 UHID 键盘视为内部设备；普通移动或 Enter
   不一定能触发外接设备的唤醒策略。每次 Deskflow `CINN` 先给独立 System Control 设备发送
   System Wake Up（Generic Desktop usage `0x83`）按下/释放，映射为 Linux `KEY_WAKEUP=143`
@@ -67,7 +71,9 @@ Windows 使用 `deskflow-bridge.exe` 和对应文件路径；GUI 自动定位包
 - 默认保持绝对定位、悬停、拖拽、滚轮和导航快捷键。相对模式仍可选择，也仍受 Android 加速影响。
 - 每个会话只有一个 scrcpy-server/ADB forward。音频使用独立 socket，UHID 与剪贴板共用
   同一控制 socket 和读写器；不开剪贴板时关闭手机剪贴板自动同步。
-- 非阻塞发送，64 条有界 HID 队列；完整消息保序，部分发送不交错，不丢弃按键或按钮屏障。
+- 非阻塞发送，64 条有界 HID 队列。两种实验模式下，等待鼠标就绪或控制通道积压时，
+  相邻且状态不变的绝对移动或拖动报告只保留最新坐标。按键、按钮、悬停范围、触点按下与抬起、
+  滚轮、设备创建与销毁和剪贴板消息保持原顺序，部分发送的消息不交错。
   socket 开启 TCP_NODELAY。队列溢出或写入超时结束连接，不无限积压输入。
 - 接收端处理剪贴板、ACK 及 UHID_OUTPUT（键盘 LED）分片；LED 不改变 Deskflow 的按键状态。
   剪贴板 ACK 超时只关闭共享策略并释放被屏障等待的按键，UHID 仍可用；控制 socket 断开则
@@ -82,7 +88,7 @@ Windows 使用 `deskflow-bridge.exe` 和对应文件路径；GUI 自动定位包
 ## 回归验证
 
 `uhid_protocol` 使用真实本地 socket 与 bridge，检查描述符、仅唤醒按键、重复唤醒与真实按键隔离、绝对坐标、键盘/鼠标释放、
-分片发送与 LED/剪贴板混合解析、ACK 超时、EOF、队列背压和写入超时。
+切入时高频移动和拖动的合并与滚轮顺序、分片发送与 LED/剪贴板混合解析、ACK 超时、EOF、队列背压和写入超时。
 `uhid_cli` 在 POSIX 使用真实 CLI＋fake ADB/scrcpy/Deskflow，覆盖纯 UHID、共享附加功能、
 断线、拒绝连接、部分握手取消、设备权限失败与启动取消；还模拟息屏设备验证进入先唤醒、
 重入再次唤醒、锁定后以上滑或空格键打开 PIN 输入界面并发送测试 PIN、未锁定/未知状态不输入 PIN、
@@ -94,3 +100,10 @@ Qt 测试覆盖参数传递、目标隔离、设备发现、配置保存、国�
 
 2026-11-16 用户在当前 Linux＋手机环境确认：更新后 UHID 息屏切入可以点亮屏幕，
 并完成自动解锁。此次确认仅覆盖该环境的唤醒/解锁流程，不外推其他 ROM 或 Windows/macOS。
+
+2026-12-08，使用独立模拟 Deskflow 服务端和真实新二进制验证 Android 17（API 37）：
+Pixel 10 x86_64 模拟器的设置页面在绝对悬停与独立滚轮设备同时工作时实际滚动；
+Redmi K20 Pro 的标准滚轮节点产生纵横 `REL_WHEEL`，EventHub 分类为 `CURSOR`，
+InputReader 登记 `VSCROLL/HSCROLL` 并选择 `CursorInputMapper`。直接 UHID 对照还确认，
+仅向原绝对 Puck 发送 `REL_WHEEL`（包括附带相对 X/Y 的版本）不能让 Pixel 设置页面滚动。
+这些结果覆盖 Linux 主机上的 ADB＋UHID，不代表 AOA/BLE 已解决同类问题，也不外推其他桌面系统或 ROM。

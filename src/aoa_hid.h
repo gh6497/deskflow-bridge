@@ -25,9 +25,9 @@
 
 #include "hid_report_ids.h"
 
-#define AOA_KEYBOARD_REPORT_SIZE 8
+#define AOA_KEYBOARD_REPORT_SIZE OTG_KEYBOARD_REPORT_SIZE
 #define AOA_MOUSE_REPORT_SIZE    5
-#define AOA_ABSOLUTE_MOUSE_REPORT_SIZE 8
+#define AOA_ABSOLUTE_MOUSE_REPORT_SIZE OTG_POINTER_REPORT_SIZE
 
 struct aoa_hid {
     libusb_context *ctx;

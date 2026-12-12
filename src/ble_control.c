@@ -82,7 +82,6 @@ static bool command(struct otg_ble_control *c)
     const bool attach = !strcmp(fields[0], "attach");
     const bool has_adb = count == capacity && attach;
     if (count > 13 && !has_adb) return false;
-    const bool legacy_attach = attach && (!fields[6] || (!fields[7] && !strcmp(fields[6], "per-axis")));
     if (attach) {
         if (!c->discover || c->attached || c->phase != OTG_BLE_ACTIVE) return false;
     } else if ((!discover && strcmp(fields[0], "resume")) || c->phase != OTG_BLE_IDLE) {
@@ -95,7 +94,7 @@ static bool command(struct otg_ble_control *c)
               (*n >= '0' && *n <= '9') || *n == '_' || *n == '.' || *n == '-')) return false;
     unsigned port = number(fields[2], 65535), width = number(fields[4], 32767),
              height = number(fields[5], 32767);
-    if (!legacy_attach && (!fields[6] || (strcmp(fields[6], "normal") && strcmp(fields[6], "home")))) return false;
+    if (!fields[6] || (strcmp(fields[6], "normal") && strcmp(fields[6], "home"))) return false;
     if (!port || !width || !height ||
         (fields[7] && strcmp(fields[7], "normal") && strcmp(fields[7], "back")) ||
         (fields[8] && strcmp(fields[8], "normal") && strcmp(fields[8], "swipe-up") &&
@@ -104,8 +103,10 @@ static bool command(struct otg_ble_control *c)
             strcmp(fields[9], "swipe-down")) ||
         (fields[10] && (!*fields[10] || !number(fields[10], 100))) ||
         (fields[11] && (!*fields[11] || number(fields[11], 1000) < 100)) ||
-        (fields[12] && strcmp(fields[12], "per-axis") &&
-         (!has_adb || strcmp(fields[12], "common-axis")))) return false;
+        (fields[12] && strcmp(fields[12], OTG_ANDROID_PROFILE_AUTO) &&
+         strcmp(fields[12], OTG_ANDROID_PROFILE_LEGACY_POINTER) &&
+         strcmp(fields[12], OTG_ANDROID_PROFILE_STANDARD_POINTER))) return false;
+    if (!fields[12]) return false;
     if (has_adb) {
         if (!parse_adb_settings(&c->adb, fields + 13)) return false;
         c->adb_pending = true;
@@ -115,10 +116,6 @@ static bool command(struct otg_ble_control *c)
     c->attached = attach;
     c->discover = discover;
     c->phase = OTG_BLE_ACTIVE;
-    if (legacy_attach) {
-        c->absolute_per_axis = fields[6] != NULL;
-        return true;
-    }
     c->middle_button_home = !strcmp(fields[6], "home");
     c->right_button_back = fields[7] && !strcmp(fields[7], "back");
     c->side_button_1_action = fields[8] && !strcmp(fields[8], "swipe-up") ? 1 :
@@ -127,7 +124,7 @@ static bool command(struct otg_ble_control *c)
                               fields[9] && !strcmp(fields[9], "swipe-down") ? 2 : 0;
     c->side_swipe_distance_percent = fields[10] ? number(fields[10], 100) : 17;
     c->sensitivity_centi = fields[11] ? number(fields[11], 1000) : 100;
-    c->absolute_per_axis = fields[12] && !strcmp(fields[12], "per-axis");
+    strcpy(c->android_profile, fields[12]);
     return true;
 }
 

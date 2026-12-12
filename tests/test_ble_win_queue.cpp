@@ -8,7 +8,7 @@ using namespace otg_ble_win_detail;
 
 static Report mouse(uint8_t flags, uint8_t buttons, uint8_t x, uint8_t wheel = 0)
 {
-    return {2, {flags, buttons, x, 0, 20, 0, wheel, 0}, false, 1};
+    return {2, {flags, buttons, x, 0, 20, 0, 0, 0, wheel, 0}, false, 1};
 }
 
 int main()
@@ -53,7 +53,7 @@ int main()
     CHECK(queue.pop().id == 1);
     CHECK(queue.pop().bytes[2] == 6);
     CHECK(queue.pop().bytes[1] == 0);
-    CHECK(queue.pop().bytes[6] == 1);
+    CHECK(queue.pop().bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
     CHECK(!queue.pop().movement);
     CHECK(queue.pop().bytes[0] == 0);
 
@@ -85,14 +85,17 @@ int main()
     CHECK(queue.size() == 4);
     auto key_release = queue.pop();
     CHECK(key_release.id == 1 && key_release.epoch == 7);
-    CHECK((key_release.bytes == std::array<uint8_t, 8>{}));
+    CHECK((key_release.bytes == std::array<uint8_t, OTG_REPORT_MAX_SIZE>{}));
     auto touch_up = queue.pop();
     CHECK(touch_up.id == OTG_HID_ID_TOUCH && touch_up.bytes[0] == 1 && !touch_up.bytes[1] &&
           touch_up.bytes[3] == 199 && !touch_up.bytes[7]);
     auto button_release = queue.pop();
     CHECK(button_release.id == 2 && button_release.bytes[0] == 2 && button_release.bytes[1] == 0);
     CHECK(button_release.bytes[2] == 123 && button_release.bytes[4] == 234);
-    CHECK(button_release.bytes[6] == 0 && button_release.bytes[7] == 0);
+    CHECK(button_release.bytes[OTG_POINTER_PADDING_OFFSET] == 0 &&
+          button_release.bytes[OTG_POINTER_PADDING_OFFSET + 1] == 0 &&
+          button_release.bytes[OTG_POINTER_WHEEL_OFFSET] == 0 &&
+          button_release.bytes[OTG_POINTER_PAN_OFFSET] == 0);
     auto range_release = queue.pop();
     CHECK(range_release.bytes[0] == 0 && queue.empty());
     queue_releases(queue, {OTG_HID_POINTER_STYLUS_IN_RANGE | 1, 2}, down.bytes, 7, true);

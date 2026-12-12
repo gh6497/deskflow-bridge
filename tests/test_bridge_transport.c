@@ -7,9 +7,11 @@
 #include <string.h>
 #define CHECK(x) do {if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);}} while(0)
 static uint16_t last_id,last_size;
-static uint8_t report[8];
+static uint8_t report[OTG_REPORT_MAX_SIZE];
 static uint8_t mouse_report[AOA_ABSOLUTE_MOUSE_REPORT_SIZE];
 static uint8_t touch_report[8];
+static uint8_t mouse_descriptor[256];
+static uint16_t mouse_descriptor_size;
 static int registrations,reports,closes;
 static unsigned unregistrations;
 static uint16_t fail_registration;
@@ -28,6 +30,11 @@ bool aoa_hid_register(struct aoa_hid *a,uint16_t id,const uint8_t *desc,uint16_t
     CHECK(id == AOA_HID_ID_KEYBOARD || id == AOA_HID_ID_MOUSE || id == OTG_HID_ID_TOUCH);
     CHECK(!(a->registered & (1U << id)));
     CHECK(size > 6 && desc[0] == 5);
+    if (id == AOA_HID_ID_MOUSE) {
+        CHECK(size <= sizeof(mouse_descriptor));
+        memcpy(mouse_descriptor, desc, size);
+        mouse_descriptor_size = size;
+    }
     if (id == fail_registration) return false;
     a->registered |= 1U << id;
     ++registrations;
@@ -42,7 +49,8 @@ bool aoa_hid_unregister_all(struct aoa_hid *a)
 bool aoa_hid_send(struct aoa_hid *a,uint16_t id,const uint8_t *data,uint16_t size)
 {
     CHECK(a->registered & (1U << id)); CHECK(size<=sizeof(report));last_id=id;last_size=size;
-    memcpy(report,data,size);reports++;
+    memcpy(report,data,size);
+    reports++;
     if (id == AOA_HID_ID_KEYBOARD) {
         CHECK(size == 8 && keyboard_count < 256);
         memcpy(keyboard_reports[keyboard_count++], data, size);
@@ -69,6 +77,10 @@ static void test_usb_absolute_mouse_lifecycle(enum otg_mouse_mode mode)
     keyboard_count = 0;
     CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, mode));
     CHECK(b.aoa.registered == devices && otg_bridge_ready(&b));
+    CHECK(mouse_descriptor_size > 7 && mouse_descriptor[0] == 5 &&
+          mouse_descriptor[1] == 0x0d && mouse_descriptor[2] == 9 &&
+          mouse_descriptor[3] == 1 &&
+          mouse_descriptor[7] == 0x21);
     for (int entry = 0; entry < 3; ++entry) {
         int before = reports;
         otg_bridge_key(&b, 'b', true);
@@ -90,7 +102,6 @@ static void test_usb_absolute_mouse_lifecycle(enum otg_mouse_mode mode)
         otg_bridge_leave(&b);
         CHECK(!b.active && !b.touch_down && !mouse_report[0] && !mouse_report[1]);
         if (touch) CHECK(!touch_report[1] && !touch_report[7]);
-        CHECK(last_id == AOA_HID_ID_KEYBOARD && !memcmp(report, (const uint8_t[8]){0}, sizeof(report)));
         CHECK(b.aoa.registered == devices && unregistrations == previous_unregistrations);
         CHECK(registrations == (touch ? 3 : 2) && otg_bridge_ready(&b));
     }
@@ -110,7 +121,7 @@ static void test_usb_partial_registration(void)
 
 static bool report_has_key(const uint8_t *data, uint8_t key)
 {
-    for (unsigned i = 2; i < sizeof(report); ++i) if (data[i] == key) return true;
+    for (unsigned i = 2; i < AOA_KEYBOARD_REPORT_SIZE; ++i) if (data[i] == key) return true;
     return false;
 }
 
@@ -252,6 +263,18 @@ static void check_shortcut(struct otg_bridge *b, uint8_t button, uint8_t usage)
     CHECK(!b->mouse_buttons);
 }
 
+static void check_back_button(struct otg_bridge *b)
+{
+    unsigned before = reports;
+    unsigned keyboard_before = keyboard_count;
+    otg_bridge_mouse_button(b, 3, true);
+    CHECK(reports == (int)before + 1 && keyboard_count == keyboard_before);
+    CHECK(last_id == AOA_HID_ID_MOUSE &&
+          (b->mouse_mode == OTG_MOUSE_RELATIVE ? mouse_report[0] == (1U << 3) :
+           mouse_report[1] == (1U << 3)));
+    CHECK(b->right_button_back_down && b->mouse_buttons == (1U << 3));
+}
+
 static void test_navigation_shortcuts(enum otg_mouse_mode mode)
 {
     struct otg_bridge b;
@@ -263,7 +286,7 @@ static void test_navigation_shortcuts(enum otg_mouse_mode mode)
     otg_bridge_mouse_button(&b, 3, true);
     CHECK(reports == before); /* Ignore input outside the phone. */
     otg_bridge_enter(&b, 0, 0, 0);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_back_button(&b);
     before = reports;
     otg_bridge_mouse_button(&b, 3, true);
     CHECK(reports == before); /* Duplicate down does not repeat Back. */
@@ -272,27 +295,30 @@ static void test_navigation_shortcuts(enum otg_mouse_mode mode)
     before = reports;
     otg_bridge_mouse_button(&b, 3, false);
     otg_bridge_mouse_button(&b, 3, false);
-    CHECK(reports == before); /* Mouse release has no key side effects. */
+    CHECK(reports == before + 1 && !report[1]); /* Release the Android Back side button. */
     otg_bridge_set_middle_button_action(&b, OTG_MIDDLE_BUTTON_HOME);
     check_shortcut(&b, 2, HID_KEY_ENTER);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE); /* Both mouse buttons may stay held. */
+    check_back_button(&b); /* Both mouse buttons may stay held. */
     otg_bridge_leave(&b);
     CHECK(!b.middle_button_home_down && !b.right_button_back_down);
     before = reports;
     otg_bridge_mouse_button(&b, 3, false);
     CHECK(reports == before);
     otg_bridge_enter(&b, 0, 0, 0);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_back_button(&b);
     otg_bridge_release_keyboard(&b);
-    CHECK(last_id == 1 && !report[0] && !b.right_button_back_down);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    otg_bridge_mouse_button(&b, 3, false);
+    CHECK((b.mouse_mode == OTG_MOUSE_RELATIVE ? mouse_report[0] == 0 :
+           mouse_report[0] == 2 && !mouse_report[1]) &&
+          !b.right_button_back_down);
+    check_back_button(&b);
     otg_bridge_reset_input(&b);
     CHECK(!b.right_button_back_down && !b.hid_mods && !b.active);
     CHECK(b.right_button_action == OTG_RIGHT_BUTTON_BACK);
     otg_bridge_enter(&b, 0, 0, 0);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_back_button(&b);
     otg_bridge_set_right_button_action(&b, OTG_RIGHT_BUTTON_NORMAL);
-    CHECK(last_id == 1 && !report[0] && !b.right_button_back_down);
+    CHECK(!mouse_report[1] && !b.right_button_back_down);
     otg_bridge_mouse_button(&b, 3, true);
     CHECK(last_id == 2 && b.mouse_buttons == 2); /* Normal right click restored. */
     otg_bridge_mouse_button(&b, 3, false);
@@ -305,7 +331,7 @@ static void test_navigation_shortcuts(enum otg_mouse_mode mode)
     otg_bridge_key(&b, 0xEFEB, true);
     otg_bridge_key(&b, 0xEFE3, true);
     otg_bridge_key(&b, 'a', true);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_back_button(&b);
     otg_bridge_mouse_button(&b, 3, false);
     otg_bridge_key(&b, 0xEFEB, false);
     CHECK(report[0] == HID_MOD_LCTRL && b.hid_mods == HID_MOD_LCTRL);
@@ -315,22 +341,26 @@ static void test_navigation_shortcuts(enum otg_mouse_mode mode)
     otg_bridge_key(&b, 0xEF08, true);
     before = reports;
     otg_bridge_mouse_button(&b, 3, true);
-    CHECK(reports == before && b.keys[HID_KEY_BACKSPACE]);
+    CHECK(reports == before + 1 &&
+          (b.mouse_mode == OTG_MOUSE_RELATIVE ? report[0] == (1U << 3) : mouse_report[1] == (1U << 3)) &&
+          b.keys[HID_KEY_BACKSPACE]);
     otg_bridge_mouse_button(&b, 3, false);
     otg_bridge_key(&b, 0xEF08, false);
     for (uint32_t key = 'b'; key <= 'f'; ++key) otg_bridge_key(&b, key, true);
     before = reports;
     otg_bridge_mouse_button(&b, 3, true);
-    CHECK(reports == before && b.keys[HID_KEY_A]);
+    CHECK(reports == before + 1 &&
+          (b.mouse_mode == OTG_MOUSE_RELATIVE ? report[0] == (1U << 3) : mouse_report[1] == (1U << 3)) &&
+          b.keys[HID_KEY_A]);
     otg_bridge_mouse_button(&b, 3, false);
     otg_bridge_release_keyboard(&b);
 
     /* A transport failure during chord down still attempts key-up then Meta-up. */
     fail_keyboard_report = (int)keyboard_count + 2;
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_shortcut(&b, 2, HID_KEY_ENTER);
     fail_keyboard_report = -1;
-    otg_bridge_mouse_button(&b, 3, false);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    otg_bridge_mouse_button(&b, 2, false);
+    check_shortcut(&b, 2, HID_KEY_ENTER);
     otg_bridge_close(&b);
     CHECK(!b.hid_mods && !b.right_button_back_down);
 }
@@ -438,9 +468,9 @@ static void test_unlock_mouse_suppression(bool gated)
     CHECK(report[0] == 3 && report[1] == 1);
     otg_bridge_mouse_button(&b, 1, false);
     otg_bridge_mouse_wheel(&b, 60, 60);
-    CHECK(report[6] == 1 && report[7] == 1);
+    CHECK(report[OTG_POINTER_WHEEL_OFFSET] == 1 && report[OTG_POINTER_PAN_OFFSET] == 1);
     check_shortcut(&b, 2, HID_KEY_ENTER);
-    check_shortcut(&b, 3, HID_KEY_BACKSPACE);
+    check_back_button(&b);
     otg_bridge_close(&b);
 }
 
@@ -528,8 +558,8 @@ static void test_unlock_with_space(enum otg_mouse_mode mode, bool cancel)
 
 static void check_pointer_position(int32_t x, int32_t y, int32_t w, int32_t h)
 {
-    CHECK(last_id == AOA_HID_ID_MOUSE && last_size == 8);
-    CHECK(report[0] == 2 && !report[1] && !report[6] && !report[7]);
+    CHECK(last_id == AOA_HID_ID_MOUSE && last_size == OTG_POINTER_REPORT_SIZE);
+    CHECK(report[0] == 2 && !report[1] && !report[8] && !report[9]);
     uint16_t hx = (uint16_t)(report[2] | (uint16_t)report[3] << 8);
     uint16_t hy = (uint16_t)(report[4] | (uint16_t)report[5] << 8);
     const int32_t extent = w > h ? w : h;
@@ -566,12 +596,15 @@ static void test_sensitivity(void)
     otg_bridge_close(&b);
 }
 
-static void test_absolute_per_axis(void)
+static void test_legacy_profile_mapping(void)
 {
     struct otg_bridge b;
+    const struct otg_android_pointer_features legacy = {
+        OTG_ANDROID_AXIS_PER_AXIS, OTG_ANDROID_HOVER_STYLUS
+    };
     registrations = 0;
     CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE));
-    otg_bridge_set_absolute_per_axis(&b, true);
+    otg_bridge_set_android_features(&b, &legacy);
     otg_bridge_enter(&b, 0, 0, 0);
     otg_bridge_mouse_move(&b, 1079, 0);
     CHECK(report[2] == 0xff && report[3] == 0x7f && !report[4] && !report[5]);
@@ -581,6 +614,44 @@ static void test_absolute_per_axis(void)
     CHECK(otg_bridge_resize(&b, 2340, 1080));
     CHECK(report[2] == 0xff && report[3] == 0x7f && report[4] == 0xff && report[5] == 0x7f);
     CHECK(registrations == 2);
+    otg_bridge_close(&b);
+}
+
+static void test_touch_pointer_alignment(void)
+{
+    struct otg_bridge b;
+    const struct otg_android_pointer_features legacy = {
+        OTG_ANDROID_AXIS_PER_AXIS, OTG_ANDROID_HOVER_STYLUS
+    };
+    registrations = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH));
+    otg_bridge_enter(&b, 0, 0, 0);
+    otg_bridge_mouse_move(&b, 1079, 2339);
+    const uint16_t common_x = (uint16_t)(1079U * 32767U / 2339U);
+    CHECK(mouse_report[2] == (uint8_t)common_x && mouse_report[3] == (uint8_t)(common_x >> 8) &&
+          mouse_report[4] == 0xff && mouse_report[5] == 0x7f);
+    otg_bridge_set_android_features(&b, &legacy);
+    otg_bridge_mouse_move(&b, 1079, 2339);
+    CHECK(mouse_report[2] == 0xff && mouse_report[3] == 0x7f &&
+          mouse_report[4] == 0xff && mouse_report[5] == 0x7f);
+    otg_bridge_mouse_button(&b, 1, true);
+    CHECK(touch_report[1] == 1 && touch_report[7] == 1 &&
+          touch_report[3] == 0xff && touch_report[4] == 0x7f &&
+          touch_report[5] == 0xff && touch_report[6] == 0x7f);
+    otg_bridge_mouse_button(&b, 1, false);
+    otg_bridge_close(&b);
+}
+
+static void test_legacy_touch_descriptor(void)
+{
+    struct otg_bridge b;
+    const struct otg_android_pointer_features legacy = {
+        OTG_ANDROID_AXIS_PER_AXIS, OTG_ANDROID_HOVER_STYLUS
+    };
+    registrations = 0;
+    CHECK(!otg_bridge_open_with_options(&b, "mock", 1080, 2340,
+                                        OTG_MOUSE_ABSOLUTE_TOUCH, &legacy));
+    CHECK(mouse_descriptor_size > 7 && mouse_descriptor[7] == 0x20);
     otg_bridge_close(&b);
 }
 
@@ -690,7 +761,7 @@ int main(void)
     check_pointer_position(1079,2339,1080,2340);
     otg_bridge_mouse_button(&b,1,true);CHECK(report[0]==3 && report[1]==1);
     otg_bridge_mouse_button(&b,3,true);CHECK(report[1]==3);
-    otg_bridge_mouse_wheel(&b,120,120);CHECK(report[6]==1 && report[7]==1);
+    otg_bridge_mouse_wheel(&b,120,120);CHECK(report[OTG_POINTER_WHEEL_OFFSET]==1 && report[OTG_POINTER_PAN_OFFSET]==1);
     otg_bridge_key(&b,'a',true);CHECK(last_id==1 && report[0]==0 && report[2]==4);
     otg_bridge_key(&b,'a',false);CHECK(report[2]==0);
     otg_bridge_key(&b,'a',true);
@@ -721,7 +792,9 @@ int main(void)
     test_unlock_cursor_resize();
     test_side_button_swipes();
     test_sensitivity();
-    test_absolute_per_axis();
+    test_legacy_profile_mapping();
+    test_touch_pointer_alignment();
+    test_legacy_touch_descriptor();
     test_us_symbol_mapping();
     test_keypad();
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_MOUSE);

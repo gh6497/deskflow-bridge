@@ -65,17 +65,24 @@ def read(n):
     return out
 created = set()
 pin_keys = set()
+report_sizes = {1: 8, 2: 10, 3: 1, 4: 8, 5: 5}
 with (root / 'reports').open('w', buffering=1) as log:
     while True:
-        kind = read(1)
+        try:
+            kind = read(1)
+        except ConnectionResetError:
+            # Closing before the bridge consumes the fake keyboard's LED
+            # output can reset the socket after all its reports are read.
+            break
         if kind is None: break
         kind = kind[0]
         if kind == 12:
             header = read(7); ident, vendor, product, length = struct.unpack('>HHHB', header)
             name = read(length).decode()
             desc = read(struct.unpack('>H', read(2))[0])
-            assert ident in (1, 2, 3) and ident not in created
-            expected = {1: b'\x05\x01\x09\x06', 2: b'\x05\x0d\x09\x01', 3: b'\x05\x01\x09\x80'}
+            assert ident in (1, 2, 3, 5) and ident not in created
+            expected = {1: b'\x05\x01\x09\x06', 2: b'\x05\x0d\x09\x01',
+                        3: b'\x05\x01\x09\x80', 5: b'\x05\x01\x09\x02'}
             assert desc[:4] == expected[ident]
             if ident == 3: assert b'\x09\x83' in desc
             created.add(ident)
@@ -85,7 +92,7 @@ with (root / 'reports').open('w', buffering=1) as log:
                 control.sendall(b'\x01\x00\x01\x00')
         elif kind == 13:
             ident, size = struct.unpack('>HH', read(4)); data = read(size)
-            assert ident in created and size == (1 if ident == 3 else 8)
+            assert ident in created and size == report_sizes[ident]
             log.write(json.dumps(['input', ident, data.hex()]) + '\n')
             if ident == 3:
                 assert data in (b'\0', b'\x01')
@@ -105,6 +112,8 @@ with (root / 'reports').open('w', buffering=1) as log:
                     control.sendall(b'\0' + struct.pack('>I', 10) + b'uhid-phone')
                     control.sendall(b'\x02\x00\x01\x00\x01\x02')
                 if mode == 'drop': break
+            if ident == 1 and not any(data) and (root / 'key-down').exists():
+                (root / 'key-released').touch()
         elif kind == 14:
             ident = struct.unpack('>H', read(2))[0]
             assert ident in created; created.remove(ident)
@@ -144,6 +153,7 @@ def receive(sock):
 
 cli, audio, clipboard = sys.argv[1:]
 cases = ['plain', 'drop', 'reject', 'approve-screen', 'cancel-approval', 'cancel-handshake', 'denied', 'cancel-probe',
+         'layout-restart', 'layout-cancel',
          'unlock-space', 'unlock-swipe', 'unlock-unlocked', 'unlock-unknown', 'unlock-cancel']
 if clipboard == 'ON': cases.append('clipboard')
 if audio == 'ON' and clipboard == 'ON': cases.append('both')
@@ -234,17 +244,44 @@ for mode in cases:
                             for _ in range(32):
                                 if b'uhid-phone' in receive(connection): break
                             else: raise AssertionError('phone clipboard body not forwarded')
+                        if mode.startswith('layout-'):
+                            if mode == 'layout-restart':
+                                packet(connection, b'CBYE')
+                            connection.close()
+                            connection = None
+                            wait_file(root / 'key-released', proc)
+                            if mode == 'layout-restart':
+                                (root / 'key-down').unlink()
+                                connection, _ = listener.accept()
+                                connection.close()  # Core stopped again before sending its hello.
+                                connection, _ = listener.accept()
+                                connection.settimeout(5)
+                                packet(connection, b'Barrier' + struct.pack('>HH', 1, 6))
+                                assert receive(connection) == hello
+                                packet(connection, b'QINF')
+                                assert receive(connection).startswith(b'DINF')
+                                packet(connection, b'CIAK')
+                                packet(connection, b'DSOP' + struct.pack('>I', 0))
+                                packet(connection, b'CINN' + struct.pack('>HHIH', 1079, 1919, 1, 0))
+                                packet(connection, b'DKDN' + struct.pack('>HHH', 97, 0, 1))
+                                wait_file(root / 'key-down', proc)
             if mode in ('denied', 'drop', 'reject'):
                 proc.wait(timeout=6)  # EOF/error must end the session without GUI cancellation.
                 out, err = proc.communicate()
             else:
                 out, err = proc.communicate(b'stop\n', timeout=6)
             events = [json.loads(line)['event'] for line in out.splitlines()]
-            connected = mode in ('plain', 'approve-screen', 'clipboard', 'both', 'drop') or mode.startswith('unlock')
+            connected = (mode in ('plain', 'approve-screen', 'clipboard', 'both', 'drop') or
+                         mode.startswith(('unlock', 'layout-')))
             if mode in ('approve-screen', 'cancel-approval'):
                 assert events.count('waiting-for-screen') >= 2, events
                 assert 'connected' not in events[:events.index('waiting-for-screen')], events
             assert ('connected' in events) == connected, (mode, events, err.decode())
+            if mode.startswith('layout-'):
+                lifecycle = [event for event in events if event in ('connected', 'deskflow-reconnecting')]
+                expected = ['connected', 'deskflow-reconnecting']
+                if mode == 'layout-restart': expected.append('connected')
+                assert lifecycle == expected, (mode, events, err.decode())
             assert 'usb-ready' not in events and b'fake scrcpy diagnostic' not in out
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]
             started = mode not in ('denied', 'cancel-probe')
@@ -257,7 +294,7 @@ for mode in cases:
                 reports = [json.loads(line) for line in (root / 'reports').read_text().splitlines()]
                 assert [r[1] for r in reports if r[0] == 'create'] == [1, 2, 3]
                 wake = [r[2] for r in reports if r[:2] == ['input', 3]]
-                assert wake.count('01') == (2 if mode == 'plain' else int(connected)), wake
+                assert wake.count('01') == (2 if mode in ('plain', 'layout-restart') else int(connected)), wake
                 if connected:
                     inputs = [r for r in reports if r[0] == 'input']
                     assert inputs[:2] == [['input', 3, '01'], ['input', 3, '00']], inputs[:2]

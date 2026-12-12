@@ -20,7 +20,7 @@ inline constexpr std::chrono::microseconds connection_interval(uint16_t units)
 }
 struct Report {
     uint16_t id = 0;
-    std::array<uint8_t, 8> bytes{};
+    std::array<uint8_t, OTG_REPORT_MAX_SIZE> bytes{};
     bool movement = false;
     uint64_t epoch = 0;
 };
@@ -36,19 +36,22 @@ inline auto next_notification_time(const Report& report,
 
 class Queue {
     std::deque<Report> reports;
-    std::array<uint8_t, 8> last_mouse{};
-    std::array<uint8_t, 8> last_touch{};
+    std::array<uint8_t, OTG_REPORT_MAX_SIZE> last_mouse{};
+    std::array<uint8_t, OTG_REPORT_MAX_SIZE> last_touch{};
     bool mouse_seen = false;
 public:
     static constexpr size_t capacity = 64;
     bool push(Report report)
     {
-        if (!ble_valid_report(report.id, report.bytes.data(), report.bytes.size())) return false;
+        if (!ble_valid_report(report.id, report.bytes.data(), ble_report_size(report.id))) return false;
         report.movement = false;
         if (report.id == 2) {
             report.movement = mouse_seen && report.bytes[0] == last_mouse[0] &&
-                report.bytes[1] == last_mouse[1] && !report.bytes[6] && !report.bytes[7] &&
-                !last_mouse[6] && !last_mouse[7];
+                report.bytes[1] == last_mouse[1] &&
+                !report.bytes[OTG_POINTER_WHEEL_OFFSET] &&
+                !report.bytes[OTG_POINTER_PAN_OFFSET] &&
+                !last_mouse[OTG_POINTER_WHEEL_OFFSET] &&
+                !last_mouse[OTG_POINTER_PAN_OFFSET];
         } else if (report.id == OTG_HID_ID_TOUCH) {
             report.movement = ble_drag_motion(last_touch.data(), report.bytes.data());
         }
@@ -75,12 +78,16 @@ public:
 
 /* Keep any already-issued notification outside this queue in flight. The
  * worker must finish it before these releases; no old queued press survives. */
-inline void queue_releases(Queue& queue, std::array<uint8_t, 8> mouse, std::array<uint8_t, 8> touch,
+inline void queue_releases(Queue& queue,
+                           std::array<uint8_t, OTG_REPORT_MAX_SIZE> mouse,
+                           std::array<uint8_t, OTG_REPORT_MAX_SIZE> touch,
                            uint64_t epoch, bool can_send)
 {
     queue.clear();
     if (!can_send) return;
-    mouse[1] = mouse[6] = mouse[7] = 0;
+    mouse[OTG_POINTER_BUTTONS_OFFSET] = 0;
+    mouse[OTG_POINTER_PADDING_OFFSET] = mouse[OTG_POINTER_PADDING_OFFSET + 1] = 0;
+    mouse[OTG_POINTER_WHEEL_OFFSET] = mouse[OTG_POINTER_PAN_OFFSET] = 0;
     mouse[0] &= 2 | OTG_HID_POINTER_STYLUS_IN_RANGE;
     queue.push({1, {}, false, epoch});
     touch[0] = 1;

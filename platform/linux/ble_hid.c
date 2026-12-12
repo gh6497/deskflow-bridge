@@ -100,7 +100,7 @@ struct otg_ble_hid {
     uint64_t adv_next_ns;
     bool resident, session_enabled;
     bool notifying[BLE_INPUT_COUNT], suspended;
-    uint8_t values[BLE_INPUT_COUNT][8];
+    uint8_t values[BLE_INPUT_COUNT][OTG_REPORT_MAX_SIZE];
     int pending_input;
     uint64_t pointer_slot_ns;
     bool pointer_pending;
@@ -612,7 +612,8 @@ static void changed(struct otg_ble_hid *b, int report)
     struct ble_object o={b,BLE_REPORT,report};
     GVariantBuilder d; g_variant_builder_init(&d,G_VARIANT_TYPE("a{sv}"));
     size_t skip = report == BLE_TOUCH;
-    g_variant_builder_add(&d,"{sv}","Value",bytes(b->values[report]+skip,8-skip));
+    const size_t size = ble_report_size(ble_report_id(report));
+    g_variant_builder_add(&d,"{sv}","Value",bytes(b->values[report]+skip,size-skip));
     /* Input reports are private to BlueZ, never broadcast on the system bus. */
     g_dbus_connection_emit_signal(b->bus,owner,path_for(&o),"org.freedesktop.DBus.Properties",
         "PropertiesChanged",g_variant_new("(s@a{sv}@as)","org.bluez.GattCharacteristic1",
@@ -692,7 +693,7 @@ static void method(GDBusConnection *c,const gchar *sender,const gchar *path,cons
         else if(o->kind==BLE_INFO){value=info;size=sizeof(info);}
         else if(o->kind==BLE_REF){value=ref;size=sizeof(ref);}
         else if(o->kind==BLE_LEDS){value=&b->leds;size=1;}
-        else {size_t skip=o->report==BLE_TOUCH;value=b->values[o->report]+skip;size=8-skip;}
+        else {size_t skip=o->report==BLE_TOUCH;value=b->values[o->report]+skip;size=ble_report_size(ble_report_id(o->report))-skip;}
         GVariant *options=g_variant_get_child_value(p,0); guint16 offset=0;
         bool allowed=(o->kind!=BLE_REPORT && o->kind!=BLE_LEDS) || target_options(b,options);
         g_variant_lookup(options,"offset","q",&offset); g_variant_unref(options);
@@ -931,10 +932,10 @@ static bool reg(void *ctx,uint16_t id,const uint8_t *desc,uint16_t size)
 /* Only coordinates may be replaced. Button, range and wheel transitions are
  * ordering barriers, including a release to zero buttons. Drag motion with
  * unchanged buttons can be coalesced just like hover motion. */
-static bool queue_motion(struct otg_ble_hid *b, int input, const uint8_t data[8], uint64_t now)
+static bool queue_motion(struct otg_ble_hid *b, int input, const uint8_t *data, uint64_t now)
 {
     bool motion = ble_coordinate_motion(input,b->values[input],data);
-    memcpy(b->values[input], data, 8);
+    memcpy(b->values[input], data, ble_report_size(ble_report_id(input)));
     b->pending_input = input;
     if (motion && !take_motion_slot(&b->pointer_slot_ns, now, pointer_interval(b))) {
         b->pointer_pending = true;

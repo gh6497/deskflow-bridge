@@ -11,7 +11,7 @@ Android 包名仍保持为 `com.github.gh6497.deskflowotg`，用于兼容已安�
 - 0.1.6 起，支持系统「分享至电脑」与图片 / 文件双向传输，复用已授权 ADB，不需要通知使用权。
   分享后在桌面「文件与分享」刷新、选择接收；电脑发来的文件在 App 中通过系统选择器另存。
   单文件1 GiB、私有暂存合计32个 / 2 GiB，详见 [文件分享](../../docs/FILE_SHARING.md)。
-- 新版桌面的中键 Home / 右键 Back 直接发送 Win+Enter / Win+Backspace 系统 HID 快捷键，不依赖本应用；两项在桌面独立配置、默认普通鼠标按钮，需要手机 ROM 支持系统快捷键。
+- 新版桌面的中键 Home / 右键 Back 通过 HID 输入直接发送，不依赖本应用；中键使用 Home 组合键，右键使用标准鼠标侧键。两项在桌面独立配置、默认普通鼠标按钮。
 - 首页的「蓝牙连接」支持扫描、按地址接入电脑和查看蓝牙链路状态。桌面通过已授权 ADB 上报时，首页同时显示 Deskflow 连接状态和方式。见 [使用说明](../../docs/ANDROID_COMPANION.md#ble-diagnostics)。
 
 工程使用 Android 原生 Java API，不依赖 AndroidX 或第三方库，便于后续增加设备握手、

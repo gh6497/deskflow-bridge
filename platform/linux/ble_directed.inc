@@ -8,10 +8,10 @@ struct otg_ble_route {
     const char *wait_reason;
     uint64_t generation;
     int fd[BLE_INPUT_COUNT];
-    uint8_t value[BLE_INPUT_COUNT][8], leds;
+    uint8_t value[BLE_INPUT_COUNT][OTG_REPORT_MAX_SIZE], leds;
     bool motion_pending;
     unsigned motion_input;
-    uint8_t motion[8];
+    uint8_t motion[OTG_REPORT_MAX_SIZE];
     uint64_t pointer_slot_ns;
     uint64_t pointer_interval_ns;
 };
@@ -40,29 +40,30 @@ static void directed_free(struct otg_ble_route *r)
     g_free(r);
 }
 
-static bool directed_packet(struct otg_ble_route *r, unsigned n, const uint8_t data[8])
+static bool directed_packet(struct otg_ble_route *r, unsigned n, const uint8_t *data)
 {
     size_t skip = n == BLE_TOUCH;
-    return send(r->fd[n], data+skip, 8-skip, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)(8-skip);
+    size_t size = ble_report_size(ble_report_id(n)) - skip;
+    return send(r->fd[n], data+skip, size, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)size;
 }
 
-static bool directed_write(struct otg_ble_route *r, unsigned n, const uint8_t data[8])
+static bool directed_write(struct otg_ble_route *r, unsigned n, const uint8_t *data)
 {
     if (!directed_packet(r,n,data)) {
         directed_close_fd(&r->fd[n]);
-        const uint8_t neutral[8]={0};
+        const uint8_t neutral[OTG_REPORT_MAX_SIZE]={0};
         for (unsigned i=0;i<BLE_INPUT_COUNT;i++)
             if (r->fd[i]>=0 && !directed_packet(r,i,neutral)) directed_close_fd(&r->fd[i]);
         directed_reset(r);
         return false;
     }
-    memcpy(r->value[n], data, 8);
+    memcpy(r->value[n], data, ble_report_size(ble_report_id(n)));
     return true;
 }
 
 static void directed_release(struct otg_ble_route *r)
 {
-    const uint8_t neutral[8] = {0};
+    const uint8_t neutral[OTG_REPORT_MAX_SIZE] = {0};
     if (r->ready) {
         for (unsigned n=0;n<BLE_INPUT_COUNT;n++)
             if (r->fd[n]>=0) directed_write(r,n,neutral);
@@ -207,16 +208,16 @@ static void directed_flush_motion(struct otg_ble_route *r, uint64_t now)
     directed_write(r, r->motion_input, r->motion);
 }
 
-void otg_ble_route_send(struct otg_ble_route *r, uint16_t id, const uint8_t data[8])
+void otg_ble_route_send(struct otg_ble_route *r, uint16_t id, const uint8_t *data)
 {
-    if (!r->ready || !ble_valid_report(id,data,8)) return;
+    if (!r->ready || !ble_valid_report(id,data,ble_report_size(id))) return;
     unsigned input=(unsigned)ble_input_index(id);
     bool motion=ble_coordinate_motion(input,r->value[input],data);
     uint64_t now=monotonic_ns();
     if (r->motion_pending && (!motion || input!=r->motion_input) &&
         !directed_write(r,r->motion_input,r->motion)) return;
     if (motion && !directed_take_motion_slot(r, now)) {
-        memcpy(r->motion,data,8);
+        memcpy(r->motion,data,ble_report_size(id));
         r->motion_input=input;
         r->motion_pending=true;
         return;

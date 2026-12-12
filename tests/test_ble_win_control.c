@@ -17,41 +17,41 @@ int main(void)
     assert(feed(&c, "use\n")); assert(c.phase == OTG_BLE_PAUSING);
     assert(!feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\n"));
     c.used = 0; c.phase = OTG_BLE_IDLE;
-    const char *resume = "resume\t127.0.0.2\t24801\tphone-2\t540\t1170\thome\n";
+    const char *resume = "resume\t127.0.0.2\t24801\tphone-2\t540\t1170\thome\tnormal\tnormal\tnormal\t17\t100\tauto\n";
     for (size_t i = 0; i < strlen(resume); ++i) assert(otg_ble_control_feed(&c, resume + i, 1));
     assert(c.phase == OTG_BLE_ACTIVE && c.port == 24801 && c.width == 540 && c.height == 1170);
     assert(!strcmp(c.host, "127.0.0.2") && !strcmp(c.name, "phone-2"));
     assert(c.middle_button_home);
-    assert(!c.right_button_back); /* Legacy resume defaults to a normal right button. */
+    assert(!c.right_button_back);
     assert(c.sensitivity_centi == 100);
+    assert(!strcmp(c.android_profile, "auto"));
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tnormal\tnormal\t17\t100\tlegacy-pointer\n"));
     assert(c.middle_button_home && c.right_button_back);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tnormal\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tnormal\tnormal\tnormal\t17\t100\tstandard-pointer\n"));
     assert(!c.middle_button_home && !c.right_button_back);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tback\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tback\tnormal\tnormal\t17\t100\tauto\n"));
     assert(!c.middle_button_home && c.right_button_back);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tnormal\tswipe-up\tswipe-down\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\tnormal\tnormal\tswipe-up\tswipe-down\t17\t100\tauto\n"));
     assert(c.side_button_1_action == 1 && c.side_button_2_action == 2);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\t100\tlegacy-pointer\n"));
     assert(c.side_swipe_distance_percent == 25);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\t250\n"));
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\t250\tstandard-pointer\n"));
     assert(c.sensitivity_centi == 250);
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\t250\tper-axis\n"));
-    assert(c.absolute_per_axis);
+    assert(feed(&c, "resume\tlocalhost\t24800\tandroid\t1080\t1920\thome\tback\tswipe-up\tswipe-down\t25\t250\tlegacy-pointer\n"));
+    assert(!strcmp(c.android_profile, "legacy-pointer"));
     c.phase = OTG_BLE_IDLE;
-    assert(feed(&c, "discover\tlocalhost\t24800\tandroid\t1080\t1920\thome\n") && c.discover);
+    assert(feed(&c, "discover\tlocalhost\t24800\tandroid\t1080\t1920\thome\tnormal\tnormal\tnormal\t17\t100\tauto\n") && c.discover);
     c.phase = OTG_BLE_IDLE;
     assert(feed(&c, resume));
     assert(!c.discover);
-    assert(c.middle_button_home && !c.right_button_back); /* Legacy resume also clears an old Back setting. */
-    assert(!c.absolute_per_axis);
+    assert(c.middle_button_home && !c.right_button_back);
     const char *invalid[] = {
         "resume\tx\t0\tphone\t10\t20\tnormal\n", "resume\tx\t65536\tphone\t10\t20\tnormal\n",
         "resume\tx\t24800\tphone\t32768\t20\tnormal\n", "resume\tx\t+12\tphone\t10\t20\tnormal\n",
@@ -71,23 +71,25 @@ int main(void)
     }
     memset(&c, 0, sizeof(c));
     c.discover = true;
-    assert(feed(&c, "attach\tlocalhost\t24800\tPixel\t720\t1600\tnormal\tnormal\tswipe-down\tnormal\t37\t240\tper-axis\n"));
+    assert(feed(&c, "attach\tlocalhost\t24800\tPixel\t720\t1600\tnormal\tnormal\tswipe-down\tnormal\t37\t240\tlegacy-pointer\n"));
     assert(c.attached && !c.discover && c.width == 720 && c.height == 1600);
     assert(!c.right_button_back && c.side_button_1_action == 2 && !c.side_button_2_action);
-    assert(c.side_swipe_distance_percent == 37 && c.sensitivity_centi == 240 && c.absolute_per_axis);
+    assert(c.side_swipe_distance_percent == 37 && c.sensitivity_centi == 240 &&
+           !strcmp(c.android_profile, "legacy-pointer"));
     assert(!feed(&c, "attach\tx\t12\tPhone\t2\t3\n"));
     memset(&c, 0, sizeof(c));
     c.discover = c.right_button_back = true;
     c.sensitivity_centi = 350;
-    assert(feed(&c, "attach\tx\t12\tPhone\t2\t3\tper-axis\n"));
-    assert(c.attached && c.right_button_back && c.sensitivity_centi == 350 && c.absolute_per_axis);
+    assert(feed(&c, "attach\tx\t12\tPhone\t2\t3\tnormal\tback\tnormal\tnormal\t17\t350\tlegacy-pointer\n"));
+    assert(c.attached && c.right_button_back && c.sensitivity_centi == 350 &&
+           !strcmp(c.android_profile, "legacy-pointer"));
     memset(&c, 0, sizeof(c));
     c.discover = true;
-    const char *attach_adb = "attach\tx\t12\tPhone\t2\t3\tnormal\tback\tnormal\tnormal\t17\t100\tcommon-axis\t";
+    const char *attach_adb = "attach\tx\t12\tPhone\t2\t3\tnormal\tback\tnormal\tnormal\t17\t100\tstandard-pointer\t";
     assert(feed(&c, attach_adb));
     assert(!c.attached && !c.adb_pending); /* A partial line must not start Deskflow. */
     assert(feed(&c, "6\t1\t6164622070617468\t5b3a3a315d3a35353535\t736572766572\t352e30\t1234\tswipe\n"));
-    assert(c.attached && c.adb_pending && !c.absolute_per_axis);
+    assert(c.attached && c.adb_pending && !strcmp(c.android_profile, "standard-pointer"));
     assert(c.adb.audio && c.adb.audio_gain_db == 6 && c.adb.clipboard && !c.adb.unlock_with_space);
     assert(!strcmp(c.adb.path, "adb path") && !strcmp(c.adb.target, "[::1]:5555"));
     assert(!strcmp(c.adb.server, "server") && !strcmp(c.adb.version, "5.0"));

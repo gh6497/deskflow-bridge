@@ -9,7 +9,7 @@ static void stop_signal(int signal_number){(void)signal_number;stop_service=1;}
 struct otg_ble_hid {
     bool application,advertising,active,connected,subscribed[BLE_INPUT_COUNT];
     char identity[18];
-    uint8_t report[BLE_INPUT_COUNT][8];
+    uint8_t report[BLE_INPUT_COUNT][OTG_REPORT_MAX_SIZE];
     uint64_t interval;
 };
 struct otg_ble_route { bool bound, waiting; char address[18]; uint64_t gen; unsigned sent; };
@@ -51,7 +51,7 @@ size_t otg_ble_idle_ready_peers(const struct otg_ble_hid *b, uint8_t addresses[O
     memcpy(addresses, fake_routes[0].address, 17);
     return 17;
 }
-void otg_ble_route_send(struct otg_ble_route *r,uint16_t id,const uint8_t data[8])
+void otg_ble_route_send(struct otg_ble_route *r,uint16_t id,const uint8_t *data)
 {
     CHECK(r->bound && id==1 && data[2]==(uint8_t)(r-fake_routes+4));
     r->sent++;
@@ -171,9 +171,9 @@ static void test_sessions(void)
     s.hid->subscribed[2]=true;CHECK(fake_ready(s.hid));
     struct message report={.operation=REPORT,.id=1,.size=8,.data={2,0,4}};
     CHECK(handle_session(&s,&report) && s.hid->report[0][2]==4);
-    report.id=2;report.data[0]=3;report.data[1]=1;
+    report.id=2;report.size=OTG_POINTER_REPORT_SIZE;report.data[0]=3;report.data[1]=1;
     CHECK(handle_session(&s,&report) && s.hid->report[1][1]==1);
-    report.id=OTG_HID_ID_TOUCH;report.data[0]=1;report.data[7]=1;
+    report.id=OTG_HID_ID_TOUCH;report.size=OTG_TOUCH_REPORT_SIZE;report.data[0]=1;report.data[7]=1;
     CHECK(handle_session(&s,&report) && s.hid->report[2][7]==1);
     struct message interval={.operation=POLL_SESSION,.size=8};uint64_t us=7500;
     memcpy(interval.data,&us,8);CHECK(handle_session(&s,&interval));CHECK(s.hid->interval==7500);
@@ -274,7 +274,7 @@ static void test_client_rpc(bool abrupt)
     CHECK(!strcmp(text,"ready:hci0\n"));
     CHECK(send(ipc[1],"interval_us=7500\n",17,0)==17);
     CHECK(session_poll(s));
-    uint8_t report[8]={0,0,4};CHECK(session_send(s,1,report,8));
+    uint8_t report[OTG_KEYBOARD_REPORT_SIZE]={0,0,4};CHECK(session_send(s,1,report,sizeof(report)));
     gint64 deadline=g_get_monotonic_time()+1000000;
     while(s->in_flight || s->count) {
         CHECK(g_get_monotonic_time()<deadline && session_pump(s,false));
@@ -293,29 +293,29 @@ static void test_async_reports(void)
     struct session_owner owner={.session={.fd=fds[0],.latency_fd=-1,.alive=true,.ready=true}};
     struct otg_ble_session *s=&owner.session;
     struct message m;
-    uint8_t report[8]={2,0,0,0,0,0,0,0};
-    CHECK(session_send(s,2,report,8));
+    uint8_t report[OTG_POINTER_REPORT_SIZE]={2,0,0,0,0,0,0,0,0,0};
+    CHECK(session_send(s,2,report,sizeof(report)));
     CHECK(receive_message(fds[1],&m)==1 && m.operation==REPORT);
     /* Deliberately withhold the service reply. Input processing must continue
      * and keep only the latest hover/drag, without losing any state edges. */
     for(unsigned i=1;i<=1000;i++) {
         report[2]=(uint8_t)i;report[3]=(uint8_t)(i>>8);
-        CHECK(session_send(s,2,report,8));
+        CHECK(session_send(s,2,report,sizeof(report)));
     }
     CHECK(s->in_flight && s->count==1);
     CHECK(!receive_message(fds[1],&m)); /* No unbounded kernel-side backlog. */
-    uint8_t expected[14][8];uint16_t ids[14];unsigned total=0;
-#define EXPECT(id) do {ids[total]=id;memcpy(expected[total++],report,8);}while(0)
+    uint8_t expected[14][OTG_REPORT_MAX_SIZE];uint16_t ids[14];unsigned sizes[14];unsigned total=0;
+#define EXPECT(id) do {unsigned n=total++;ids[n]=id;sizes[n]=ble_report_size(id);memcpy(expected[n],report,sizes[n]);}while(0)
     EXPECT(2); /* Latest hover, before the press. */
-    report[0]=3;report[1]=1;CHECK(session_send(s,2,report,8));EXPECT(2);
+    report[0]=3;report[1]=1;CHECK(session_send(s,2,report,sizeof(report)));EXPECT(2);
     for(unsigned i=1001;i<=2000;i++) {
         report[2]=(uint8_t)i;report[3]=(uint8_t)(i>>8);
-        CHECK(session_send(s,2,report,8));
+        CHECK(session_send(s,2,report,sizeof(report)));
     }
     EXPECT(2); /* Press location must not be overwritten by this drag. */
-    report[0]=2;report[1]=0;CHECK(session_send(s,2,report,8));EXPECT(2);
-    report[6]=1;CHECK(session_send(s,2,report,8));EXPECT(2);
-    CHECK(session_send(s,2,report,8));EXPECT(2); /* Two scroll steps, not one. */
+    report[0]=2;report[1]=0;CHECK(session_send(s,2,report,sizeof(report)));EXPECT(2);
+    report[OTG_POINTER_WHEEL_OFFSET]=1;CHECK(session_send(s,2,report,sizeof(report)));EXPECT(2);
+    CHECK(session_send(s,2,report,sizeof(report)));EXPECT(2); /* Two scroll steps, not one. */
     memcpy(report,(uint8_t[]){1,1,0,12,0,24,0,1},8);
     CHECK(session_send(s,OTG_HID_ID_TOUCH,report,8));EXPECT(OTG_HID_ID_TOUCH);
     for (unsigned i=0;i<200;i++) {
@@ -327,14 +327,14 @@ static void test_async_reports(void)
     CHECK(session_send(s,OTG_HID_ID_TOUCH,report,8));EXPECT(OTG_HID_ID_TOUCH);
     memset(report,0,8);report[2]=4;CHECK(session_send(s,1,report,8));EXPECT(1);
     report[2]=0;CHECK(session_send(s,1,report,8));EXPECT(1);
-    CHECK(session_send(s,2,report,8));EXPECT(2); /* Range exit. */
+    CHECK(session_send(s,2,report,sizeof(report)));EXPECT(2); /* Range exit. */
 #undef EXPECT
     CHECK(s->count==total);
     const uint8_t ready[2]={1,0};
     for(unsigned i=0;i<total;i++) {
         CHECK(send_message(fds[1],REPLY,0,ready,2));CHECK(session_pump(s,false));
         CHECK(receive_message(fds[1],&m)==1 && m.operation==REPORT && m.id==ids[i]);
-        CHECK(!memcmp(m.data,expected[i],8));
+        CHECK(!memcmp(m.data,expected[i],sizes[i]));
     }
     CHECK(send_message(fds[1],REPLY,0,ready,2));CHECK(session_pump(s,false));
     CHECK(!s->in_flight && !s->count);
@@ -346,8 +346,8 @@ static void test_async_reports(void)
     CHECK(receive_message(fds[1],&m)==1 && m.operation==POLL_SESSION);
     for(unsigned i=0;i<100;i++)CHECK(session_poll(s));
     CHECK(!receive_message(fds[1],&m));
-    report[0]=2;CHECK(session_send(s,2,report,8));
-    report[2]=9;CHECK(session_send(s,2,report,8));CHECK(s->count);
+    report[0]=2;CHECK(session_send(s,2,report,sizeof(report)));
+    report[2]=9;CHECK(session_send(s,2,report,sizeof(report)));CHECK(s->count);
     const uint8_t offline[2]={0,0};
     CHECK(send_message(fds[1],REPLY,0,offline,2));CHECK(session_pump(s,false));
     CHECK(!s->ready && !s->count && !s->have_pointer_state);

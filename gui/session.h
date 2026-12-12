@@ -32,7 +32,7 @@ struct ConnectionOptions {
     QString computer = "computer";
     QString phone = "android";
     QString mouseMode = "absolute";
-    bool absolutePerAxis = false;
+    QString androidProfile = "auto";
     QString middleButtonAction = "home";
     QString rightButtonAction = "back";
     QString sideButton1Action = "swipe-up";
@@ -70,6 +70,7 @@ struct ConnectionOptions {
     int audioGainDb = 0;
     bool clipboard = false;
     bool autoRotate = false;
+    bool androidApiDetection = false;
     // Non-GUI callers historically enabled ADB implicitly by selecting an
     // auxiliary feature. The GUI always overrides this from the device
     // profile, so retain that API behavior for CLI/test integrations.

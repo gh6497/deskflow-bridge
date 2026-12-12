@@ -185,8 +185,8 @@ private slots:
         row("relative-multiplier", "otg.error.relative_multiplier", [](auto &o) {
             o.mouseMode = "relative"; o.motionMultiplier = 2.0;
         });
-        row("relative-per-axis", "otg.error.relative_per_axis", [](auto &o) {
-            o.mouseMode = "relative"; o.absolutePerAxis = true;
+        row("android-profile", "otg.error.android_profile", [](auto &o) {
+            o.androidProfile = "unknown-profile";
         });
         row("width-low", "otg.error.width_range", [](auto &o) { o.width = 0; });
         row("width-high", "otg.error.width_range", [](auto &o) { o.width = 32768; });
@@ -1617,6 +1617,16 @@ private slots:
         session.stop();
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QVERIFY(external.isListening());
+        options.serial = "layout-restart";
+        QSignalSpy recovery(&session, &Session::changed);
+        session.start(options);
+        QTRY_VERIFY(std::any_of(recovery.cbegin(), recovery.cend(), [](const auto &entry) {
+            return qvariant_cast<Session::State>(entry[0]) == Session::State::Starting &&
+                   entry[1].toString() == qtTrId("otg.status.deskflow_reconnecting");
+        }));
+        QTRY_COMPARE(session.state(), Session::State::Connected);
+        session.stop();
+        QTRY_COMPARE(session.state(), Session::State::Idle);
         // Cancellation while startup has not emitted connected.
         options.serial = "slow";
         session.start(options);

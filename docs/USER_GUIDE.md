@@ -68,7 +68,7 @@ The Windows installer and macOS image are currently unsigned/not notarized, so t
 - An Android phone or tablet and a USB cable that supports **data transfer**; charging-only cables will not work.
 - Keep the phone unlocked during initial setup so you can approve requests and see the pointer.
 - For ADB + UHID, enable USB debugging and authorize the computer. Root is not required.
-- On macOS, give **Deskflow** Accessibility permission. Allow Input Monitoring or USB accessory access if requested.
+- On macOS, give **Deskflow** Accessibility permission. Allow Input Monitoring or USB accessory access if requested. Also allow **Deskflow Bridge** under **System Settings → Privacy & Security → Local Network**. Without local network permission, the bridge can reach the phone but cannot connect to a Deskflow server on the LAN or a direct Ethernet link.
 - Linux Wayland desktops may ask you to approve keyboard/mouse sharing. USB access on Linux also needs the appropriate device permissions.
 
 Use just one phone for your first setup.
@@ -174,8 +174,8 @@ Linux needs USB access permissions; see [Linux USB permissions](../README.md#roo
 ### Click, go back and scroll
 
 - Left-click to select; hold the left button while moving to drag.
-- Use the wheel to scroll; the exact behavior depends on the phone app.
-- Fresh GUI profiles assign the middle button to Android Home and the right button to Android Back. Select normal button behavior under **Input and features** if preferred. Existing profiles retain their saved choices.
+- Use the wheel to scroll; the exact behavior depends on the phone app. On Android 17, ADB + UHID uses a separate standard mouse for wheel events while the absolute pointer keeps its position. AOA/BLE do not use this dedicated wheel path yet, so their Android 17 scrolling compatibility still requires validation.
+- Fresh GUI profiles assign the middle button to Android Home and the right button to Android Back. Back is sent as the standard HID mouse side button so Android 17 can handle it directly. Select normal button behavior under **Input and features** if preferred. Existing profiles retain their saved choices.
 - Side button 1 defaults to swipe up, and side button 2 to swipe down. **Side swipe distance** defaults to `17%`. Change the direction or restore normal side buttons as needed.
 - Navigation mappings do not require the companion app or ADB. Home/Back depend on your phone system supporting the corresponding shortcuts.
 
@@ -190,15 +190,18 @@ Disconnect the selected device before adjusting settings. Change one thing at a 
 - Prefer **Absolute (recommended)**. Relative mode is a compatibility option and may drift because of Android mouse acceleration.
 - If the on-screen pointer interferes with finger swipes, disconnect the USB AOA or ADB + UHID session, choose **Absolute (mouse, experimental)** under **Device settings → Input and features → Mouse mode**, and reconnect. On compatible Android builds this keeps absolute positioning and uses ordinary mouse events. If the pointer is inaccurate on your phone, switch back to the recommended mode.
 - If a chat field gains focus but does not open the on-screen keyboard when clicked, try **Absolute (touch clicks, experimental)** in the same menu. The left button taps or drags like a finger. Android may hide the pointer during the touch. When you release the left button, the bridge refreshes the pointer at its current position. Pointer movement and the wheel still use mouse events. With ADB + UHID, both experimental modes remove the virtual mouse when you move back to the computer.
+- **Android pointer profile** controls the Android-version-dependent pointer features as one setting. **Automatic (by Android API)** queries the API through the configured ADB target before HID registration, uses **Legacy pointer (API 1–29)** with separate X/Y scaling and pen-style hover, and uses **Standard pointer (API 30+)** with common-axis scaling and mouse-style hover. Without ADB, automatic mode uses the standard profile. Select a fixed profile when a phone or ROM needs a different behavior.
+- When you move back onto an ADB + UHID phone in either experimental mode, the bridge can combine rapid consecutive movements while Android recreates the virtual mouse. It keeps the latest position and preserves the order of clicks and scrolling.
 - With USB AOA, both modes keep the keyboard, mouse and any virtual touchscreen connected for the whole session. This avoids the keyboard changes that can make apps such as WeChat reload when you cross the screen edge. Moving back to the computer releases held keys, buttons and touches and ends hover. On some phones the mouse pointer may stay visible until Android hides it.
 - Use touch clicks in the phone's normal upright orientation when using AOA alone. With ADB enabled and an explicit online ADB target, the bridge can track the phone's rotation for touch clicks.
 
-If the pointer reaches an edge too early, cannot reach part of the screen, or clicks land away from it on an older Android phone, disconnect that device and enable **Pointer compatibility for older Android** under **Device settings → Input and features**, then reconnect. The setting applies to that device's USB and Bluetooth connections. For Bluetooth, it uses pen-style hover to keep the pointer aligned with the touch position.
+If the pointer reaches an edge too early, cannot reach part of the screen, or clicks land away from it on an older Android phone, disconnect that device and choose **Legacy pointer (API 1–29)** under **Device settings → Input and features → Android pointer profile**, then reconnect. The profile applies to that device's USB and Bluetooth connections and uses pen-style hover.
 
 After rotating the phone without rotation tracking enabled, disconnect, read the dimensions again or swap width/height, then reconnect.
 
 ### Disconnect, hide and quit
 
+- If applying a new screen layout restarts an external Deskflow server, active USB AOA and ADB + UHID sessions keep the phone connected and retry Deskflow automatically. Keep the same screen name in the new layout. Click **Disconnect** to cancel the retry. If the server stays unavailable, start it and click **Connect** again.
 - **Disconnect** ends control of the selected device; **Disconnect all** ends all device sessions.
 - **Closing the window** hides it when a system tray is available and keeps connections active. Click the tray icon or **Show window** to restore it.
 - **Quit** from the tray menu to exit. Without a system tray, closing the window disconnects and exits.
@@ -392,7 +395,7 @@ On Linux, the shared service requests 7.5–15 ms for each verified encrypted pe
 
 **If the pointer moves in steps**, check the connection interval in the log, if available. A longer interval gives the phone fewer opportunities to receive new positions. On Windows, look for `BLE negotiated connection interval` (`15000us` means 15 ms); the line includes the phone's address. A message saying the low latency request was accepted only confirms Windows received it; check the negotiated interval too. On Linux, look for `BLE actual interval` and include that line when reporting the problem. Say whether you see the steps when moving, dragging, or both.
 
-**If clicks work but the pointer moves only while you hold the left button, or the older Android pointer option has no effect after upgrading**, the phone may still be using an older Bluetooth device description. When all phones can disconnect, open **Settings → Shared services…**, stop the old Bluetooth service, start the updated service, and reconnect from the phone. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
+**If clicks work but the pointer moves only while you hold the left button, or an Android pointer profile change has no effect**, the phone may still be using an older Bluetooth device description. When all phones can disconnect, open **Settings → Shared services…**, stop the old Bluetooth service, start the updated service, and reconnect from the phone. If the problem persists or the phone keeps waiting for the touchscreen subscription, turn Bluetooth off and on on the phone. If it still uses the cached device description, remove this pairing on both devices and pair again.
 
 ### Find the computer with the companion app
 
