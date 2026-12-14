@@ -1,5 +1,6 @@
 /* USB wire regression using an in-memory AOA device; no libusb calls.
  * SPDX-License-Identifier: Apache-2.0 */
+#include "ble_reports.h"
 #include "bridge.h"
 #include "keymap.h"
 #include <stdio.h>
@@ -18,6 +19,7 @@ static uint16_t fail_registration;
 static uint8_t keyboard_reports[256][8];
 static unsigned keyboard_count;
 static int fail_keyboard_report = -1;
+static void check_hid_descriptor(const uint8_t *desc, size_t size, unsigned in_bits[16], unsigned out_bits[16]);
 bool aoa_hid_init(struct aoa_hid *a){memset(a,0,sizeof(*a));return true;}
 bool aoa_hid_open(struct aoa_hid *a,const char *serial){(void)a;CHECK(!strcmp(serial,"mock"));return true;}
 void aoa_hid_destroy(struct aoa_hid *a)
@@ -30,6 +32,7 @@ bool aoa_hid_register(struct aoa_hid *a,uint16_t id,const uint8_t *desc,uint16_t
     CHECK(id == AOA_HID_ID_KEYBOARD || id == AOA_HID_ID_MOUSE || id == OTG_HID_ID_TOUCH);
     CHECK(!(a->registered & (1U << id)));
     CHECK(size > 6 && desc[0] == 5);
+    check_hid_descriptor(desc, size, NULL, NULL);
     if (id == AOA_HID_ID_MOUSE) {
         CHECK(size <= sizeof(mouse_descriptor));
         memcpy(mouse_descriptor, desc, size);
@@ -751,6 +754,102 @@ static void test_side_button_swipes(void)
     otg_bridge_close(&b);
 }
 
+
+static void check_hid_descriptor(const uint8_t *desc, size_t size,
+                                 unsigned in_bits[16], unsigned out_bits[16])
+{
+    int depth = 0;
+    unsigned rep_id = 0, rep_size = 0, rep_count = 0;
+    if (in_bits) memset(in_bits, 0, 16 * sizeof(in_bits[0]));
+    if (out_bits) memset(out_bits, 0, 16 * sizeof(out_bits[0]));
+    for (size_t i = 0; i < size; ) {
+        const uint8_t b = desc[i];
+        CHECK(b != 0xfe); /* No long items expected. */
+        const size_t item_size = (b & 3u) == 3u ? 4u : (size_t)(b & 3u);
+        CHECK(i + 1u + item_size <= size);
+        unsigned val = 0;
+        for (size_t j = 0; j < item_size; ++j)
+            val |= (unsigned)desc[i + 1u + j] << (8u * j);
+        const unsigned btype = (b >> 2u) & 3u;
+        const unsigned btag = (b >> 4u) & 0xfu;
+        if (btype == 1u) {
+            if (btag == 7u) rep_size = val;
+            else if (btag == 8u) rep_id = val;
+            else if (btag == 9u) rep_count = val;
+        } else if (btype == 0u) {
+            if (btag == 10u) {
+                ++depth;
+            } else if (btag == 12u) {
+                CHECK(depth > 0);
+                --depth;
+            } else if (btag == 8u && in_bits) {
+                CHECK(rep_id < 16u);
+                in_bits[rep_id] += rep_size * rep_count;
+            } else if (btag == 9u && out_bits) {
+                CHECK(rep_id < 16u);
+                out_bits[rep_id] += rep_size * rep_count;
+            }
+        }
+        i += 1u + item_size;
+    }
+    CHECK(depth == 0);
+}
+
+struct ble_map_capture {
+    uint8_t map[BLE_REPORT_MAP_MAX];
+    size_t size;
+    unsigned count;
+};
+
+static bool ble_capture_register(void *ctx, uint16_t id, const uint8_t *desc, uint16_t size)
+{
+    struct ble_map_capture *c = ctx;
+    uint8_t collection[BLE_REPORT_MAP_MAX];
+    const size_t len = ble_hogp_descriptor(id, desc, size, collection);
+    if (!len || c->size + len > sizeof(c->map)) return false;
+    check_hid_descriptor(desc, size, NULL, NULL);
+    check_hid_descriptor(collection, len, NULL, NULL);
+    memcpy(c->map + c->size, collection, len);
+    c->size += len;
+    ++c->count;
+    return true;
+}
+static bool ble_capture_send(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
+{ (void)ctx; (void)id; (void)data; (void)size; return true; }
+static bool ble_capture_poll(void *ctx) { (void)ctx; return true; }
+static bool ble_capture_ready(void *ctx) { (void)ctx; return true; }
+static void ble_capture_close(void *ctx) { (void)ctx; }
+
+static void test_ble_report_map(void)
+{
+    static const struct otg_hid_transport_ops ops = {
+        ble_capture_register, ble_capture_send, ble_capture_poll,
+        ble_capture_ready, ble_capture_close, NULL, NULL,
+    };
+    const struct otg_android_pointer_features standard = {
+        OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK,
+    };
+    const struct otg_android_pointer_features legacy = {
+        OTG_ANDROID_AXIS_PER_AXIS, OTG_ANDROID_HOVER_STYLUS,
+    };
+    struct ble_map_capture std_cap = {0}, leg_cap = {0};
+    struct otg_bridge b;
+    CHECK(!otg_bridge_open_transport_with_options(
+        &b, &ops, &std_cap, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH, &standard));
+    otg_bridge_close(&b);
+    CHECK(!otg_bridge_open_transport_with_options(
+        &b, &ops, &leg_cap, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH, &legacy));
+    otg_bridge_close(&b);
+    CHECK(std_cap.count == BLE_INPUT_COUNT && leg_cap.count == BLE_INPUT_COUNT);
+    CHECK(std_cap.size == leg_cap.size && !memcmp(std_cap.map, leg_cap.map, std_cap.size));
+    unsigned in_bits[16], out_bits[16];
+    check_hid_descriptor(std_cap.map, std_cap.size, in_bits, out_bits);
+    CHECK(in_bits[AOA_HID_ID_KEYBOARD] == OTG_KEYBOARD_REPORT_SIZE * 8u);
+    CHECK(out_bits[AOA_HID_ID_KEYBOARD] == 8u);
+    CHECK(in_bits[AOA_HID_ID_MOUSE] == OTG_POINTER_REPORT_SIZE * 8u);
+    CHECK(in_bits[OTG_HID_ID_TOUCH] == (OTG_TOUCH_REPORT_SIZE - 1u) * 8u);
+}
+
 int main(void)
 {
     struct otg_bridge b;
@@ -800,6 +899,7 @@ int main(void)
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_MOUSE);
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_TOUCH);
     test_usb_partial_registration();
+    test_ble_report_map();
     puts("PASS: default USB descriptors, absolute coordinates, buttons, wheel, keyboard, Home/Back shortcuts, side-button swipes, unlock mouse suppression/cursor tracking/resize and close lifecycle");
     return 0;
 }

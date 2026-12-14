@@ -556,9 +556,13 @@ int main(void)
                          5,0x0c,9,1,0xa1,1,0x85,2,5,0x0d,9,0x21,0xa1,0,9,0x42,9,0x32,
                          0x15,0,0x25,1,0x75,1,0x95,2,0x81,2,0xc0,
                          9,0x20,0xa1,0,9,0x32,0x15,0,0x25,1,0x75,1,0x95,1,0x81,2,0xc0,
-                         0x75,5,0x95,1,0x81,1,0xc0,0xc0,
+                         9,0x21,0xa1,0,0x75,5,0x95,1,0x81,1,0xc0,0xc0,
                          5,0x0d,9,4,0xa1,1,0x85,OTG_HID_ID_TOUCH,0xc0};
     CHECK(b.report_map_size==sizeof(map) && !memcmp(b.report_map,map,sizeof(map)));
+    uint8_t stylus_desc[sizeof(puck_desc)];
+    memcpy(stylus_desc,puck_desc,sizeof(puck_desc));
+    stylus_desc[7]=0x20;
+    CHECK(reg(&b,2,stylus_desc,sizeof(stylus_desc)));
     GVariant *result=invoke(&b,ROOT,"org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,true);
     GVariant *objects=g_variant_get_child_value(result,0);
     CHECK(g_variant_n_children(objects)==12);g_variant_unref(objects);g_variant_unref(result);
