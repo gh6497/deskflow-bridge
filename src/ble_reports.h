@@ -40,16 +40,18 @@ static inline size_t ble_descriptor_body(uint16_t id, const uint8_t *desc, size_
     switch (id) {
     case AOA_HID_ID_KEYBOARD: return desc[1] == 1 && desc[3] == 6 ? 6 : 0;
     case AOA_HID_ID_MOUSE: {
-        /* Replace the Puck's two flag bits and six padding bits. The rest
-         * starts with the nested Pointer collection for buttons and axes. */
-        static const uint8_t puck_flags[] = {
-            0x09, 0x21, 0xa1, 0x00, 0x09, 0x42, 0x09, 0x32,
+        /* Replace the Puck or Stylus tool's two flag bits and six padding
+         * bits. The rest starts with the nested Pointer collection for
+         * buttons and axes. */
+        static const uint8_t tool_flags[] = {
+            0xa1, 0x00, 0x09, 0x42, 0x09, 0x32,
             0x15, 0, 0x25, 1, 0x75, 1, 0x95, 2, 0x81, 2,
             0x75, 6, 0x95, 1, 0x81, 1,
         };
-        const size_t body = 6 + sizeof(puck_flags);
+        const size_t body = 8 + sizeof(tool_flags);
         return size > body && desc[1] == 0x0d && desc[3] == 1 &&
-               !memcmp(desc + 6, puck_flags, sizeof(puck_flags)) ? body : 0;
+               desc[6] == 0x09 && (desc[7] == 0x20 || desc[7] == 0x21) &&
+               !memcmp(desc + 8, tool_flags, sizeof(tool_flags)) ? body : 0;
     }
     case OTG_HID_ID_TOUCH:
         return size > 8 && desc[1] == 0x0d && desc[3] == 4 &&
@@ -74,7 +76,7 @@ static inline size_t ble_hogp_descriptor(uint16_t id, const uint8_t *desc, size_
         0x75, 1, 0x95, 2, 0x81, 2, 0xc0,                 /* Tip, Puck in range */
         0x09, 0x20, 0xa1, 0, 0x09, 0x32, 0x15, 0, 0x25, 1,
         0x75, 1, 0x95, 1, 0x81, 2, 0xc0,                 /* Stylus in range */
-        0x75, 5, 0x95, 1, 0x81, 1,                     /* Padding, then Pointer */
+        0x09, 0x21, 0xa1, 0, 0x75, 5, 0x95, 1, 0x81, 1,  /* Padding, then Pointer */
     };
     size_t body = ble_descriptor_body(id, desc, size);
     bool pointer = id == AOA_HID_ID_MOUSE;

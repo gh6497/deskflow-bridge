@@ -31,7 +31,7 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
 {
     auto& f = *static_cast<Fake *>(ctx);
     CHECK(f.registered < BLE_INPUT_COUNT && id == ble_report_id(f.registered++));
-    CHECK(id != 2 || (desc[1] == 0x0d && desc[3] == 1 && desc[7] == 0x21));
+    CHECK(id != 2 || (desc[1] == 0x0d && desc[3] == 1 && (desc[7] == 0x20 || desc[7] == 0x21)));
     const auto start = f.map.size();
     if (!append_descriptor(f.map, desc, size, static_cast<uint8_t>(id))) return false;
     if (id == AOA_HID_ID_MOUSE) {
@@ -141,6 +141,11 @@ int main()
     otg_bridge_close(&bridge);
     otg_bridge_close(&bridge);
     CHECK(f.closed == 1);
+    Fake legacy_fake;
+    CHECK(otg_bridge_open_transport_with_options(
+        &bridge, &ops, &legacy_fake, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH, &legacy) == 0);
+    CHECK(legacy_fake.registered == 3 && legacy_fake.map == f.map);
+    otg_bridge_close(&bridge);
     std::puts("PASS: C bridge descriptors, HID encoding, ordered queued input, readiness reset and close");
     return 0;
 }
