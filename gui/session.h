@@ -85,6 +85,7 @@ class Session : public QObject {
     Q_OBJECT
 public:
     enum class State { Idle, Starting, Connected, Stopping };
+    enum class BleMode { Unknown, SingleDevice, MultiDevice };
     explicit Session(QObject *parent = nullptr, std::shared_ptr<BleStartupCoordinator> bleStartup = {});
     ~Session() override;
     State state() const { return m_state; }
@@ -100,6 +101,7 @@ public:
     bool hasReadyBlePeer() const { return hasBleProvider() && m_bleReady; }
     bool blePeerOffline() const { return m_blePeerOffline; }
     bool hasBleProvider() const { return m_bleProvider.state() != QProcess::NotRunning; }
+    BleMode bleMode() const { return m_bleMode; }
     const char *bleProviderStatusId() const;
 
 signals:
@@ -146,6 +148,7 @@ private:
     bool m_bleIdentified = false, m_bleReady = false, m_blePeerOffline = false;
     bool m_audioReady = false;
     bool m_directedBle = false;
+    BleMode m_bleMode = BleMode::Unknown;
     std::shared_ptr<BleStartupCoordinator> m_bleStartup;
     std::shared_ptr<SharedBleLaunch> m_bleLaunch;
     bool m_adbServerStarted = false, m_adbTargetPrepared = false;

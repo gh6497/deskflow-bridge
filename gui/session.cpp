@@ -344,6 +344,7 @@ void Session::start(const ConnectionOptions &options)
     if (!hasBleProvider()) m_bleReady = m_blePeerOffline = false;
     m_audioReady = false;
     m_directedBle = false;
+    m_bleMode = BleMode::Unknown;
     m_adbServerStarted = false;
     m_adbTargetPrepared = false;
     m_adbTargetAttempts = 0;
@@ -426,9 +427,16 @@ void Session::prepareBle(bool started, int attempts)
         const bool startDirected = m_options.preferDirectedBle || m_options.requireDirectedBle;
         if (ok && status.value("version").toInt() == 2 && status.value("available").toBool()) {
             m_directedBle = status.value("directed").toBool();
-            if (startDirected && !m_directedBle) {
-                fail("otg.multi.stop_single_service");
-                return;
+            m_bleMode = m_directedBle ? BleMode::MultiDevice : BleMode::SingleDevice;
+            if (!m_directedBle) {
+                if (m_options.requireDirectedBle) {
+                    fail(token.isEmpty() ? "otg.ble.verify_directed" : "otg.multi.stop_single_service");
+                    return;
+                }
+                if (m_options.preferDirectedBle && !token.isEmpty()) {
+                    fail("otg.multi.stop_single_service");
+                    return;
+                }
             }
             if (m_directedBle && (m_options.blePeer.isEmpty() && !m_options.bleDiscovery)) {
                 fail("otg.multi.directed_required");
@@ -459,6 +467,14 @@ void Session::prepareBle(bool started, int attempts)
                 auto pending = m_bleStartup->pending.lock();
                 if (pending && pending->adapter == m_options.adapter) m_bleLaunch = std::move(pending);
             }
+            if (m_directedBle) {
+                emit log(qtTrId("otg.ble.mode_multi").arg(m_options.adapter));
+            } else {
+                if (!started && m_options.preferDirectedBle && token.isEmpty())
+                    emit log(qtTrId("otg.ble.fallback_single_service").arg(m_options.adapter));
+                emit log(qtTrId("otg.ble.mode_single").arg(m_options.adapter));
+            }
+            emit bleProviderChanged();
             if (m_options.bleDiscovery) launchBridge();
             else startConnection();
             return;
@@ -466,7 +482,8 @@ void Session::prepareBle(bool started, int attempts)
         const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         const auto logPath = QDir(dir).filePath("ble-" + m_options.adapter + ".log");
 #ifdef Q_OS_LINUX
-        if (startDirected) {
+        const bool pendingLaunch = m_bleLaunch || !m_bleStartup->pending.expired();
+        if (startDirected && (!token.isEmpty() || pendingLaunch || m_options.requireDirectedBle)) {
             if (!m_bleLaunch) {
                 m_bleLaunch = m_bleStartup->pending.lock();
                 if (m_bleLaunch && m_bleLaunch->adapter != m_options.adapter) {
@@ -523,6 +540,8 @@ void Session::prepareBle(bool started, int attempts)
             fail("otg.ble.service_failed", service.errorString());
             return;
         }
+        if (m_options.preferDirectedBle && token.isEmpty())
+            emit log(qtTrId("otg.ble.fallback_single_service").arg(m_options.adapter));
         emit log(qtTrId("otg.ble.service_retained"));
         prepareBle(true);
     });
@@ -767,7 +786,7 @@ void Session::launchBridge()
         setState(State::Starting, "otg.ble.waiting");
 #ifdef Q_OS_LINUX
         args << "--ble-session" << "--adapter" << m_options.adapter;
-        args << "--ble-directed-session";
+        if (m_directedBle) args << "--ble-directed-session";
         if (m_options.bleLegacyHandles) args << "--ble-legacy-handles";
 #endif
     } else if (m_options.transport == "uhid") {
@@ -776,7 +795,10 @@ void Session::launchBridge()
         args << "--serial" << m_options.serial;
     }
     if (windowsBle()) {
-        if (!m_options.windowsBleToken.isEmpty()) args << "--ble-win-session" << m_options.windowsBleToken;
+        const bool multi = !m_options.windowsBleToken.isEmpty();
+        m_bleMode = multi ? BleMode::MultiDevice : BleMode::SingleDevice;
+        emit log(qtTrId(multi ? "otg.ble.mode_multi_default" : "otg.ble.mode_single_default"));
+        if (multi) args << "--ble-win-session" << m_options.windowsBleToken;
         m_bleProvider.setProcessEnvironment(environment);
         m_bleActive = true;
         if (hasBleProvider()) {

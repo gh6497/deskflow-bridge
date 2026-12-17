@@ -852,6 +852,69 @@ private slots:
         QCOMPARE(manager.state("c"), Session::State::Connected);
         manager.shutdown(); QTRY_VERIFY(manager.settled());
     }
+
+    void fallsBackToSingleDeviceBleWhenUnverified()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto marker = dir.filePath("single-resident-service");
+        qputenv("OTG_TEST_BLE_STATUS", "unverified");
+        qputenv("OTG_TEST_BLE_START_MARKER", marker.toUtf8());
+        const auto restore = qScopeGuard([] {
+            qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_START_MARKER");
+        });
+        ConnectionOptions options;
+        options.bridge = peerPath();
+        options.manageServer = false;
+        options.transport = "ble";
+        options.blePrivilegeProgram = "must-not-run-pkexec";
+        options.blePeer = "AA:BB:CC:DD:EE:01";
+        options.phone = "android1";
+        options.preferDirectedBle = true;
+        bool confirmed = false;
+        options.confirmSharedBleService = [&confirmed](const QString &) {
+            confirmed = true;
+            return false;
+        };
+        ConnectionManager manager;
+        QStringList logs;
+        connect(&manager, &ConnectionManager::log, this, [&logs](const QString &, const QString &line) {
+            logs << line;
+        });
+        manager.addDevice("one");
+        manager.addDevice("two");
+        QVERIFY(manager.start("one", options));
+        QTRY_COMPARE(manager.state("one"), Session::State::Connected);
+        QVERIFY(!confirmed);
+        QVERIFY(QFile::exists(marker));
+        QVERIFY(manager.hasSingleDeviceBle());
+        QCOMPARE(manager.session("one")->bleMode(), Session::BleMode::SingleDevice);
+        QVERIFY(logs.contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
+        QVERIFY(logs.contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+
+        // A second simultaneous BLE phone requires a verified multi-device BlueZ instance.
+        auto second = options;
+        second.blePeer = "AA:BB:CC:DD:EE:02";
+        second.phone = "android2";
+        QVERIFY(manager.start("two", second));
+        QTRY_COMPARE(manager.state("two"), Session::State::Idle);
+        QVERIFY(manager.hasFailure("two"));
+        QCOMPARE(manager.status("two"), qtTrId("otg.ble.verify_directed"));
+        QCOMPARE(manager.state("one"), Session::State::Connected);
+
+        // Reconnecting after disconnect reuses the idle single-device service and logs its mode.
+        manager.stop("one");
+        QTRY_COMPARE(manager.state("one"), Session::State::Idle);
+        QVERIFY(!manager.hasSingleDeviceBle());
+        logs.clear();
+        QVERIFY(manager.start("one", options));
+        QTRY_COMPARE(manager.state("one"), Session::State::Connected);
+        QVERIFY(logs.contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
+        QVERIFY(logs.contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+        manager.shutdown();
+        QTRY_VERIFY(manager.settled());
+    }
 #endif
     void windowsBleMultiSessions()
     {
@@ -1192,10 +1255,14 @@ private slots:
         session.stop();
         QTRY_COMPARE(session.state(), Session::State::Idle);
 #ifdef Q_OS_LINUX
-        qputenv("OTG_TEST_BLE_STATUS", "busy");
+        qputenv("OTG_TEST_BLE_STATUS", "busy-verified");
         session.start(options);
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QCOMPARE(session.statusMessage(), qtTrId("otg.multi.stop_single_service"));
+        qputenv("OTG_TEST_BLE_STATUS", "busy");
+        session.start(options);
+        QTRY_COMPARE(session.state(), Session::State::Idle);
+        QCOMPARE(session.statusMessage(), qtTrId("otg.ble.busy"));
         for (const auto *oldProfile : {"old-stylus", "old-touchpad", "old-puck"}) {
             qputenv("OTG_TEST_BLE_STATUS", oldProfile);
             session.start(options);

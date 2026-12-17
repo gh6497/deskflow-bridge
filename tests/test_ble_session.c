@@ -407,6 +407,12 @@ static void test_service_process(bool legacy_handles)
     CHECK(!request(fd,ATTACH,0,NULL,0,&status_reply)); /* Pre-touch clients cannot publish a stylus map. */
     close(fd);
     CHECK(!otg_ble_session_open("hci0",!legacy_handles));
+    const uint8_t puck[]={5,0x0d,9,1,0xa1,1,9,0x21,0xa1,0,9,0x42,9,0x32,
+                          0x15,0,0x25,1,0x75,1,0x95,2,0x81,2,0x75,6,0x95,1,0x81,1,0xc0,0xc0};
+    uint8_t stylus[sizeof(puck)];
+    memcpy(stylus,puck,sizeof(puck));
+    stylus[7]=0x20;
+    CHECK(descriptor_matches(AOA_HID_ID_MOUSE,puck,sizeof(puck),stylus,sizeof(stylus)));
     for(int session=0;session<2;session++) {
         struct otg_ble_session *client=otg_ble_session_open("hci0",legacy_handles);CHECK(client);
         CHECK(otg_ble_session_set_peer(client,NULL));

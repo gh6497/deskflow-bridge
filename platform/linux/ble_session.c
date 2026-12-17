@@ -166,12 +166,22 @@ static void expire_client(struct service *s,gint64 now)
     }
 }
 
+static bool descriptor_matches(uint16_t id,const uint8_t *a,uint16_t a_size,
+                               const uint8_t *b,uint16_t b_size)
+{
+    if(a_size==b_size && !memcmp(a,b,a_size))return true;
+    uint8_t ha[BLE_REPORT_MAP_MAX],hb[BLE_REPORT_MAP_MAX];
+    const size_t na=ble_hogp_descriptor(id,a,a_size,ha);
+    const size_t nb=ble_hogp_descriptor(id,b,b_size,hb);
+    return na && na==nb && !memcmp(ha,hb,na);
+}
+
 static bool register_descriptor(struct service *s,const struct message *m)
 {
     int index=ble_input_index(m->id);
     if(index<0 || m->size<6 || s->active)return false;
     if(s->hid) {
-        if(s->sizes[index]!=m->size || memcmp(s->descriptors[index],m->data,m->size)) {
+        if(!descriptor_matches(m->id,s->descriptors[index],s->sizes[index],m->data,m->size)) {
             fprintf(stderr,"ERROR: resident BLE report schema differs; stop the service explicitly to change it (CCC continuity will be lost)\n");
             return false;
         }
@@ -357,8 +367,8 @@ static int service_run(const char *adapter,bool legacy_handles,const char *insta
     }
     struct pending_peer pending[OTG_BLE_MAX_PHONES + 4];
     for(size_t i=0;i<G_N_ELEMENTS(pending);i++)pending[i].fd=-1;
-    fprintf(stderr,"INFO: resident BLE service listening on %s (%s handles); idle, no advertisement; keep this process running between bridge sessions\n",
-            address.sun_path,legacy_handles?"legacy":"standard");
+    fprintf(stderr,"INFO: resident BLE service listening on %s (%s mode, %s handles); idle, no advertisement; keep this process running between bridge sessions\n",
+            address.sun_path,s.directed?"multi-device directed":"single-device",legacy_handles?"legacy":"standard");
     result=0;
     while(!*stop && !s.shutdown) {
         struct pollfd supervisor={.fd=supervisor_fd};
@@ -532,7 +542,8 @@ static struct otg_ble_session *session_open(const char *adapter,bool legacy_hand
            !getsockopt((int)latency,SOL_SOCKET,SO_TYPE,&type,&length) && type==SOCK_DGRAM)
             s->latency_fd=(int)latency;
     }
-    fprintf(stderr,"INFO: attached to resident BLE service; waiting for genuine phone subscriptions\n");
+    fprintf(stderr,"INFO: attached to resident BLE service (%s mode); waiting for genuine phone subscriptions\n",
+            screen?"multi-device directed":"single-device");
     return s;
 }
 
