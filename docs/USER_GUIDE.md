@@ -341,7 +341,7 @@ Windows uses the default adapter and its existing name. A stopped device session
 
 **Connecting multiple BLE phones on Linux**
 
-1. Use a BlueZ build with directed notifications (upstream 5.76+ or a verified backport). From the source directory, set `FIXED_DAEMON` to a trusted reference executable that includes the fix, then run the verification below. The helper compares it byte for byte with the running daemon. Repeat verification after restarting BlueZ.
+1. Multi-device Linux Bluetooth requires a BlueZ build with directed notifications (upstream 5.76+ or a verified backport). From the source directory, set `FIXED_DAEMON` to a trusted reference executable that includes the fix, then run the verification below. The helper compares it byte for byte with the running daemon. Repeat verification after restarting BlueZ. If the running BlueZ instance has not been verified, the GUI automatically falls back to single-device mode (one phone at a time, running as the current user without administrator authentication) and logs the active mode on startup.
 
    ```sh
    sudo sh scripts/ble-verified-instance.sh "$FIXED_DAEMON"
@@ -363,7 +363,7 @@ BLE lets the phone treat the computer as a Bluetooth keyboard/mouse without USB 
 
 **BLE on Linux and Windows uses Absolute (touch clicks, experimental) for every phone.** Move the pointer with all buttons released and use the wheel to scroll. Left-clicking a text field or dragging works like tapping or dragging with one finger. Moving back to the computer lifts the finger and ends hover. With Bluetooth alone, use the phone in its natural orientation (usually portrait). Absolute mouse positioning on older Android versions depends on the device.
 
-- On **Linux**, open **Settings → Shared services…**, set the adapter (usually `hci0`), and click **Start Bluetooth service**. The service uses the shared directed path for one or more phones. Pair or connect to the adapter's existing Bluetooth name from each phone.
+- On **Linux**, open **Settings → Shared services…**, set the adapter (usually `hci0`), and click **Start Bluetooth service**. When the running BlueZ instance is verified, the service starts in multi-device mode; otherwise it automatically falls back to single-device mode and logs which mode is used. Pair or connect to the adapter's existing Bluetooth name from the phone.
 - On **Windows**, open **Settings → Shared services…** and click **Start Bluetooth service** in a build with experimental BLE, then pair or connect to the PC from the phone. Windows uses the default adapter.
 - **macOS**: no BLE backend currently; consider wireless ADB + UHID for wireless control.
 

@@ -1684,7 +1684,8 @@ int main(int argc, char **argv)
         otg_bridge_set_side_button_action(&state.bridge, 4, opts.side_button_1_action);
         otg_bridge_set_side_button_action(&state.bridge, 5, opts.side_button_2_action);
         otg_bridge_set_side_swipe_distance(&state.bridge, (uint8_t)opts.side_swipe_distance_percent);
-        fprintf(stderr, "INFO:  BLE HID advertisement started on %s; waiting for phone subscriptions\n", opts.adapter);
+        fprintf(stderr, "INFO:  BLE HID advertisement started on %s (%s mode); waiting for phone subscriptions\n",
+                opts.adapter, opts.ble_directed_session ? "multi-device directed" : "single-device");
 #elif defined(OTG_HAVE_BLE_WIN)
         state.transport_owner = opts.ble_win_session ?
             otg_ble_win_create_session(opts.ble_peer, opts.ble_win_session) : otg_ble_win_create(opts.ble_peer);
@@ -1699,7 +1700,8 @@ int main(int argc, char **argv)
         otg_bridge_set_side_button_action(&state.bridge, 4, opts.side_button_1_action);
         otg_bridge_set_side_button_action(&state.bridge, 5, opts.side_button_2_action);
         otg_bridge_set_side_swipe_distance(&state.bridge, (uint8_t)opts.side_swipe_distance_percent);
-        fprintf(stderr, "INFO: Windows BLE GATT worker started; waiting for a paired phone subscription%s\n",
+        fprintf(stderr, "INFO: Windows BLE GATT worker started (%s mode); waiting for a paired phone subscription%s\n",
+                opts.ble_win_session ? "multi-device" : "single-device",
                 opts.ble_peer ? " matching the requested target" : "");
 #else
         fprintf(stderr, "ERROR: BLE HID requires Linux with BUILD_BLE=ON (adapter %s)\n", opts.adapter);

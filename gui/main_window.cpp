@@ -2566,6 +2566,7 @@ bool MainWindow::canStartBleDiscovery() const
     return m_startBleService && !m_closing && !m_stoppingBleService && !m_companion.busy() &&
         m_connections.serverState() != DeskflowServer::State::Stopping &&
         (m_discoveryId.isEmpty() || m_connections.state(m_discoveryId) == Session::State::Idle) &&
+        !m_connections.hasSingleDeviceBle() &&
         m_connections.reservedBleSessions() < OTG_BLE_MAX_PHONES;
 }
 
@@ -2581,6 +2582,7 @@ void MainWindow::startBleService()
 void MainWindow::continueBleDiscovery()
 {
     if (!m_discoverMultipleBle || m_closing || m_stoppingBleService ||
+        m_connections.hasSingleDeviceBle() ||
         m_connections.reservedBleSessions() >= OTG_BLE_MAX_PHONES ||
         (!m_discoveryId.isEmpty() && m_connections.state(m_discoveryId) != Session::State::Idle))
         return;
@@ -2874,6 +2876,9 @@ void MainWindow::bindBlePhone(const QString &sourceId, const QString &id, const 
     updateDeviceList();
     if (profile.value("bleAutoAttach", true).toBool())
         m_connections.attachBle(id, connectionOptions(profile));
+    if (const auto *bound = m_connections.session(id);
+        bound && bound->bleMode() == Session::BleMode::SingleDevice)
+        m_discoverMultipleBle = false;
     updateEnabled();
     if (m_discoverMultipleBle) QTimer::singleShot(0, this, &MainWindow::continueBleDiscovery);
 }

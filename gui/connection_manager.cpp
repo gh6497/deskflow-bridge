@@ -207,6 +207,16 @@ int ConnectionManager::reservedBleSessions() const
     return count;
 }
 
+bool ConnectionManager::hasSingleDeviceBle() const
+{
+    for (auto it = m_devices.cbegin(); it != m_devices.cend(); ++it) {
+        if (it->options.transport == "ble" && state(it.key()) != Session::State::Idle &&
+            it->session->bleMode() == Session::BleMode::SingleDevice)
+            return true;
+    }
+    return false;
+}
+
 bool ConnectionManager::canAttachBle(const QString &id) const
 {
     auto it = m_devices.constFind(id);

@@ -214,7 +214,8 @@ int main(int argc, char **argv)
             return 2;
         if (mode == "unavailable" || (!bleStartMarker.isEmpty() && !QFile::exists(bleStartMarker)) ||
             (!bleStopMarker.isEmpty() && QFile::exists(bleStopMarker))) {
-            output("{\"version\":2,\"available\":false,\"verifiedInstance\":\"test-bus/:1.1\"}\n");
+            const char *verified = mode == "unverified" ? "" : "test-bus/:1.1";
+            output(QStringLiteral("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%1\"}\n").arg(verified).toUtf8());
             return 1;
         }
         if (mode == "directed-legacy")
@@ -237,6 +238,8 @@ int main(int argc, char **argv)
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false,\"directed\":true,\"bleOnly\":true,\"discovery\":true}\n");
         else if (mode == "directed-dual")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"directed\":true,\"bleOnly\":false}\n");
+        else if (mode == "busy-verified")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true,\"verifiedInstance\":\"test-bus/:1.1\"}\n");
         else if (mode == "busy")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true}\n");
         else if (mode == "in-use")
@@ -250,8 +253,14 @@ int main(int argc, char **argv)
         return 0;
     }
     if (args.contains("--ble-service")) {
-        if (bleStartMarker.isEmpty() ||
-            args.mid(2) != QStringList{"--ble-service", "--adapter", "hci0", "--ble-multi", "test-bus/:1.1", "--ble-isolate", "--gui"})
+        const auto mode = qEnvironmentVariable("OTG_TEST_BLE_STATUS");
+        if (bleStartMarker.isEmpty()) return 2;
+        if (mode == "unverified") {
+            if (args.mid(1) != QStringList{"--ble-service", "--adapter", "hci0"}) return 2;
+            QFile marker(bleStartMarker);
+            return marker.open(QIODevice::WriteOnly | QIODevice::NewOnly) ? 0 : 1;
+        }
+        if (args.mid(2) != QStringList{"--ble-service", "--adapter", "hci0", "--ble-multi", "test-bus/:1.1", "--ble-isolate", "--gui"})
             return 2;
 #ifdef Q_OS_LINUX
         // Emulate pkexec's parent check after Qt's detached launcher exits.

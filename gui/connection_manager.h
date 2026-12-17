@@ -22,6 +22,7 @@ public:
     bool hasBleProvider() const;
     int activeBleSessions() const;
     int reservedBleSessions() const;
+    bool hasSingleDeviceBle() const;
     bool canAttachBle(const QString &id) const;
     QStringList startingBleSessions() const;
     const char *bleProviderStatusId() const;

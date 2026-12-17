@@ -2298,6 +2298,49 @@ private slots:
             QTRY_VERIFY(manager->settled());
         }
     }
+    void singleDeviceBleFallbackInWindow()
+    {
+#if !defined(Q_OS_LINUX) || !defined(OTG_GUI_HAVE_BLE)
+        QSKIP("Linux BLE GUI only");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+        QSettings settings;
+        settings.setValue("manageServer", false);
+        settings.setValue("adb", "");
+        const auto marker = dir.filePath("single-ble-service");
+        qputenv("OTG_TEST_BLE_STATUS", "unverified");
+        qputenv("OTG_TEST_BLE_START_MARKER", marker.toUtf8());
+        const auto restore = qScopeGuard([] {
+            qunsetenv("OTG_TEST_BLE_STATUS");
+            qunsetenv("OTG_TEST_BLE_START_MARKER");
+        });
+        AutoConnectTestWindow window;
+        auto *list = window.findChild<QListWidget *>("deviceSidebar");
+        auto *manager = window.findChild<ConnectionManager *>();
+        auto *start = window.findChild<QPushButton *>("startBleService");
+        auto *log = window.findChild<QPlainTextEdit *>("runtimeLog");
+        QVERIFY(list && manager && start && log);
+        window.show();
+        auto *shared = openSharedServices(window);
+        QVERIFY(start->isEnabled());
+        start->click();
+        shared->close();
+        QTRY_COMPARE(list->count(), 2);
+        auto *phone = list->findItems("*AA-BB-CC-DD-EE-FF*", Qt::MatchWildcard).value(0);
+        QVERIFY(phone);
+        const QString id = phone->data(Qt::UserRole).toString();
+        QTRY_COMPARE(manager->state(id), Session::State::Connected);
+        QCOMPARE(manager->activeBleSessions(), 1);
+        QVERIFY(manager->hasSingleDeviceBle());
+        QVERIFY(!start->isEnabled());
+        QVERIFY(log->toPlainText().contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
+        QVERIFY(log->toPlainText().contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+        window.findChild<QAction *>("trayQuit")->trigger();
+        QTRY_VERIFY(manager->settled());
+    }
     void discoverMultipleBlePhones()
     {
 #if !defined(OTG_GUI_HAVE_BLE) && !defined(OTG_GUI_HAVE_BLE_WIN)
