@@ -95,7 +95,12 @@ bool otg_ble_hid_set_session(struct otg_ble_hid *b,bool enabled)
     b->active=b->advertising=enabled;
     return enabled || !fail_idle;
 }
+static bool fake_env_tuning;
+static bool fake_hid_tuning;
 void otg_ble_hid_set_interval(struct otg_ble_hid *b,uint64_t us){b->interval=us;}
+bool otg_ble_hid_env_has_latency_fd(void){return fake_env_tuning;}
+bool otg_ble_hid_tuning_active(const struct otg_ble_hid *b){return b && fake_hid_tuning;}
+uint32_t otg_ble_hid_observed_interval_us(const struct otg_ble_hid *b){return b ? (uint32_t)b->interval : 0;}
 const char *otg_ble_hid_identity(const struct otg_ble_hid *b)
 {return b && b->identity[0] ? b->identity : NULL;}
 char *otg_ble_hid_dup_peer_name(const struct otg_ble_hid *b) {(void)b;return NULL;}
@@ -507,7 +512,9 @@ static void test_multi_process(bool cancel_startup)
         CHECK(otg_ble_service_stop("hci0")!=0);
         keys[2]=5;CHECK(session_rpc(second,REPORT,1,keys,8) && second->ready);
         otg_ble_session_destroy(second);
-        CHECK(query_service("hci0", STATUS_WITH_LAYOUT, TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS, &status_reply));
+        struct message timing_reply = {0};
+    CHECK(query_service("hci0", STATUS_TIMING, 0, &timing_reply) && timing_reply.size == 8);
+    CHECK(query_service("hci0", STATUS_WITH_LAYOUT, TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS, &status_reply));
         CHECK(query_service("hci0", STATUS_WITH_LAYOUT, POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS, &status_reply));
         CHECK(status_reply.size == 19 && !memcmp(status_reply.data + 2, a, 17));
         keys[2]=6;CHECK(session_rpc(third,REPORT,1,keys,8) && third->ready);
@@ -554,6 +561,50 @@ int main(void)
     test_async_reports();test_service_process(false);test_service_process(true);
     test_multi_process(false);test_multi_process(true);
     test_multi_stale_reports();
+    /* Isolated single-device service reports STATUS_BLE_ONLY and shuts down on DETACH. */
+    {
+        int sfd[2]; pair_socket(sfd);
+        struct service iso = {.client = -1, .clean = true, .adapter = "hci0", .ble_only = true};
+        struct pending_peer p1 = {.fd = sfd[0], .deadline = g_get_monotonic_time() + 1000000, .owner = true};
+        CHECK(send_message(sfd[1], STATUS_WITH_LAYOUT, POINTER_LAYOUT_FLAGS, NULL, 0));
+        handle_pending(&iso, &p1);
+        struct message r1 = {0};
+        CHECK(receive_message(sfd[1], &r1) == 1 && valid_reply(&r1) &&
+              (r1.data[0] & STATUS_BLE_ONLY) && !(r1.data[0] & STATUS_DIRECTED));
+        close(sfd[1]);
+        pair_socket(sfd);
+        p1 = (struct pending_peer){.fd = sfd[0], .deadline = g_get_monotonic_time() + 1000000, .owner = true};
+        CHECK(send_message(sfd[1], ATTACH_TOUCH, POINTER_LAYOUT_FLAGS, NULL, 0));
+        handle_pending(&iso, &p1);
+        CHECK(iso.ever_attached && iso.client == sfd[0]);
+        CHECK(receive_message(sfd[1], &r1) == 1 && valid_reply(&r1));
+        CHECK(idle_service(&iso) && iso.shutdown);
+        close(sfd[0]); close(sfd[1]);
+    }
+    {
+        int tfd[2]; pair_socket(tfd);
+        struct otg_ble_hid thid = {.interval = 45000};
+        struct service ts = {.client = -1, .hid = &thid, .clean = true};
+        struct pending_peer tp = {.fd = tfd[0], .deadline = g_get_monotonic_time() + 1000000, .owner = true};
+        fake_hid_tuning = false;
+        CHECK(send_message(tfd[1], STATUS_TIMING, 0, NULL, 0));
+        handle_pending(&ts, &tp);
+        struct message treply = {0};
+        CHECK(receive_message(tfd[1], &treply) == 1 && treply.operation == REPLY && treply.size == 8);
+        uint32_t us = 0; memcpy(&us, treply.data + 4, sizeof(us));
+        CHECK(treply.data[0] == 0 && us == 45000);
+        close(tfd[1]);
+        pair_socket(tfd);
+        tp = (struct pending_peer){.fd = tfd[0], .deadline = g_get_monotonic_time() + 1000000, .owner = true};
+        fake_hid_tuning = true; thid.interval = 7500;
+        CHECK(send_message(tfd[1], STATUS_TIMING, 0, NULL, 0));
+        handle_pending(&ts, &tp);
+        CHECK(receive_message(tfd[1], &treply) == 1 && treply.operation == REPLY && treply.size == 8);
+        memcpy(&us, treply.data + 4, sizeof(us));
+        CHECK(treply.data[0] == 1 && us == 7500);
+        close(tfd[1]);
+        fake_hid_tuning = false;
+    }
     puts("PASS: resident GATT sessions, EOF release, retained CCCs, schema/busy/UID guards and real seqpacket framing");
     return 0;
 }

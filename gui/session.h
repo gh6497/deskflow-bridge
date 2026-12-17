@@ -120,7 +120,7 @@ private:
     void launchBridge();
     void prepareBle(bool started = false, int attempts = 0);
 #ifdef Q_OS_LINUX
-    void launchDirectedBle(const QString &token, const QString &logPath);
+    void launchIsolatedBle(const QString &token, const QString &logPath);
 #endif
     void startConnection();
     void finishBleAttach();

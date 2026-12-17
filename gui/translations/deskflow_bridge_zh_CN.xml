@@ -107,10 +107,15 @@
   <message id="otg.ble.starting_shared_service"><source>Starting the shared Bluetooth service on %1. Complete administrator authentication to continue.</source><translation>正在 %1 上启动共享蓝牙服务。请完成管理员认证。</translation></message>
   <message id="otg.ble.stop_unisolated_service"><source>Stop the existing Bluetooth service once it is idle, then reconnect to start a verified BLE-only service.</source><translation>请等现有蓝牙服务空闲后手动停止它，再重新连接以启动已核验的仅 BLE 服务。</translation></message>
   <message id="otg.ble.verify_directed"><source>Verify the running BlueZ instance before starting the multi-device Bluetooth service.</source><translation>请先核验当前运行的 BlueZ 实例，再启动多设备蓝牙服务。</translation></message>
-  <message id="otg.ble.fallback_single_service"><source>Running BlueZ instance is not verified for multi-device Bluetooth; falling back to single-device mode on %1.</source><translation>当前运行的 BlueZ 实例未通过多设备蓝牙核验，已自动回退到 %1 上的单设备模式。</translation></message>
+  <message id="otg.ble.fallback_single_service"><source>Running BlueZ instance is not verified for multi-device Bluetooth; falling back to single-device BLE-only mode on %1.</source><translation>当前运行的 BlueZ 实例未通过多设备蓝牙核验，已自动回退到 %1 上的单设备仅 BLE 模式。</translation></message>
   <message id="otg.ble.mode_multi"><source>Bluetooth service mode: multi-device (%1).</source><translation>蓝牙服务模式：多设备模式（%1）。</translation></message>
   <message id="otg.ble.mode_single"><source>Bluetooth service mode: single-device (%1).</source><translation>蓝牙服务模式：单设备模式（%1）。</translation></message>
+  <message id="otg.ble.mode_single_ble_only"><source>Bluetooth service mode: single-device BLE-only (%1).</source><translation>蓝牙服务模式：单设备仅 BLE 模式（%1）。</translation></message>
   <message id="otg.ble.mode_multi_default"><source>Bluetooth service mode: multi-device.</source><translation>蓝牙服务模式：多设备模式。</translation></message>
+  <message id="otg.ble.tuning_inactive"><source>Automatic 7.5–15 ms BLE interval tuning is inactive on %1. Pointer movement follows the phone's connection interval and may feel choppy; verify multi-device BlueZ or start the service with --ble-tune to enable tuning.</source><translation>%1 当前未启用 7.5–15 ms 自动蓝牙间隔调优，指针节奏跟随手机连接间隔，可能出现卡顿；如需自动调优，请核验多设备 BlueZ 或使用 --ble-tune 启动蓝牙服务。</translation></message>
+  <message id="otg.ble.status_with_interval"><source>%1 · %2 ms</source><translation>%1 · %2 ms</translation></message>
+  <message id="otg.ble.status_with_interval_untuned"><source>%1 · %2 ms (no auto tuning)</source><translation>%1 · %2 ms（未启用间隔调优）</translation></message>
+  <message id="otg.ble.status_untuned"><source>%1 (no auto interval tuning)</source><translation>%1（未启用间隔调优）</translation></message>
   <message id="otg.ble.mode_single_default"><source>Bluetooth service mode: single-device.</source><translation>蓝牙服务模式：单设备模式。</translation></message>
   <message id="otg.ble.multi_full"><source>The Bluetooth service has no free phone sessions.</source><translation>蓝牙服务没有空余的手机会话。</translation></message>
   <message id="otg.ble.discovery_unsupported"><source>This Bluetooth service does not support multi-device discovery. Disconnect all devices, stop the idle service and start it again.</source><translation>当前蓝牙服务不支持多设备发现。请断开所有设备，停止空闲服务后重新启动。</translation></message>

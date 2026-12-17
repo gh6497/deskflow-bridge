@@ -298,6 +298,7 @@ void MainWindow::retranslateUi()
         m_status->setText(deviceStatus(m_selectedId));
     updateConnectionStatus();
     updateDeviceList();
+    updateBleServiceStatusText();
     updateBleProgress();
     updateVirtualSize();
     if (m_session) m_clipboardStatus->setText(m_session->clipboardStatusMessage());
@@ -986,8 +987,9 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
 #else
     bleForm->addRow(translated(new QLabel, "text", "otg.ble.default_adapter"));
 #endif
-    m_bleServiceStatus = translated(new QLabel, "text", "otg.ble.status_checking");
+    m_bleServiceStatus = new QLabel;
     m_bleServiceStatus->setObjectName("bleServiceStatus");
+    setBleServiceStatus("otg.ble.status_checking");
     m_bleServiceStatus->setWordWrap(true);
     addTranslatedRow(bleForm, "otg.ble.status_label", m_bleServiceStatus);
     m_bleProgress = new QLabel;
@@ -1005,7 +1007,7 @@ MainWindow::MainWindow() : m_connections(this), m_autoConnect(this),
             m_bleServiceIdle = false;
             m_bleServiceExplicitlyStopped = false;
             setReadyBlePeers({});
-            setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_checking");
+            setBleServiceStatus("otg.ble.status_checking");
             m_stopBleService->setEnabled(false);
         });
         connect(m_adapter, &QLineEdit::editingFinished, this, &MainWindow::refreshBleServiceStatus);
@@ -2084,6 +2086,7 @@ ConnectionOptions MainWindow::connectionOptions(const QVariantMap &profile)
         options.adapter = m_adapter->text().trimmed();
 #ifdef Q_OS_LINUX
         options.preferDirectedBle = true;
+        options.blePrivilegeProgram = blePrivilegeProgram();
         options.confirmSharedBleService = [this](const QString &adapter) {
             return confirmSharedBleService(adapter);
         };
@@ -2638,12 +2641,12 @@ void MainWindow::refreshBleServiceStatus()
     const auto adapter = m_adapter->text().trimmed();
     static const QRegularExpression adapterPattern("^hci[0-9]{1,5}$");
     if (!adapterPattern.match(adapter).hasMatch() || adapter.mid(3).toUInt() >= 65535) {
-        setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_invalid_adapter");
+        setBleServiceStatus("otg.ble.status_invalid_adapter");
         return;
     }
     const auto program = bridgeExecutable();
     if (program.isEmpty()) {
-        setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_query_failed");
+        setBleServiceStatus("otg.ble.status_query_failed");
         return;
     }
     m_bleStatusPending = true;
@@ -2669,6 +2672,8 @@ void MainWindow::refreshBleServiceStatus()
         setReadyBlePeers(std::move(readyPeers));
         m_bleServiceIdle = ok && status.value("version").toInt() == 2 && available.toBool() && idle.toBool();
         const char *id = "otg.ble.status_query_failed";
+        quint32 intervalUs = 0;
+        bool tuningKnown = false, tuningActive = false;
         if (status.value("version").toInt() == 2 && available.isBool()) {
             if (!available.toBool()) {
                 id = m_bleServiceExplicitlyStopped ? "otg.ble.status_stopped" : "otg.ble.status_unavailable";
@@ -2676,12 +2681,53 @@ void MainWindow::refreshBleServiceStatus()
                 m_bleServiceExplicitlyStopped = false;
                 id = ready.toBool() ? "otg.ble.status_ready" :
                      idle.toBool() ? "otg.ble.status_idle" : "otg.ble.status_in_use";
+                if (status.value("intervalTuning").isBool()) {
+                    tuningKnown = true;
+                    tuningActive = status.value("intervalTuning").toBool();
+                }
+                const int rawInterval = status.value("intervalUs").toInt(0);
+                if (rawInterval >= 7500 && rawInterval <= 4000000)
+                    intervalUs = static_cast<quint32>(rawInterval);
             }
         }
-        setTranslatedProperty(m_bleServiceStatus, "text", id);
+        setBleServiceStatus(id, intervalUs, tuningKnown, tuningActive);
         updateBleServiceControls(!m_connections.busy() && m_connections.serverState() == DeskflowServer::State::Idle &&
                                  !m_closing && !m_companion.busy());
     }, 7000);
+}
+
+static QString formatBleIntervalMs(quint32 intervalUs)
+{
+    QString text = QString::number(intervalUs / 1000.0, 'f', 2);
+    while (text.endsWith('0')) text.chop(1);
+    if (text.endsWith('.')) text.chop(1);
+    return text;
+}
+
+void MainWindow::setBleServiceStatus(const char *id, quint32 intervalUs,
+                                     bool tuningKnown, bool tuningActive)
+{
+    m_bleServiceStatusId = id ? QByteArray(id) : QByteArray();
+    m_bleServiceIntervalUs = intervalUs;
+    m_bleServiceTuningKnown = tuningKnown;
+    m_bleServiceTuningActive = tuningActive;
+    updateBleServiceStatusText();
+}
+
+void MainWindow::updateBleServiceStatusText()
+{
+    if (!m_bleServiceStatus || m_bleServiceStatusId.isEmpty()) return;
+    const auto base = qtTrId(m_bleServiceStatusId.constData());
+    if (m_bleServiceIntervalUs > 0) {
+        const auto ms = formatBleIntervalMs(m_bleServiceIntervalUs);
+        m_bleServiceStatus->setText(m_bleServiceTuningKnown && !m_bleServiceTuningActive
+            ? qtTrId("otg.ble.status_with_interval_untuned").arg(base, ms)
+            : qtTrId("otg.ble.status_with_interval").arg(base, ms));
+    } else if (m_bleServiceTuningKnown && !m_bleServiceTuningActive) {
+        m_bleServiceStatus->setText(qtTrId("otg.ble.status_untuned").arg(base));
+    } else {
+        m_bleServiceStatus->setText(base);
+    }
 }
 
 void MainWindow::updateBleProgress()
@@ -2716,7 +2762,7 @@ void MainWindow::updateBleServiceControls(bool sharedEditable)
         m_bleLegacyHandles->setEnabled(sharedEditable);
     } else if (!m_stoppingBleService) {
         const auto statusId = m_connections.bleProviderStatusId();
-        setTranslatedProperty(m_bleServiceStatus, "text", statusId ? statusId : "otg.ble.status_stopped");
+        setBleServiceStatus(statusId ? statusId : "otg.ble.status_stopped");
     }
     m_stopBleService->setEnabled(!m_closing && !m_stoppingBleService &&
         (m_connections.activeBleSessions() || m_connections.hasBleProvider() || m_bleServiceIdle));
@@ -2927,7 +2973,7 @@ void MainWindow::stopBleService()
 #endif
     ++m_bleStatusGeneration;
     updateBleStatusPolling();
-    setTranslatedProperty(m_bleServiceStatus, "text", "otg.ble.status_stopping");
+    setBleServiceStatus("otg.ble.status_stopping");
     updateEnabled();
     m_connections.stopBle();
     finishBleServiceStop();
@@ -2943,7 +2989,7 @@ void MainWindow::finishBleServiceStop()
         m_stoppingBleService = false;
         m_bleServiceIdle = false;
         m_bleServiceExplicitlyStopped = ok;
-        setTranslatedProperty(m_bleServiceStatus, "text", ok ? "otg.ble.status_stopped" : "otg.ble.status_query_failed");
+        setBleServiceStatus(ok ? "otg.ble.status_stopped" : "otg.ble.status_query_failed");
         updateEnabled();
         if (!ok) refreshBleServiceStatus();
         if (m_closing) QTimer::singleShot(0, this, &QWidget::close);

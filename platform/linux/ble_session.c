@@ -31,7 +31,7 @@ enum operation {
     ATTACH=1, REGISTER, REPORT, POLL_SESSION, DETACH, STATUS, REPLY, SELECT_PEER,
     STOP_SERVICE, ATTACH_LEGACY, STATUS_WITH_LAYOUT, ATTACH_DIRECTED, ATTACH_DIRECTED_BLE_ONLY,
     GET_IDENTITY, ATTACH_DIRECTED_DISCOVERY, POLL_DIRECTED_SESSION, GET_IDENTITY_WITH_NAME,
-    ATTACH_TOUCH, ATTACH_TOUCH_DIRECTED, ATTACH_TOUCH_DISCOVERY
+    ATTACH_TOUCH, ATTACH_TOUCH_DIRECTED, ATTACH_TOUCH_DISCOVERY, STATUS_TIMING
 };
 #define STATUS_READY 1u
 #define STATUS_LEGACY_HANDLES 2u
@@ -59,7 +59,7 @@ struct service {
     struct otg_ble_hid *hid;
     int client;
     unsigned registered;
-    bool active, clean, shutdown, legacy_handles;
+    bool active, clean, shutdown, legacy_handles, client_tuning, ble_only, ever_attached;
     gint64 last_request;
     uint8_t descriptors[BLE_INPUT_COUNT][MAX_DESC];
     uint16_t sizes[BLE_INPUT_COUNT];
@@ -147,7 +147,8 @@ static int receive_message(int fd,struct message *m)
 static bool idle_service(struct service *s)
 {
     bool ok=!s->hid || otg_ble_hid_set_session(s->hid,false);
-    s->active=false;s->registered=0;s->clean=ok;
+    s->active=false;s->registered=0;s->client_tuning=false;s->clean=ok;
+    if (s->ble_only) s->shutdown=true;
     return ok;
 }
 
@@ -220,6 +221,17 @@ static bool reply_status(struct service *s,int fd,bool ok)
     return reply_status_with_flags(s,fd,ok,0);
 }
 
+static bool reply_timing(struct service *s,int fd)
+{
+    uint8_t payload[8]={0};
+    bool tuning=(s->hid ? otg_ble_hid_tuning_active(s->hid) : otg_ble_hid_env_has_latency_fd()) ||
+                s->client_tuning;
+    uint32_t interval_us=s->hid ? otg_ble_hid_observed_interval_us(s->hid) : 0;
+    payload[0]=tuning ? 1 : 0;
+    memcpy(payload+4,&interval_us,sizeof(interval_us));
+    return send_message(fd,REPLY,0,payload,sizeof(payload));
+}
+
 static bool reply_identity(int fd, const char *identity, const char *name)
 {
     if (!identity) return false;
@@ -272,6 +284,7 @@ static bool handle_session(struct service *s,const struct message *m)
         if(m->size && s->active && otg_ble_hid_ops()->ready(s->hid)) {
             uint64_t us;memcpy(&us,m->data,sizeof(us));
             if(us<7500 || us>4000000)return false;
+            s->client_tuning=true;
             otg_ble_hid_set_interval(s->hid,us);
         }
         return true;
@@ -295,7 +308,9 @@ static void handle_pending(struct service *s,struct pending_peer *p)
     if(result==1 && !m.size) {
         if(m.operation==STATUS && !m.id)(void)reply_status(s,p->fd,true);
         else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT || m.id==POINTER_LAYOUT_FLAGS))
-            (void)reply_status_with_flags(s,p->fd,true,STATUS_TOUCH | (s->legacy_handles?STATUS_LEGACY_HANDLES:0));
+            (void)reply_status_with_flags(s,p->fd,true,STATUS_TOUCH |
+                (s->legacy_handles?STATUS_LEGACY_HANDLES:0) | (s->ble_only?STATUS_BLE_ONLY:0));
+        else if(m.operation==STATUS_TIMING && !m.id)(void)reply_timing(s,p->fd);
         else if(m.operation==STOP_SERVICE && !m.id && p->owner) {
             bool ok=s->client<0 && !s->active && s->clean;
             if(reply_status(s,p->fd,ok) && ok)s->shutdown=true;
@@ -305,7 +320,7 @@ static void handle_pending(struct service *s,struct pending_peer *p)
                      (m.id & ~POINTER_LAYOUT_FLAGS)==(unsigned)s->legacy_handles;
             if(ok){s->client=p->fd;s->registered=0;s->last_request=g_get_monotonic_time();}
             bool sent=reply_status_with_flags(s,p->fd,ok,STATUS_IDENTITY_WITH_NAME);
-            if(ok && sent){p->fd=-1;return;}
+            if(ok && sent){s->ever_attached=true;p->fd=-1;return;}
             if(ok)s->client=-1;
         }
     }
@@ -357,7 +372,7 @@ static int service_run(const char *adapter,bool legacy_handles,const char *insta
     if(listener<0 || bind(listener,(struct sockaddr *)&address,sizeof(address)))goto out;
     bound=true;
     if(chmod(address.sun_path,0600) || listen(listener,OTG_BLE_MAX_PHONES + 4))goto out;
-    struct service s={.client=-1,.clean=true,.adapter=adapter,.legacy_handles=legacy_handles};
+    struct service s={.client=-1,.clean=true,.adapter=adapter,.legacy_handles=legacy_handles,.ble_only=supervisor_fd>=0};
     struct directed_service multi={0};
     for (size_t i=0;i<G_N_ELEMENTS(multi.client);i++) multi.client[i].fd=-1;
     if (instance) {
@@ -368,13 +383,13 @@ static int service_run(const char *adapter,bool legacy_handles,const char *insta
     struct pending_peer pending[OTG_BLE_MAX_PHONES + 4];
     for(size_t i=0;i<G_N_ELEMENTS(pending);i++)pending[i].fd=-1;
     fprintf(stderr,"INFO: resident BLE service listening on %s (%s mode, %s handles); idle, no advertisement; keep this process running between bridge sessions\n",
-            address.sun_path,s.directed?"multi-device directed":"single-device",legacy_handles?"legacy":"standard");
+            address.sun_path,s.directed?"multi-device directed BLE-only":(s.ble_only?"single-device BLE-only":"single-device"),legacy_handles?"legacy":"standard");
     result=0;
     while(!*stop && !s.shutdown) {
         struct pollfd supervisor={.fd=supervisor_fd};
         if (supervisor_fd>=0 && poll(&supervisor,1,0)>0) {result=1;break;}
         struct pollfd startup={.fd=STDIN_FILENO,.events=POLLIN};
-        if (watch_startup && !multi.ever_attached && poll(&startup,1,0)>0) break;
+        if (watch_startup && !(s.directed ? multi.ever_attached : s.ever_attached) && poll(&startup,1,0)>0) break;
         if(s.hid && !otg_ble_hid_ops()->poll(s.hid)){result=1;break;}
         if (s.directed) multi_tick(&s);
         if(s.client>=0) {
@@ -424,7 +439,10 @@ static int service_run(const char *adapter,bool legacy_handles,const char *insta
         for (size_t i=0;i<G_N_ELEMENTS(multi.client);i++)
             if (multi.client[i].fd>=0) multi_drop(&s,&multi.client[i],false);
         if (!s.clean) result=1;
-    } else drop_client(&s);
+    } else {
+        drop_client(&s);
+        if (s.ble_only && !s.clean) result=1;
+    }
     for(size_t i=0;i<G_N_ELEMENTS(pending);i++)if(pending[i].fd>=0)close(pending[i].fd);
     if(s.hid) {
         fprintf(stderr,"WARN: resident BLE service stopping; unregistering GATT loses CCC continuity\n");
@@ -438,7 +456,13 @@ out:
 }
 
 int otg_ble_service_run(const char *adapter,bool legacy_handles,volatile sig_atomic_t *stop)
-{ return service_run(adapter,legacy_handles,NULL,-1,false,stop); }
+{
+    int supervisor_fd = otg_ble_supervisor_fd();
+    bool watch_startup = supervisor_fd >= 0 && getenv("OTG_BLE_GUI_STARTUP") != NULL;
+    int result = service_run(adapter,legacy_handles,NULL,supervisor_fd,watch_startup,stop);
+    if (supervisor_fd >= 0) close(supervisor_fd);
+    return result;
+}
 
 int otg_ble_multi_service_run(const char *adapter,bool legacy_handles,const char *instance,
                               int supervisor_fd,bool watch_startup,volatile sig_atomic_t *stop)
@@ -492,6 +516,9 @@ static bool request(int fd,uint16_t operation,uint16_t id,const void *data,
     if (operation == GET_IDENTITY || operation == GET_IDENTITY_WITH_NAME) {
         const uint16_t max_size = operation == GET_IDENTITY ? 17 : 17 + BLE_NAME_MAX_BYTES;
         return reply->operation == REPLY && !reply->id && reply->size >= 17 && reply->size <= max_size;
+    }
+    if (operation == STATUS_TIMING) {
+        return reply->operation == REPLY && !reply->id && reply->size == 8;
     }
     return valid_reply(reply);
 }
@@ -783,6 +810,13 @@ int otg_ble_service_status(const char *adapter)
         for (unsigned i = 2; i < reply.size; i += 17)
             printf("%s\"%.17s\"", i == 2 ? "" : ",", (const char *)reply.data + i);
         printf("]");
+    }
+    struct message timing={0};
+    if (query_service(adapter,STATUS_TIMING,0,&timing) && timing.size==8) {
+        uint32_t interval_us=0;
+        memcpy(&interval_us,timing.data+4,sizeof(interval_us));
+        printf(",\"intervalTuning\":%s",timing.data[0]?"true":"false");
+        if (interval_us>0) printf(",\"intervalUs\":%u",interval_us);
     }
     printf("}\n");
     return 0;

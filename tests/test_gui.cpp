@@ -868,14 +868,15 @@ private slots:
         options.bridge = peerPath();
         options.manageServer = false;
         options.transport = "ble";
-        options.blePrivilegeProgram = "must-not-run-pkexec";
+        options.blePrivilegeProgram = peerPath();
         options.blePeer = "AA:BB:CC:DD:EE:01";
         options.phone = "android1";
         options.preferDirectedBle = true;
-        bool confirmed = false;
-        options.confirmSharedBleService = [&confirmed](const QString &) {
-            confirmed = true;
-            return false;
+        QStringList confirmed;
+        bool allowConfirm = false;
+        options.confirmSharedBleService = [&confirmed, &allowConfirm](const QString &adapter) {
+            confirmed << adapter;
+            return allowConfirm;
         };
         ConnectionManager manager;
         QStringList logs;
@@ -884,14 +885,28 @@ private slots:
         });
         manager.addDevice("one");
         manager.addDevice("two");
+
+        // Cancelling BLE-only isolation stops cleanly without starting the service.
+        QVERIFY(manager.start("one", options));
+        QTRY_COMPARE(manager.state("one"), Session::State::Idle);
+        QVERIFY(manager.hasFailure("one"));
+        QCOMPARE(manager.status("one"), qtTrId("otg.ble.shared_service_cancelled"));
+        QCOMPARE(confirmed, QStringList{"hci0"});
+        QVERIFY(!QFile::exists(marker));
+
+        // Accepting starts single-device BLE-only isolation with interval tuning.
+        allowConfirm = true;
+        confirmed.clear();
+        logs.clear();
         QVERIFY(manager.start("one", options));
         QTRY_COMPARE(manager.state("one"), Session::State::Connected);
-        QVERIFY(!confirmed);
+        QCOMPARE(confirmed, QStringList{"hci0"});
         QVERIFY(QFile::exists(marker));
         QVERIFY(manager.hasSingleDeviceBle());
         QCOMPARE(manager.session("one")->bleMode(), Session::BleMode::SingleDevice);
         QVERIFY(logs.contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
-        QVERIFY(logs.contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+        QVERIFY(logs.contains(qtTrId("otg.ble.mode_single_ble_only").arg("hci0")));
+        QVERIFY(!logs.contains(qtTrId("otg.ble.tuning_inactive").arg("hci0")));
 
         // A second simultaneous BLE phone requires a verified multi-device BlueZ instance.
         auto second = options;
@@ -902,16 +917,19 @@ private slots:
         QVERIFY(manager.hasFailure("two"));
         QCOMPARE(manager.status("two"), qtTrId("otg.ble.verify_directed"));
         QCOMPARE(manager.state("one"), Session::State::Connected);
+        QCOMPARE(confirmed, QStringList{"hci0"});
 
-        // Reconnecting after disconnect reuses the idle single-device service and logs its mode.
+        // Reusing an existing unprivileged single-device service logs untuned mode.
         manager.stop("one");
         QTRY_COMPARE(manager.state("one"), Session::State::Idle);
         QVERIFY(!manager.hasSingleDeviceBle());
+        qputenv("OTG_TEST_BLE_STATUS", "unverified-untuned");
         logs.clear();
         QVERIFY(manager.start("one", options));
         QTRY_COMPARE(manager.state("one"), Session::State::Connected);
         QVERIFY(logs.contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
         QVERIFY(logs.contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+        QVERIFY(logs.contains(qtTrId("otg.ble.tuning_inactive").arg("hci0")));
         manager.shutdown();
         QTRY_VERIFY(manager.settled());
     }

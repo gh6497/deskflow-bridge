@@ -214,7 +214,7 @@ int main(int argc, char **argv)
             return 2;
         if (mode == "unavailable" || (!bleStartMarker.isEmpty() && !QFile::exists(bleStartMarker)) ||
             (!bleStopMarker.isEmpty() && QFile::exists(bleStopMarker))) {
-            const char *verified = mode == "unverified" ? "" : "test-bus/:1.1";
+            const char *verified = (mode == "unverified" || mode == "unverified-untuned") ? "" : "test-bus/:1.1";
             output(QStringLiteral("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%1\"}\n").arg(verified).toUtf8());
             return 1;
         }
@@ -242,6 +242,14 @@ int main(int argc, char **argv)
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true,\"verifiedInstance\":\"test-bus/:1.1\"}\n");
         else if (mode == "busy")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true}\n");
+        else if (mode == "busy-untuned")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true,\"intervalTuning\":false,\"intervalUs\":45000}\n");
+        else if (mode == "busy-tuned")
+            output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true,\"intervalTuning\":true,\"intervalUs\":7500}\n");
+        else if (mode == "unverified")
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"intervalTuning\":true}\n");
+        else if (mode == "unverified-untuned")
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":false,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"intervalTuning\":false}\n");
         else if (mode == "in-use")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false}\n");
         else if (mode == "incompatible")
@@ -256,7 +264,11 @@ int main(int argc, char **argv)
         const auto mode = qEnvironmentVariable("OTG_TEST_BLE_STATUS");
         if (bleStartMarker.isEmpty()) return 2;
         if (mode == "unverified") {
-            if (args.mid(1) != QStringList{"--ble-service", "--adapter", "hci0"}) return 2;
+            if (args.mid(2) != QStringList{"--ble-service", "--adapter", "hci0", "--ble-isolate", "--gui"}) return 2;
+#ifdef Q_OS_LINUX
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (getppid() <= 1) return 2;
+#endif
             QFile marker(bleStartMarker);
             return marker.open(QIODevice::WriteOnly | QIODevice::NewOnly) ? 0 : 1;
         }

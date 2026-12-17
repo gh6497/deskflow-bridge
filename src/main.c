@@ -75,6 +75,7 @@ struct app_options {
     const char *ble_peer;
     const char *ble_win_session;
     int ble_isolate;
+    int ble_tune;
     int ble_restore;
     int ble_service;
     int ble_session;
@@ -328,6 +329,7 @@ static void usage(const char *prog)
               "      --transport MODE usb (default), uhid (ADB), or ble\n"
              "      --adapter NAME    BlueZ adapter for BLE (default hci0)\n"
               "      --ble-restore     Linux: recover saved adapter settings without Python\n"
+              "      --ble-tune        Linux: sudo/pkexec 7.5-15ms interval tuning without BLE-only isolation\n"
               "      --ble-service     Linux: resident user GATT service (keep running)\n"
               "      --ble-multi TOKEN Linux: internal shared multi-phone service\n"
              "      --ble-directed-session  Attach --ble-session by explicit peer and screen name\n"
@@ -1136,6 +1138,8 @@ int main(int argc, char **argv)
             opts.adapter_explicit = true;
         } else if (strcmp(a, "--ble-isolate") == 0) {
             opts.ble_isolate = 1;
+        } else if (strcmp(a, "--ble-tune") == 0) {
+            opts.ble_tune = 1;
         } else if (strcmp(a, "--ble-restore") == 0) {
             opts.ble_restore = 1;
         } else if (strcmp(a, "--ble-service") == 0) {
@@ -1375,7 +1379,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (uhid && (opts.serial || opts.adapter_explicit || opts.ble_peer || opts.ble_service || opts.ble_session ||
-                 opts.ble_isolate || opts.ble_restore || opts.ble_status || opts.ble_stop_service)) {
+                 opts.ble_isolate || opts.ble_tune || opts.ble_restore || opts.ble_status || opts.ble_stop_service)) {
         fprintf(stderr, "ERROR: UHID requires --adb-serial; USB/BLE options cannot be combined with it\n");
         return 2;
     }
@@ -1457,7 +1461,7 @@ int main(int argc, char **argv)
     if(strcmp(opts.transport,"usb") && strcmp(opts.transport,"ble") && !uhid) {
         fprintf(stderr,"ERROR: invalid transport (use usb, uhid or ble)\n");return 2;
     }
-    if(!strcmp(opts.transport,"ble") || opts.ble_service || opts.ble_session || opts.ble_status || opts.ble_stop_service || opts.ble_restore) {
+    if(!strcmp(opts.transport,"ble") || opts.ble_service || opts.ble_session || opts.ble_status || opts.ble_stop_service || opts.ble_restore || opts.ble_tune) {
         char *end=NULL;
         unsigned long index=strncmp(opts.adapter,"hci",3) ? UINT16_MAX : strtoul(opts.adapter+3,&end,10);
         if(!end || end==opts.adapter+3 || *end || opts.adapter[3]<'0' || opts.adapter[3]>'9' || index>=UINT16_MAX) {
@@ -1489,9 +1493,9 @@ int main(int argc, char **argv)
     if (opts.ble_multi_instance || opts.ble_directed_session) {
 #ifdef OTG_HAVE_BLE
         if ((opts.ble_multi_instance && (!opts.ble_service || (g_gui && !opts.ble_isolate) || opts.ble_session || opts.ble_restore ||
-             opts.ble_status || opts.ble_stop_service || opts.serial || opts.adb_serial || opts.ble_peer ||
+             opts.ble_tune || opts.ble_status || opts.ble_stop_service || opts.serial || opts.adb_serial || opts.ble_peer ||
              !otg_ble_instance_matches(opts.ble_multi_instance))) ||
-            (opts.ble_directed_session && (!opts.ble_session || (!opts.ble_peer && !(g_gui && g_ble_auto)) || opts.ble_isolate))) {
+            (opts.ble_directed_session && (!opts.ble_session || (!opts.ble_peer && !(g_gui && g_ble_auto)) || opts.ble_isolate || opts.ble_tune))) {
             fprintf(stderr,"ERROR: multi service needs a verified running bluetoothd token; directed sessions need an explicit peer or GUI discovery, and service-level isolation\n");return 2;
         }
         if (opts.ble_multi_instance) {
@@ -1536,7 +1540,7 @@ int main(int argc, char **argv)
 #endif
 #ifdef OTG_HAVE_BLE_WIN
     if (!strcmp(opts.transport, "ble") && !opts.ble_service && !opts.ble_status && !opts.ble_stop_service && !opts.ble_restore &&
-        (opts.ble_session || opts.ble_isolate || opts.serial || (opts.adb_serial && !(opts.audio || opts.clipboard || opts.unlock_adb_gate)) ||
+        (opts.ble_session || opts.ble_isolate || opts.ble_tune || opts.serial || (opts.adb_serial && !(opts.audio || opts.clipboard || opts.unlock_adb_gate)) ||
          opts.adapter_explicit)) {
         fprintf(stderr, "ERROR: Windows BLE requires the default adapter and supports neither Linux service/isolation options nor a USB serial\n");
         return 2;
@@ -1565,7 +1569,7 @@ int main(int argc, char **argv)
     }
 #endif
     if(opts.ble_status || opts.ble_stop_service) {
-        if((opts.ble_status && opts.ble_stop_service) || opts.ble_service || opts.ble_session || opts.ble_isolate || opts.ble_restore || g_gui || opts.serial || opts.adb_serial)return 2;
+        if((opts.ble_status && opts.ble_stop_service) || opts.ble_service || opts.ble_session || opts.ble_isolate || opts.ble_tune || opts.ble_restore || g_gui || opts.serial || opts.adb_serial)return 2;
 #ifdef OTG_HAVE_BLE
         return opts.ble_status ? otg_ble_service_status(opts.adapter) : otg_ble_service_stop(opts.adapter);
 #else
@@ -1573,14 +1577,30 @@ int main(int argc, char **argv)
 #endif
     }
     if(opts.ble_service || opts.ble_session) {
-        if((opts.ble_service && (g_gui || opts.ble_session || opts.ble_isolate || opts.ble_restore || opts.serial || opts.adb_serial)) ||
+        if((opts.ble_service && ((g_gui && !opts.ble_isolate) || opts.ble_session || opts.ble_restore || opts.serial || opts.adb_serial || (opts.ble_isolate && opts.ble_tune))) ||
            (opts.ble_session && (opts.ble_restore || strcmp(opts.transport,"ble")))) {
             fprintf(stderr,"ERROR: --ble-service is standalone; --ble-session requires --transport ble\n");return 2;
         }
 #ifdef OTG_HAVE_BLE
-        if(opts.ble_service)return otg_ble_service_run(opts.adapter,opts.ble_legacy_handles,&g_stop);
+        if(opts.ble_service) {
+            if(opts.ble_isolate)return otg_ble_supervise(argc,argv,opts.adapter,0,&g_stop);
+            if(opts.ble_tune)return otg_ble_tune(argc,argv,opts.adapter,&g_stop);
+            return otg_ble_service_run(opts.adapter,opts.ble_legacy_handles,&g_stop);
+        }
 #else
         fprintf(stderr,"ERROR: resident BLE requires BUILD_BLE=ON\n");return 2;
+#endif
+    }
+    if (opts.ble_tune) {
+        if (opts.ble_isolate || opts.ble_restore || strcmp(opts.transport, "ble")) {
+            fprintf(stderr, "ERROR: use --ble-tune with --ble-service or --transport ble (not with --ble-isolate/--ble-restore)\n");
+            return 2;
+        }
+#ifdef OTG_HAVE_BLE
+        return otg_ble_tune(argc, argv, opts.adapter, &g_stop);
+#else
+        fprintf(stderr, "ERROR: --ble-tune requires Linux with BUILD_BLE=ON (adapter %s)\n", opts.adapter);
+        return 2;
 #endif
     }
     if (opts.ble_isolate || opts.ble_restore) {
