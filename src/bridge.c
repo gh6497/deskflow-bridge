@@ -636,6 +636,21 @@ static void send_mouse_move(struct otg_bridge *b, int32_t dx, int32_t dy)
 }
 
 /*
+ * Relative-mode edge pinning. Android clamps its pointer at the screen
+ * edge but applies speed-dependent gain, so the device pointer drifts from the
+ * server's logical one. The server also stops sending DMMV once it clamps, so
+ * the move that *arrives* at an edge is the last chance to resync: overshoot
+ * past that edge by a full screen and let Android's clamp land on it.
+ */
+static int32_t edge_pin(int32_t pos, int32_t delta, int32_t size)
+{
+    if (delta == 0) return 0;
+    if (pos == 0) return -size;
+    if (pos == size - 1) return size;
+    return 0;
+}
+
+/*
  * Best-effort relative-mode warp to (tx, ty) -- the equivalent of the
  * XWarpPointer() the real deskflow client does on enter (deskflow's
  * Client::enter() calls Screen::mouseMove() to place the local cursor on the
@@ -1469,7 +1484,8 @@ void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y)
     } else {
         b->mouse_x = tx;
         b->mouse_y = ty;
-        send_mouse_move(b, dx, dy);
+        send_mouse_move(b, dx + edge_pin(tx, dx, b->screen_w),
+                        dy + edge_pin(ty, dy, b->screen_h));
     }
 }
 
