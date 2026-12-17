@@ -105,9 +105,15 @@ struct otg_ble_hid {
     uint64_t pointer_slot_ns;
     bool pointer_pending;
     int latency_fd;
+    uint64_t last_ready_note_ns;
     int hci_fd;
+    bool has_hci_event_fd;
+    int hci_event_fd;
+    bool has_peer_handle;
+    uint16_t peer_handle;
     uint16_t hci_index;
     uint64_t link_interval_ns[4096];
+    uint16_t link_latency[4096];
     bool (*read_links)(struct otg_ble_hid *, struct link_snapshot *);
     uint64_t pointer_interval_ns;
     uint8_t *report_map;
@@ -200,13 +206,15 @@ static void latency_state(struct otg_ble_hid *b, bool ready)
     if (!ready) {
         b->pointer_pending = false;
         b->pointer_interval_ns = 0;
+        b->last_ready_note_ns = 0;
     }
     if (b->latency_fd < 0) {
-        if (ready && !b->resident) {
-            fprintf(stderr, "INFO: BLE automatic interval tuning unavailable; use isolation supervisor\n");
+        if (ready) {
+            fprintf(stderr, "INFO: BLE automatic interval tuning unavailable; pointer follows phone interval (use --ble-tune or verified multi-device mode for 7.5-15ms tuning)\n");
         }
         return;
     }
+    if (ready) b->last_ready_note_ns = monotonic_ns();
     char message[96];
     int size = snprintf(message, sizeof(message), "%s:%s\n",
                          ready ? "ready" : "not-ready", b->adapter);
@@ -262,24 +270,126 @@ void otg_ble_hid_set_interval(struct otg_ble_hid *b, uint64_t us)
             us / 1000.0, b->pointer_interval_ns / 1000000.0);
 }
 
-static void latency_init(struct otg_ble_hid *b)
+static int env_latency_fd(void)
 {
-    b->latency_fd = -1;
     const char *value = getenv("OTG_BLE_LATENCY_FD");
     if (!value || !*value) {
-        return;
+        return -1;
     }
     char *end;
     long fd = strtol(value, &end, 10);
     if (*end || fd < 3 || fd > INT32_MAX) {
-        return;
+        return -1;
     }
     int type;
     socklen_t size = sizeof(type);
     if (getsockopt((int)fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 &&
         type == SOCK_DGRAM) {
-        b->latency_fd = (int)fd;
+        return (int)fd;
     }
+    return -1;
+}
+
+bool otg_ble_hid_env_has_latency_fd(void)
+{
+    return env_latency_fd() >= 0;
+}
+
+bool otg_ble_hid_tuning_active(const struct otg_ble_hid *b)
+{
+    return b && b->latency_fd >= 0;
+}
+
+static void latency_init(struct otg_ble_hid *b)
+{
+    b->latency_fd = env_latency_fd();
+}
+
+static uint16_t hci_le16(const uint8_t *p)
+{
+    return (uint16_t)(p[0] | (uint16_t)p[1] << 8);
+}
+
+static int hci_event_open(uint16_t index)
+{
+    int fd = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, 1);
+    if (fd < 0) return -1;
+    struct { sa_family_t family; uint16_t index, channel; } address = { AF_BLUETOOTH, index, 0 };
+    /* Match native HCI_FILTER ABI (including trailing padding). Read-only event
+     * observation works without CAP_NET_ADMIN for Disconn Complete and LE Meta. */
+    struct { uint32_t type_mask, event_mask[2]; uint16_t opcode; } filter = {
+        .type_mask = 1u << 4,
+        .event_mask = { 1u << 5, 1u << 30 },
+        .opcode = 0
+    };
+    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) ||
+        setsockopt(fd, 0, 2, &filter, sizeof(filter))) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static void hci_apply_peer_interval(struct otg_ble_hid *b)
+{
+    if (!b->channel_ready || !b->has_peer_handle ||
+        b->peer_handle >= G_N_ELEMENTS(b->link_interval_ns))
+        return;
+    uint64_t interval_ns = b->link_interval_ns[b->peer_handle];
+    if (!interval_ns || interval_ns == b->pointer_interval_ns)
+        return;
+    fprintf(stderr, "INFO: BLE actual interval=%.2fms latency=%u (passive monitor)\n",
+            interval_ns / 1000000.0, b->link_latency[b->peer_handle]);
+    otg_ble_hid_set_interval(b, interval_ns / 1000);
+}
+
+static void hci_event_packet(struct otg_ble_hid *b, const uint8_t *packet, size_t size)
+{
+    if (size < 3 || packet[0] != 4 || packet[2] != size - 3) return;
+    uint8_t event = packet[1];
+    const uint8_t *p = packet + 3;
+    size -= 3;
+    if (event == 5 && size == 4 && !p[0]) {
+        uint16_t handle = hci_le16(p + 1);
+        if (handle < G_N_ELEMENTS(b->link_interval_ns)) {
+            b->link_interval_ns[handle] = 0;
+            b->link_latency[handle] = 0;
+            if (b->has_peer_handle && b->peer_handle == handle)
+                b->pointer_interval_ns = 0;
+        }
+    } else if (event == 0x3e && size) {
+        uint16_t handle = UINT16_MAX, interval = 0, latency = 0;
+        if (p[0] == 1 && size == 19 && !p[1]) {
+            handle = hci_le16(p + 2);
+            interval = hci_le16(p + 12);
+            latency = hci_le16(p + 14);
+        } else if (p[0] == 10 && size == 31 && !p[1]) {
+            handle = hci_le16(p + 2);
+            interval = hci_le16(p + 24);
+            latency = hci_le16(p + 26);
+        } else if (p[0] == 3 && size == 10 && !p[1]) {
+            handle = hci_le16(p + 2);
+            interval = hci_le16(p + 4);
+            latency = hci_le16(p + 6);
+        } else {
+            return;
+        }
+        uint64_t us = (uint64_t)interval * 1250u;
+        if (handle >= G_N_ELEMENTS(b->link_interval_ns) || us < 7500 || us > 4000000)
+            return;
+        b->link_interval_ns[handle] = us * UINT64_C(1000);
+        b->link_latency[handle] = latency;
+        hci_apply_peer_interval(b);
+    }
+}
+
+static void hci_event_poll(struct otg_ble_hid *b)
+{
+    if (!b->has_hci_event_fd || b->hci_event_fd < 0) return;
+    uint8_t packet[260];
+    ssize_t size;
+    while ((size = recv(b->hci_event_fd, packet, sizeof(packet), MSG_DONTWAIT)) > 0)
+        hci_event_packet(b, packet, (size_t)size);
 }
 static const char *path_for(const struct ble_object *o)
 {
@@ -480,6 +590,13 @@ static void refresh_peer(struct otg_ble_hid *b)
     const bool unique=connected==1 && !ambiguous;
     const bool same=!b->peer_address[0] || (address && !g_ascii_strcasecmp(address,b->peer_address));
     b->peer_connected=unique && paired && same;
+    if (b->peer_connected && have_links && links.le_count == 1 && links.peripheral) {
+        b->has_peer_handle = true;
+        b->peer_handle = links.entries[0].handle;
+    } else {
+        b->has_peer_handle = false;
+        b->peer_handle = 0;
+    }
     b->peer_wait_reason=b->read_links && !have_links ? "cannot verify adapter LE links; input blocked" :
         ambiguous || connected>1 ? "multiple LE links or ambiguous device identity; input blocked" :
         !connected ? "target LE peripheral link not connected" :
@@ -990,7 +1107,12 @@ static bool poll_ble(void *ctx)
     refresh_peer(b);
     update_channel_state(b);
     latency_poll(b);
-    if (pointer_due(b, monotonic_ns())) {
+    hci_event_poll(b);
+    uint64_t now = monotonic_ns();
+    if (b->latency_fd < 0) hci_apply_peer_interval(b);
+    else if (b->channel_ready && now - b->last_ready_note_ns >= UINT64_C(100000000))
+        latency_state(b, true);
+    if (pointer_due(b, now)) {
         changed(b, b->pending_input);
     }
     return b->app_registered;
@@ -1042,6 +1164,8 @@ static bool init_mode(struct otg_ble_hid *b,const char *adapter,bool resident,bo
     if (*end || index>=UINT16_MAX) return false;
     b->hci_index=(uint16_t)index;
     b->hci_fd=socket(AF_BLUETOOTH,SOCK_RAW|SOCK_CLOEXEC,1);
+    b->hci_event_fd = b->latency_fd < 0 ? hci_event_open(b->hci_index) : -1;
+    b->has_hci_event_fd = b->hci_event_fd >= 0;
     b->read_links=read_kernel_links;
     b->adapter_path=g_strdup_printf("/org/bluez/%s",b->adapter);
     GError *error=NULL;
@@ -1142,6 +1266,7 @@ void otg_ble_hid_destroy(struct otg_ble_hid *b)
     for (unsigned i=0;i<G_N_ELEMENTS(b->routes);i++) directed_free(b->routes[i]);
     g_free(b->directed_owner);
     if (b->latency_fd>=0) close(b->latency_fd);
+    if (b->has_hci_event_fd && b->hci_event_fd>=0) close(b->hci_event_fd);
     if (b->hci_fd>=0) close(b->hci_fd);
     for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
         free(b->pending_desc[i]);
@@ -1159,4 +1284,19 @@ void otg_ble_hid_destroy(struct otg_ble_hid *b)
 const char*otg_ble_hid_adapter(const struct otg_ble_hid*b){return b?b->adapter:NULL;}
 const char *otg_ble_hid_identity(const struct otg_ble_hid *b)
 { return b && b->peer_address[0] ? b->peer_address : NULL; }
+
+uint32_t otg_ble_hid_observed_interval_us(const struct otg_ble_hid *b)
+{
+    if (!b) return 0;
+    if (b->directed_owner) {
+        uint64_t best_ns = 0;
+        for (unsigned i = 0; i < G_N_ELEMENTS(b->routes); ++i) {
+            const struct otg_ble_route *r = b->routes[i];
+            if (r && r->ready && r->pointer_interval_ns > best_ns)
+                best_ns = r->pointer_interval_ns;
+        }
+        return (uint32_t)(best_ns / 1000);
+    }
+    return b->channel_ready ? (uint32_t)(b->pointer_interval_ns / 1000) : 0;
+}
 #endif

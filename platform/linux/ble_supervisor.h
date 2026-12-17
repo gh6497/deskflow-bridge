@@ -4,4 +4,6 @@
 #include <signal.h>
 int otg_ble_supervise(int argc, char **argv, const char *adapter,
                       int restore_only, volatile sig_atomic_t *stop);
+int otg_ble_tune(int argc, char **argv, const char *adapter,
+                 volatile sig_atomic_t *stop);
 #endif

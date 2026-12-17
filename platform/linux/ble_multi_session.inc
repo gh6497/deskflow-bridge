@@ -148,6 +148,10 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
         } else multi_reply(fd,true,flags,idle);
         return false;
     }
+    if (!m->size && !m->id && m->operation==STATUS_TIMING) {
+        (void)reply_timing(s,fd);
+        return false;
+    }
     if (owner && !m->size && !m->id && m->operation==STOP_SERVICE) {
         if (multi_reply(fd,idle,0,idle) && idle) s->shutdown=true;
         return false;

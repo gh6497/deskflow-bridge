@@ -240,6 +240,32 @@ int main(void)
     g_variant_builder_add(&options,"{sv}","device",g_variant_new_object_path(b.peer_path));
     GVariant *target=g_variant_ref_sink(g_variant_builder_end(&options));
     CHECK(target_options(&b,target));g_variant_unref(target);g_free(b.peer_path);
-    puts("PASS: latest coordinates, drag, release, wheel, range and cancellation");
+    /* Passive unprivileged HCI monitoring updates pointer pacing and observed interval. */
+    int hci[2];
+    CHECK(socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0, hci) == 0);
+    struct otg_ble_hid passive = {.latency_fd = -1, .has_hci_event_fd = true, .hci_event_fd = hci[0],
+                                  .channel_ready = true, .has_peer_handle = true, .peer_handle = 2048};
+    CHECK(!otg_ble_hid_tuning_active(&passive));
+    CHECK(otg_ble_hid_observed_interval_us(&passive) == 0);
+    uint8_t conn_ev[34] = {4, 0x3e, 31, 10, 0};
+    conn_ev[5] = 0x00; conn_ev[6] = 0x08; /* handle 2048 */
+    conn_ev[7] = 1; /* peripheral */
+    conn_ev[27] = 36; conn_ev[28] = 0; /* 45ms */
+    CHECK(send(hci[1], conn_ev, sizeof(conn_ev), 0) == (ssize_t)sizeof(conn_ev));
+    hci_event_poll(&passive);
+    CHECK(otg_ble_hid_observed_interval_us(&passive) == 45000);
+    CHECK(passive.pointer_interval_ns == UINT64_C(45000000));
+    uint8_t upd_ev[] = {4, 0x3e, 10, 3, 0, 0x00, 0x08, 12, 0, 0, 0, 0xf4, 1};
+    CHECK(send(hci[1], upd_ev, sizeof(upd_ev), 0) == (ssize_t)sizeof(upd_ev));
+    hci_event_poll(&passive);
+    CHECK(otg_ble_hid_observed_interval_us(&passive) == 15000);
+    uint8_t disc_ev[] = {4, 5, 4, 0, 0x00, 0x08, 19};
+    CHECK(send(hci[1], disc_ev, sizeof(disc_ev), 0) == (ssize_t)sizeof(disc_ev));
+    hci_event_poll(&passive);
+    CHECK(otg_ble_hid_observed_interval_us(&passive) == 0);
+    close(hci[0]);
+    close(hci[1]);
+
+    puts("PASS: latest coordinates, drag, release, wheel, range, passive HCI interval and cancellation");
     return 0;
 }

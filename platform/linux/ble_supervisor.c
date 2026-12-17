@@ -281,10 +281,11 @@ int otg_ble_supervise(int argc,char **argv,const char *adapter,
     bool saved=false;uint32_t original=0;char *original_alias=NULL;
     struct otg_ble_link *link=NULL;int ipc[2]={-1,-1};
     int service_guard[2]={-1,-1};
-    bool resident_session=false,shared_service=false;
+    bool resident_session=false,shared_service=false,multi_service=false;
     bool gui=false;
     for(int i=1;i<argc;i++)if(!strcmp(argv[i],"--ble-session"))resident_session=true;
     for(int i=1;i<argc;i++)if(!strcmp(argv[i],"--ble-service"))shared_service=true;
+    for(int i=1;i<argc;i++)if(!strcmp(argv[i],"--ble-multi"))multi_service=true;
     for(int i=1;i<argc;i++)if(!strcmp(argv[i],"--gui"))gui=true;
     struct stat lock_stat;
     if (lock<0 || fstat(lock,&lock_stat) || lock_stat.st_uid!=0 ||
@@ -358,7 +359,7 @@ int otg_ble_supervise(int argc,char **argv,const char *adapter,
         if (gui) g_subprocess_launcher_setenv(launcher,"OTG_BLE_GUI_STARTUP","1",TRUE);
     }
     if(socketpair(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0,ipc)==0)
-        link=otg_ble_link_open(c.index,ipc[0],shared_service);
+        link=otg_ble_link_open(c.index,ipc[0],multi_service);
     if(link) {
         g_subprocess_launcher_take_fd(launcher,ipc[1],3);ipc[1]=-1;
         g_subprocess_launcher_setenv(launcher,"OTG_BLE_LATENCY_FD","3",TRUE);
@@ -428,6 +429,95 @@ out:
     if (lock>=0) close(lock);
     g_free(username);g_free(state);g_free(lock_path);g_free(object_path);
     g_free(c.alias);g_free(original_alias);
+    return result;
+}
+
+int otg_ble_tune(int argc,char **argv,const char *adapter,volatile sig_atomic_t *stop)
+{
+    uint16_t index=0;
+    if (!parse_index(adapter,&index)) {fprintf(stderr,"ERROR: invalid adapter\n");return 2;}
+    if (geteuid()!=0) {
+        fprintf(stderr,"ERROR: --ble-tune requires sudo or pkexec for HCI interval tuning on %s\n",adapter);
+        return 2;
+    }
+    const char *uid_string=getenv("SUDO_UID"); char *end=NULL;
+    if(!uid_string)uid_string=getenv("PKEXEC_UID");
+    unsigned long uid=uid_string ? strtoul(uid_string,&end,10) : 0;
+    struct passwd *user=uid_string && end && !*end && uid>0 && uid<=UINT32_MAX ? getpwuid((uid_t)uid) : NULL;
+    if (!user) {fprintf(stderr,"ERROR: run via sudo or pkexec from an ordinary user account\n");return 2;}
+    char *username=g_strdup(user->pw_name);
+    char *lock_path=g_strdup_printf("/run/deskflow-bridge-ble-%s.lock",adapter);
+    int lock=open(lock_path,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
+    GSubprocess *child=NULL;int result=1;
+    struct otg_ble_link *link=NULL;int ipc[2]={-1,-1};
+    bool resident_session=false,resident_service=false;
+    for(int i=1;i<argc;i++) {
+        if(!strcmp(argv[i],"--ble-session"))resident_session=true;
+        else if(!strcmp(argv[i],"--ble-service"))resident_service=true;
+    }
+    struct stat lock_stat;
+    if (lock<0 || fstat(lock,&lock_stat) || lock_stat.st_uid!=0 ||
+        !S_ISREG(lock_stat.st_mode) || flock(lock,LOCK_EX|LOCK_NB)) {
+        fprintf(stderr,"ERROR: another BLE supervisor owns %s or lock is unsafe\n",adapter);goto out;
+    }
+    if(resident_session && !otg_ble_service_single_idle((uid_t)uid,adapter)) {
+        fprintf(stderr,"ERROR: start an idle single-device --ble-service as the sudo caller before --ble-tune\n");goto out;
+    }
+    if (resident_service) {
+        char *socket_path=g_strdup_printf("/run/user/%lu/deskflow-bridge/ble-%s.sock",uid,adapter);
+        struct stat st;
+        bool free_adapter=lstat(socket_path,&st)<0 && errno==ENOENT;
+        g_free(socket_path);
+        if (!free_adapter) {fprintf(stderr,"ERROR: stop the existing resident service before starting --ble-service --ble-tune\n");goto out;}
+    }
+    if (*stop) {result=0;goto out;}
+    char executable[4096];ssize_t length=readlink("/proc/self/exe",executable,sizeof(executable)-1);
+    if (length<0 || length==(ssize_t)sizeof(executable)-1) goto out;
+    executable[length]=0;
+    char **args=g_new0(char *,argc+6);int n=0;
+    args[n++]="/usr/sbin/runuser";args[n++]="-u";args[n++]=username;args[n++]="--";args[n++]=executable;
+    for (int i=1;i<argc;++i)
+        if (strcmp(argv[i],"--ble-tune")) args[n++]=argv[i];
+    GSubprocessLauncher *launcher=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_INHERIT);
+    g_subprocess_launcher_unsetenv(launcher,"OTG_BLE_LATENCY_FD");
+    g_subprocess_launcher_unsetenv(launcher,"OTG_BLE_SUPERVISOR_FD");
+    g_subprocess_launcher_unsetenv(launcher,"OTG_BLE_GUI_STARTUP");
+    if(socketpair(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0,ipc)==0)
+        link=otg_ble_link_open(index,ipc[0],false);
+    if(link) {
+        g_subprocess_launcher_take_fd(launcher,ipc[1],3);ipc[1]=-1;
+        g_subprocess_launcher_setenv(launcher,"OTG_BLE_LATENCY_FD","3",TRUE);
+        fprintf(stderr,"INFO: BLE interval tuning supervisor active on %s (classic Bluetooth kept; no BLE-only isolation)\n",adapter);
+    } else fprintf(stderr,"WARN: native BLE timing monitor unavailable; keeping normal input channel\n");
+    GError *error=NULL;
+    child=g_subprocess_launcher_spawnv(launcher,(const char *const *)args,&error);
+    g_object_unref(launcher);g_free(args);
+    if (!child) {fprintf(stderr,"ERROR: launch bridge: %s\n",error->message);g_clear_error(&error);goto out;}
+    bool done=false;
+    g_subprocess_wait_async(child,NULL,child_finished,&done);
+    gint64 shutdown=0;
+    int stage=0;
+    while (!done) {
+        while (g_main_context_pending(NULL)) g_main_context_iteration(NULL,FALSE);
+        otg_ble_link_poll(link);
+        if (*stop && !stage) {
+            g_subprocess_send_signal(child,SIGINT);stage=1;
+            shutdown=g_get_monotonic_time()+5000000;
+        } else if (stage && !done && g_get_monotonic_time()>=shutdown) {
+            if (stage==1) g_subprocess_send_signal(child,SIGTERM);
+            else g_subprocess_force_exit(child);
+            stage++;shutdown=g_get_monotonic_time()+3000000;
+        }
+        if (!done) g_usleep(10000);
+    }
+    result=g_subprocess_get_if_exited(child) ? g_subprocess_get_exit_status(child) : 1;
+out:
+    otg_ble_link_close(link);
+    if(ipc[0]>=0)close(ipc[0]);
+    if(ipc[1]>=0)close(ipc[1]);
+    if (child) g_object_unref(child);
+    if (lock>=0) close(lock);
+    g_free(username);g_free(lock_path);
     return result;
 }
 #endif

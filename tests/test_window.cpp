@@ -88,6 +88,15 @@ public:
 #endif
 protected:
     QString bridgeExecutable() const override { return testPeerPath(); }
+    QString blePrivilegeProgram() const override { return testPeerPath(); }
+    bool confirmSharedBleService(const QString &adapter) override
+    {
+        confirmedBleAdapters << adapter;
+        return true;
+    }
+public:
+    QStringList confirmedBleAdapters;
+protected:
 #ifdef OTG_GUI_HAVE_BLE_WIN
     WindowsBleDeviceIdentity bleDeviceIdentity(const QString &address) const override
     {
@@ -2020,6 +2029,17 @@ private slots:
 
         languageAction(window, "en")->trigger();
         QCOMPARE(status->text(), QStringLiteral("Running · Keyboard and mouse ready"));
+
+        qputenv("OTG_TEST_BLE_STATUS", "busy-untuned");
+        QVERIFY(QMetaObject::invokeMethod(adapter, "editingFinished"));
+        QTRY_COMPARE(status->text(), QStringLiteral("Running · Keyboard and mouse ready · 45 ms (no auto tuning)"));
+        languageAction(window, "zh_CN")->trigger();
+        QCOMPARE(status->text(), QStringLiteral("运行中 · 键鼠已就绪 · 45 ms（未启用间隔调优）"));
+        qputenv("OTG_TEST_BLE_STATUS", "busy-tuned");
+        QVERIFY(QMetaObject::invokeMethod(adapter, "editingFinished"));
+        QTRY_COMPARE(status->text(), QStringLiteral("运行中 · 键鼠已就绪 · 7.5 ms"));
+        languageAction(window, "en")->trigger();
+        QCOMPARE(status->text(), QStringLiteral("Running · Keyboard and mouse ready · 7.5 ms"));
         adapter->setText("invalid");
         QVERIFY(QMetaObject::invokeMethod(adapter, "editingFinished"));
         QTRY_COMPARE(status->text(), QStringLiteral("Invalid adapter name"));
@@ -2336,8 +2356,9 @@ private slots:
         QCOMPARE(manager->activeBleSessions(), 1);
         QVERIFY(manager->hasSingleDeviceBle());
         QVERIFY(!start->isEnabled());
+        QCOMPARE(window.confirmedBleAdapters, QStringList{"hci0"});
         QVERIFY(log->toPlainText().contains(qtTrId("otg.ble.fallback_single_service").arg("hci0")));
-        QVERIFY(log->toPlainText().contains(qtTrId("otg.ble.mode_single").arg("hci0")));
+        QVERIFY(log->toPlainText().contains(qtTrId("otg.ble.mode_single_ble_only").arg("hci0")));
         window.findChild<QAction *>("trayQuit")->trigger();
         QTRY_VERIFY(manager->settled());
     }

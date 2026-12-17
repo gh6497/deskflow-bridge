@@ -463,17 +463,19 @@ void Session::prepareBle(bool started, int attempts)
                 fail("otg.ble.touch_service_required");
                 return;
             }
-            if (m_directedBle && !m_bleLaunch) {
+            if (!m_bleLaunch) {
                 auto pending = m_bleStartup->pending.lock();
                 if (pending && pending->adapter == m_options.adapter) m_bleLaunch = std::move(pending);
             }
             if (m_directedBle) {
                 emit log(qtTrId("otg.ble.mode_multi").arg(m_options.adapter));
             } else {
-                if (!started && m_options.preferDirectedBle && token.isEmpty())
+                if (!started && m_options.preferDirectedBle && token.isEmpty() && !m_bleLaunch)
                     emit log(qtTrId("otg.ble.fallback_single_service").arg(m_options.adapter));
-                emit log(qtTrId("otg.ble.mode_single").arg(m_options.adapter));
+                emit log(qtTrId(status.value("bleOnly").toBool() ? "otg.ble.mode_single_ble_only" : "otg.ble.mode_single").arg(m_options.adapter));
             }
+            if (status.value("intervalTuning").isBool() && !status.value("intervalTuning").toBool())
+                emit log(qtTrId("otg.ble.tuning_inactive").arg(m_options.adapter));
             emit bleProviderChanged();
             if (m_options.bleDiscovery) launchBridge();
             else startConnection();
@@ -482,8 +484,11 @@ void Session::prepareBle(bool started, int attempts)
         const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         const auto logPath = QDir(dir).filePath("ble-" + m_options.adapter + ".log");
 #ifdef Q_OS_LINUX
-        const bool pendingLaunch = m_bleLaunch || !m_bleStartup->pending.expired();
-        if (startDirected && (!token.isEmpty() || pendingLaunch || m_options.requireDirectedBle)) {
+        if (startDirected) {
+            if (token.isEmpty() && m_options.requireDirectedBle) {
+                fail("otg.ble.verify_directed");
+                return;
+            }
             if (!m_bleLaunch) {
                 m_bleLaunch = m_bleStartup->pending.lock();
                 if (m_bleLaunch && m_bleLaunch->adapter != m_options.adapter) {
@@ -491,8 +496,9 @@ void Session::prepareBle(bool started, int attempts)
                     return;
                 }
                 if (!m_bleLaunch) {
-                    if (token.isEmpty()) { fail("otg.ble.verify_directed"); return; }
-                    launchDirectedBle(token, logPath);
+                    if (token.isEmpty())
+                        emit log(qtTrId("otg.ble.fallback_single_service").arg(m_options.adapter));
+                    launchIsolatedBle(token, logPath);
                     if (generation != m_generation || m_state != State::Starting) return;
                 }
             }
@@ -548,7 +554,7 @@ void Session::prepareBle(bool started, int attempts)
 }
 
 #ifdef Q_OS_LINUX
-void Session::launchDirectedBle(const QString &token, const QString &logPath)
+void Session::launchIsolatedBle(const QString &token, const QString &logPath)
 {
     auto launch = std::make_shared<SharedBleLaunch>();
     launch->adapter = m_options.adapter;
@@ -589,8 +595,9 @@ void Session::launchDirectedBle(const QString &token, const QString &logPath)
     // Keep this detached shell waiting until the privileged supervisor exits.
     service.setProgram("/bin/sh");
     QStringList args{"-c", "\"$@\"; exit $?", "deskflow-ble-launch", m_options.blePrivilegeProgram,
-                     m_options.bridge, "--ble-service", "--adapter", launch->adapter,
-                     "--ble-multi", token, "--ble-isolate", "--gui"};
+                     m_options.bridge, "--ble-service", "--adapter", launch->adapter};
+    if (!token.isEmpty()) args << "--ble-multi" << token;
+    args << "--ble-isolate" << "--gui";
     if (m_options.bleLegacyHandles) args << "--ble-legacy-handles";
     service.setArguments(args);
     service.setStandardInputFile(pipe);

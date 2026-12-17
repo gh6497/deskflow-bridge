@@ -46,6 +46,8 @@ signals:
 protected:
     virtual bool trayAvailable() const;
     virtual QString bridgeExecutable() const;
+    virtual QString blePrivilegeProgram() const { return QStringLiteral("pkexec"); }
+    virtual bool confirmSharedBleService(const QString &adapter);
 #ifdef OTG_GUI_HAVE_BLE_WIN
     virtual WindowsBleDeviceIdentity bleDeviceIdentity(const QString &address) const;
 #endif
@@ -80,10 +82,12 @@ private:
     void setReadyBlePeers(QSet<QString> peers);
     bool bleAwaitingDeskflow(const QString &id) const;
     QString deviceStatus(const QString &id) const;
-    bool confirmSharedBleService(const QString &adapter);
     void stopBleService();
     void finishBleServiceStop();
     void updateBleServiceControls(bool sharedIdle);
+    void setBleServiceStatus(const char *id, quint32 intervalUs = 0,
+                             bool tuningKnown = false, bool tuningActive = false);
+    void updateBleServiceStatusText();
     void updateBleProgress();
     bool canStartBleDiscovery() const;
     void saveSettings();
@@ -191,6 +195,10 @@ private:
     QPushButton *m_stopBleService = nullptr;
     QPushButton *m_startBleService = nullptr;
     QLabel *m_bleServiceStatus = nullptr;
+    QByteArray m_bleServiceStatusId;
+    quint32 m_bleServiceIntervalUs = 0;
+    bool m_bleServiceTuningKnown = false;
+    bool m_bleServiceTuningActive = false;
     QLabel *m_bleProgress = nullptr;
     QTimer *m_bleStatusTimer = nullptr;
     quint64 m_bleStatusGeneration = 0;
