@@ -215,6 +215,58 @@ Enable **Automatically connect this device when USB is inserted** (off by defaul
 
 After a manual disconnect or failed connection, click **Connect** to retry immediately or unplug and reinsert the cable. Quitting the app stops detection; wireless ADB is not monitored by this option.
 
+### Recover the Windows CLI after USB removal or sleep
+
+This section applies to the command-line `--transport uhid` path. The CLI owns one ADB/scrcpy control channel for the UHID session. If Windows removes the USB device, the channel closes and the bridge ends the input session so Deskflow returns the pointer to the computer. A short sleep may leave the process working. A long sleep can leave the ADB channel unusable, which requires starting the full command again. The CLI has no device-wait or automatic UHID rebuild mode.
+
+The GUI's USB auto-connect setting supervises GUI sessions. It does not supervise a separately started CLI process. ADB server recovery or a new reverse forward also cannot revive the old UHID session.
+
+For unattended CLI use, keep every option in one launcher. The launcher below waits for the fixed ADB target, starts the bridge with the same dimensions and mouse mode each time, and waits for the target again after the bridge exits. Put the launcher beside `deskflow-bridge.exe`, `adb.exe` and the matching `scrcpy-server` file, then replace only the ADB serial and any server/TLS options that belong to your working command.
+
+```bat
+@echo off
+setlocal
+set "ROOT=%~dp0"
+set "ADB=%ROOT%adb.exe"
+set "ADB_SERIAL=REPLACE_WITH_USB_ADB_SERIAL"
+
+:wait_for_phone
+"%ADB%" -s "%ADB_SERIAL%" wait-for-usb-device >nul 2>&1
+if errorlevel 1 (
+    timeout /t 5 /nobreak >nul
+    goto wait_for_phone
+)
+
+"%ROOT%deskflow-bridge.exe" ^
+  --transport uhid ^
+  --adb-serial "%ADB_SERIAL%" ^
+  --scrcpy-server "%ROOT%scrcpy-server" ^
+  --scrcpy-version 5.0.1 ^
+  --host 127.0.0.1 --port 24800 --name android ^
+  --width 1080 --height 1920 --mouse-mode absolute ^
+  >> "%ROOT%bridge-cli.log" 2>&1
+
+timeout /t 5 /nobreak >nul
+goto wait_for_phone
+```
+
+Keep the same `--tls`, fingerprint, button and other options you use when starting the CLI by hand. Stop the scheduled task when you want to stop the launcher. The loop is intentionally attached to the task, so the task can own one long-running instance.
+
+Create one task in **Task Scheduler** with these settings:
+
+1. On **General**, select the logged-in user, choose **Run only when user is logged on**, and keep **Run with least privileges**. The ADB authorization belongs to this user.
+2. On **Actions**, run `C:\Windows\System32\cmd.exe` with arguments `/c ""%LOCALAPPDATA%\DeskflowBridge\bridge-launcher.cmd""`. Set **Start in** to the directory containing the launcher. Adjust that example path to the directory you use.
+3. Add an **At log on** trigger with a short delay, such as 20 seconds.
+4. Add an **On an event** trigger for **System → Kernel-Power → Event ID 507**, with a delay such as 10 seconds. This is the resume event observed in the report.
+5. Add an **On an event** trigger for **Microsoft-Windows-Kernel-PnP/Device Management → Kernel-PnP → Event ID 1010**, with a delay such as 3 seconds. Filter the custom event query by the phone's `DeviceInstanceId`. This channel records surprise removal on Windows 11. It is separate from **Kernel-PnP/Configuration**.
+6. In **Settings**, set **If the task is already running** to **Do not start a new instance** and allow the task to be run on demand.
+
+The launcher loop handles a later USB insertion because it waits for the selected ADB target. Event 1010 records removal and Windows does not provide a matching arrival event in the default logs. The event triggers help when the task or bridge has already ended. If an old process remains alive with a stale channel, end that task instance before running it again.
+
+Do not set a three-minute execution limit for this foreground launcher. The bridge is expected to run for as long as the task is active. A short limit would terminate a healthy session.
+
+The event details in this issue come from one Windows 11 setup. Event availability and provider details can vary by Windows build and device driver. Check **Event Viewer** before adding a trigger, and keep the device-instance filter specific so removal of unrelated USB devices does not restart the bridge.
+
 <a id="extras"></a>
 
 ## 8. Enable optional features

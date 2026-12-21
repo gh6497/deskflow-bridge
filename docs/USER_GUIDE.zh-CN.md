@@ -215,6 +215,58 @@ Linux 需要 USB 访问权限，设置方法见 [Linux USB 权限说明](../READ
 
 手动断开或连接失败后，可以点「连接」立即重试，也可以重新拔插数据线。退出程序后停止检测；此开关不监测无线 ADB。
 
+### Windows CLI 在拔 USB 或休眠后恢复
+
+本节适用于命令行的 `--transport uhid` 路径。CLI 为 UHID 会话维护一条 ADB/scrcpy 控制通道。Windows 移除 USB 设备后，这条通道会关闭，桥接程序会结束输入会话，让 Deskflow 将鼠标返回电脑。短时间休眠可能不会影响进程；长时间休眠可能使 ADB 通道失效，此时需要再次启动完整命令。CLI 没有等待设备或自动重建 UHID 会话的模式。
+
+GUI 的 USB 自动连接只管理 GUI 会话，单独启动的 CLI 进程不由它监管。ADB server 恢复或新的 reverse forward 建立后，原来的 UHID 会话仍不能继续使用。
+
+如果需要无人值守地运行 CLI，请把所有选项放进一个 launcher。下面的 launcher 会等待固定的 ADB 目标，每次用相同的尺寸和鼠标模式启动桥接，桥接退出后再次等待目标。将它与 `deskflow-bridge.exe`、`adb.exe` 和匹配的 `scrcpy-server` 放在一起，然后只替换 ADB 序列号以及现有命令中需要的服务端或 TLS 选项。
+
+```bat
+@echo off
+setlocal
+set "ROOT=%~dp0"
+set "ADB=%ROOT%adb.exe"
+set "ADB_SERIAL=REPLACE_WITH_USB_ADB_SERIAL"
+
+:wait_for_phone
+"%ADB%" -s "%ADB_SERIAL%" wait-for-usb-device >nul 2>&1
+if errorlevel 1 (
+    timeout /t 5 /nobreak >nul
+    goto wait_for_phone
+)
+
+"%ROOT%deskflow-bridge.exe" ^
+  --transport uhid ^
+  --adb-serial "%ADB_SERIAL%" ^
+  --scrcpy-server "%ROOT%scrcpy-server" ^
+  --scrcpy-version 5.0.1 ^
+  --host 127.0.0.1 --port 24800 --name android ^
+  --width 1080 --height 1920 --mouse-mode absolute ^
+  >> "%ROOT%bridge-cli.log" 2>&1
+
+timeout /t 5 /nobreak >nul
+goto wait_for_phone
+```
+
+保留手动启动 CLI 时使用的 `--tls`、指纹、按键和其他选项。需要停止 launcher 时，请停止计划任务。这个循环故意保持在计划任务中运行，让任务始终只拥有一个前台实例。
+
+在 **任务计划程序** 中创建一个任务，并按下面设置：
+
+1. 在 **常规** 中选择当前登录用户，选择 **仅在用户登录时运行**，保留 **使用最低权限运行**。ADB 授权属于该用户。
+2. 在 **操作** 中运行 `C:\Windows\System32\cmd.exe`，参数填写 `/c ""%LOCALAPPDATA%\DeskflowBridge\bridge-launcher.cmd""`。将 **起始于** 设置为 launcher 所在目录，再按实际目录调整示例路径。
+3. 添加一个 **登录时** 触发器，并设置约 20 秒的延迟。
+4. 添加一个 **发生事件时** 触发器，日志选择 **System**，源选择 **Kernel-Power**，事件 ID 填 `507`，延迟可设为约 10 秒。这是 issue 报告中观察到的恢复事件。
+5. 再添加一个 **发生事件时** 触发器，日志选择 `Microsoft-Windows-Kernel-PnP/Device Management`，源选择 **Kernel-PnP**，事件 ID 填 `1010`，延迟可设为约 3 秒。在自定义事件查询中按手机的 `DeviceInstanceId` 过滤。Windows 11 的这个日志通道记录意外移除，和 **Kernel-PnP/Configuration** 是两处不同的日志。
+6. 在 **设置** 中将 **如果任务已在运行** 设为 **不启动新实例**，并允许按需运行任务。
+
+launcher 循环会等待指定的 ADB 目标，因此后续重新插入 USB 后可以继续。事件 1010 记录的是移除，Windows 默认日志中没有对应的 USB 到达事件。事件触发器用于任务或桥接已经结束的情况。如果旧进程仍在运行但控制通道已经失效，请先结束该任务实例，再手动运行任务。
+
+对于这个前台 launcher，不要设置三分钟的任务执行上限。桥接程序应当在任务运行期间持续工作，较短的上限会终止正常会话。
+
+issue 中的事件信息来自一套 Windows 11 环境。不同 Windows 版本和设备驱动可能提供不同的事件和源。添加触发器前请在 **事件查看器** 中核对实际记录，并使用具体的设备实例过滤，避免其他 USB 设备移除时重启桥接。
+
 <a id="extras"></a>
 
 ## 8. 按需开启附加功能
