@@ -424,7 +424,6 @@ void Session::prepareBle(bool started, int attempts)
         if (generation != m_generation || m_state != State::Starting) return;
         const auto status = QJsonDocument::fromJson(output.toUtf8()).object();
         const auto token = status.value("verifiedInstance").toString();
-        const bool startDirected = m_options.preferDirectedBle || m_options.requireDirectedBle;
         if (ok && status.value("version").toInt() == 2 && status.value("available").toBool()) {
             m_directedBle = status.value("directed").toBool();
             m_bleMode = m_directedBle ? BleMode::MultiDevice : BleMode::SingleDevice;
@@ -484,6 +483,7 @@ void Session::prepareBle(bool started, int attempts)
         const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         const auto logPath = QDir(dir).filePath("ble-" + m_options.adapter + ".log");
 #ifdef Q_OS_LINUX
+        const bool startDirected = m_options.preferDirectedBle || m_options.requireDirectedBle;
         if (startDirected) {
             if (token.isEmpty() && m_options.requireDirectedBle) {
                 fail("otg.ble.verify_directed");
