@@ -6,7 +6,7 @@ struct directed_client {
     char screen[256];
     struct otg_ble_route *route;
     uint64_t generation;
-    struct message descriptors[BLE_INPUT_COUNT];
+    struct message descriptors[BLE_BRIDGE_INPUT_COUNT];
     bool active;
 };
 
@@ -46,16 +46,16 @@ static void multi_drop(struct service *s,struct directed_client *c,bool ack)
 static bool multi_register(struct service *s,struct directed_client *c,const struct message *m)
 {
     int input=ble_input_index(m->id);
-    if (c->active || m->size<6 || input<0) {
+    if (c->active || m->size<6 || input<0 || input>=BLE_BRIDGE_INPUT_COUNT) {
         fprintf(stderr,"WARN: directed BLE rejected report descriptor id=%u size=%u active=%d\n",
                 m->id,m->size,c->active);
         return false;
     }
     c->descriptors[input]=*m;
-    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) if (!c->descriptors[i].size) return true;
+    for (unsigned i=0;i<BLE_BRIDGE_INPUT_COUNT;i++) if (!c->descriptors[i].size) return true;
     /* A paired phone may have reconnected before RegisterApplication returns. */
     if (!c->route) otg_ble_route_enable_discovery(s->hid,true);
-    for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+    for (unsigned i=0;i<BLE_BRIDGE_INPUT_COUNT;i++) {
         const struct message *desc=&c->descriptors[i];
         if (!otg_ble_hid_ops()->register_report(s->hid,desc->id,desc->data,desc->size)) {
             fprintf(stderr,"ERROR: directed BLE GATT report registration failed id=%u\n",desc->id);
@@ -63,7 +63,7 @@ static bool multi_register(struct service *s,struct directed_client *c,const str
         }
     }
     c->active=otg_ble_hid_set_session(s->hid,true);
-    fprintf(stderr,"INFO: directed BLE client %s registered keyboard, pointer and touchscreen, session=%s\n",
+    fprintf(stderr,"INFO: directed BLE client %s registered keyboard, pointer, touchscreen and wheel, session=%s\n",
             c->screen,c->active?"active":"failed");
     return c->active;
 }
@@ -115,10 +115,12 @@ static void multi_tick(struct service *s)
         uint8_t flags = ready ? STATUS_READY : 0;
         if (m.operation==POLL_DIRECTED_SESSION && !ready && c->active) {
             const unsigned progress = otg_ble_route_progress(s->hid,c->route);
-            /* Bits 1..4 are unused in poll replies (layout flags only apply to STATUS). */
-            flags |= (uint8_t)(progress << 1);
-            if (progress && (progress & OTG_BLE_ALL_SUBSCRIPTIONS) != OTG_BLE_ALL_SUBSCRIPTIONS)
-                flags |= STATUS_WAITING_FOR_SUBSCRIPTIONS;
+            if (progress & OTG_BLE_SUBSCRIPTIONS_KNOWN) {
+                flags |= STATUS_POLL_PROGRESS_KNOWN |
+                    (uint8_t)((progress & OTG_BLE_ALL_SUBSCRIPTIONS) << 1);
+                if ((progress & OTG_BLE_ALL_SUBSCRIPTIONS) != OTG_BLE_ALL_SUBSCRIPTIONS)
+                    flags |= STATUS_WAITING_FOR_SUBSCRIPTIONS;
+            }
         }
         if (!multi_reply(c->fd,ok,flags,false) || !ok) multi_drop(s,c,false);
         discovering|=c->active && !c->route;
@@ -131,9 +133,11 @@ static bool multi_request(struct service *s,int fd,bool owner,const struct messa
     struct directed_service *multi=s->directed;
     bool idle=!multi_count(multi) && s->clean;
     const bool ready_peers=owner && m->operation==STATUS_WITH_LAYOUT &&
-        (m->id==(TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS) || m->id==(POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS));
+        (m->id==(TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS) ||
+         m->id==(STYLUS_LAYOUT_FLAGS | STATUS_READY_PEERS) ||
+         m->id==(POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS));
     if (!m->size && ((m->operation==STATUS && !m->id) ||
-        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT || m->id==POINTER_LAYOUT_FLAGS || ready_peers)))) {
+        (m->operation==STATUS_WITH_LAYOUT && (m->id==0 || m->id==TOUCH_HOVER_LAYOUT || m->id==STYLUS_LAYOUT_FLAGS || m->id==POINTER_LAYOUT_FLAGS || ready_peers)))) {
         uint8_t flags=m->operation==STATUS_WITH_LAYOUT ? STATUS_DIRECTED | STATUS_BLE_ONLY | STATUS_DISCOVERY | STATUS_TOUCH |
             (s->legacy_handles?STATUS_LEGACY_HANDLES:0) : 0;
         for (unsigned i=0;i<G_N_ELEMENTS(multi->client);i++) {

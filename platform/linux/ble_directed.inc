@@ -165,7 +165,8 @@ bool otg_ble_route_ready(const struct otg_ble_route *r, uint64_t *generation)
 
 bool otg_ble_route_waiting_for_subscriptions(const struct otg_ble_route *r)
 {
-    return r && r->paired && (r->fd[BLE_KEYBOARD]<0 || r->fd[BLE_POINTER]<0 || r->fd[BLE_TOUCH]<0);
+    return r && r->paired &&
+        (r->fd[BLE_KEYBOARD]<0 || r->fd[BLE_POINTER]<0 || r->fd[BLE_TOUCH]<0 || r->fd[BLE_WHEEL]<0);
 }
 
 size_t otg_ble_idle_ready_peers(const struct otg_ble_hid *b, uint8_t addresses[OTG_BLE_MAX_PHONES * 17])
@@ -211,6 +212,22 @@ static void directed_flush_motion(struct otg_ble_route *r, uint64_t now)
 void otg_ble_route_send(struct otg_ble_route *r, uint16_t id, const uint8_t *data)
 {
     if (!r->ready || !ble_valid_report(id,data,ble_report_size(id))) return;
+    if (id == AOA_HID_ID_MOUSE && ble_has_wheel(data)) {
+        uint8_t pointer[OTG_POINTER_REPORT_SIZE];
+        uint8_t wheel[OTG_WHEEL_REPORT_SIZE];
+        ble_split_wheel_report(data, pointer, wheel);
+        if (r->motion_pending) {
+            const bool flush_other = r->motion_input != BLE_POINTER;
+            r->motion_pending = false;
+            if (flush_other && !directed_write(r, r->motion_input, r->motion)) return;
+        }
+        uint64_t now = monotonic_ns();
+        if (memcmp(r->value[BLE_POINTER], pointer, sizeof(pointer)) != 0 &&
+            !directed_write(r, BLE_POINTER, pointer)) return;
+        r->pointer_slot_ns = now;
+        directed_write(r, BLE_WHEEL, wheel);
+        return;
+    }
     unsigned input=(unsigned)ble_input_index(id);
     bool motion=ble_coordinate_motion(input,r->value[input],data);
     uint64_t now=monotonic_ns();
@@ -282,7 +299,7 @@ static void directed_refresh(struct otg_ble_hid *b, struct otg_ble_route *r,
     const char *reason=!r->bound || !b->session_enabled ? "idle" :
         !path ? "waiting for a unique LE peripheral link and matching online identity" :
         !r->paired ? "waiting for this LE device to finish pairing" :
-        otg_ble_route_waiting_for_subscriptions(r) ? "waiting for fresh keyboard, pointer and touchscreen subscriptions" :
+        otg_ble_route_waiting_for_subscriptions(r) ? "waiting for fresh keyboard, pointer, touchscreen and wheel subscriptions" :
         r->suspended ? "HID suspended" : NULL;
     if (g_strcmp0(reason,r->wait_reason)) {
         fprintf(stderr,"INFO: BLE %s: %s\n",r->address,reason?reason:"ready");
@@ -290,9 +307,9 @@ static void directed_refresh(struct otg_ble_hid *b, struct otg_ble_route *r,
     }
     bool ready=!reason;
     if (ready && !r->ready) {
-        const uint8_t neutral[8]={0};
+        const uint8_t neutral[OTG_REPORT_MAX_SIZE]={0};
         r->ready=directed_write(r,BLE_KEYBOARD,neutral) && directed_write(r,BLE_POINTER,neutral) &&
-                 directed_write(r,BLE_TOUCH,neutral);
+                 directed_write(r,BLE_TOUCH,neutral) && directed_write(r,BLE_WHEEL,neutral);
     } else if (!ready && r->ready) directed_release(r);
     if (r->motion_pending) directed_flush_motion(r, monotonic_ns());
 }
@@ -406,7 +423,8 @@ static bool directed_method(struct ble_object *o,const char *name,GVariant *args
             /* A manual detach stays effective on the current subscriptions.
              * The first FD of a new set makes this phone discoverable again,
              * even if the controller reused its handle between polls. */
-            if (!r->bound && r->fd[BLE_KEYBOARD]<0 && r->fd[BLE_POINTER]<0 && r->fd[BLE_TOUCH]<0)
+            if (!r->bound && r->fd[BLE_KEYBOARD]<0 && r->fd[BLE_POINTER]<0 &&
+                r->fd[BLE_TOUCH]<0 && r->fd[BLE_WHEEL]<0)
                 r->candidate = true;
             r->fd[o->report]=pair[0];
             g_dbus_method_invocation_return_value_with_unix_fd_list(inv,g_variant_new("(hq)",0,mtu),fds);
@@ -415,7 +433,7 @@ static bool directed_method(struct ble_object *o,const char *name,GVariant *args
     } else if (!acquire && !write && o->kind!=BLE_CONTROL) {
         size_t skip=o->report==BLE_TOUCH;
         const uint8_t *value=o->kind==BLE_LEDS ? &r->leds : r->value[o->report]+skip;
-        size_t size=o->kind==BLE_LEDS ? 1 : 8-skip;
+        size_t size=o->kind==BLE_LEDS ? 1 : ble_report_size(ble_report_id(o->report))-skip;
         if (offset<=size) g_dbus_method_invocation_return_value(inv,g_variant_new("(@ay)",bytes(value+offset,size-offset)));
         else g_dbus_method_invocation_return_dbus_error(inv,"org.bluez.Error.InvalidOffset","offset exceeds value");
     } else if (write && o->kind!=BLE_REPORT) {

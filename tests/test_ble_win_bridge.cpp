@@ -30,7 +30,7 @@ struct Fake {
 static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_t size)
 {
     auto& f = *static_cast<Fake *>(ctx);
-    CHECK(f.registered < BLE_INPUT_COUNT && id == ble_report_id(f.registered++));
+    CHECK(f.registered < BLE_BRIDGE_INPUT_COUNT && id == ble_report_id(f.registered++));
     CHECK(id != 2 || (desc[1] == 0x0d && desc[3] == 1 && (desc[7] == 0x20 || desc[7] == 0x21)));
     const auto start = f.map.size();
     if (!append_descriptor(f.map, desc, size, static_cast<uint8_t>(id))) return false;
@@ -41,6 +41,7 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
         CHECK(f.map.size() >= start + sizeof(prefix));
         CHECK(!std::memcmp(f.map.data() + start, prefix, sizeof(prefix)));
     }
+    if (id == OTG_HID_ID_TOUCH && !append_wheel_descriptor(f.map)) return false;
     return true;
 }
 static bool send(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
@@ -98,7 +99,8 @@ int main()
     CHECK(f.queue.pop().bytes[2] == 4); // a down remains before a up
     CHECK(f.queue.pop().bytes[2] == 0);
     CHECK(f.queue.pop().id == OTG_HID_ID_TOUCH); // Contact maintained during wheel input.
-    CHECK(f.queue.pop().bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
+    const auto wheel = f.queue.pop();
+    CHECK(wheel.id == OTG_HID_ID_WHEEL && wheel.bytes[3] == 1 && wheel.bytes[4] == 0);
     auto up = f.queue.pop();
     CHECK(up.id == OTG_HID_ID_TOUCH && up.bytes[1] == 0 && up.bytes[7] == 0);
     CHECK(f.queue.pop().bytes[1] == 0); // buttons released before ending range
@@ -133,8 +135,7 @@ int main()
     CHECK(f.queue.pop().bytes == pen.bytes);
     otg_bridge_mouse_wheel(&bridge, 0, 120);
     const auto scroll = f.queue.pop();
-    CHECK(scroll.bytes[0] == OTG_HID_POINTER_STYLUS_IN_RANGE &&
-          scroll.bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
+    CHECK(scroll.id == OTG_HID_ID_WHEEL && scroll.bytes[3] == 1 && scroll.bytes[4] == 0);
     otg_bridge_leave(&bridge);
     CHECK(f.queue.pop().bytes[0] == 0);
     CHECK(f.queue.empty());

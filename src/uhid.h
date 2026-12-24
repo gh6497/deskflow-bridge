@@ -8,9 +8,9 @@
 /* Separate System Control device: wake-only, never Power/Sleep or text input. */
 #define OTG_UHID_ID_WAKE 3
 /* Android 17 dispatches wheel input through a standard mouse, not the
- * absolute Digitizer/Puck mapper. This UHID-only device carries zero X/Y
+ * absolute Digitizer/Puck mapper. This device carries zero X/Y
  * motion and the original vertical/horizontal wheel deltas. */
-#define OTG_UHID_ID_WHEEL 5
+#define OTG_UHID_ID_WHEEL OTG_HID_ID_WHEEL
 
 struct otg_uhid {
     struct otg_clipboard_channel *channel;

@@ -396,12 +396,12 @@ static fire_and_forget read_protocol_mode(GattReadRequestedEventArgs args,
 class Service {
     std::shared_ptr<State> s;
     GattServiceProvider provider{nullptr};
-    std::array<GattLocalCharacteristic, BLE_INPUT_COUNT> inputs{nullptr, nullptr, nullptr};
+    std::array<GattLocalCharacteristic, BLE_INPUT_COUNT> inputs{nullptr, nullptr, nullptr, nullptr};
     GattLocalCharacteristic protocol_mode{nullptr};
     GattServiceProvider battery_provider{nullptr};
     BluetoothLEDevice peer{nullptr};
     using Clients = std::array<GattSubscribedClient, BLE_INPUT_COUNT>;
-    Clients clients{nullptr, nullptr, nullptr};
+    Clients clients{nullptr, nullptr, nullptr, nullptr};
     BluetoothLEDevice::ConnectionStatusChanged_revoker connection_changed;
     Windows::Foundation::IAsyncOperation<GattClientNotificationResult> notification{nullptr};
     Clock::time_point notification_started{};
@@ -493,7 +493,7 @@ class Service {
     Clients subscribers_for(const hstring& id)
     {
         return {subscriber(inputs[BLE_KEYBOARD], id), subscriber(inputs[BLE_POINTER], id),
-                subscriber(inputs[BLE_TOUCH], id)};
+                subscriber(inputs[BLE_TOUCH], id), subscriber(inputs[BLE_WHEEL], id)};
     }
 
     static bool complete(const Clients& current)
@@ -786,6 +786,7 @@ public:
         auto control = characteristic(0x2a4c, GattCharacteristicProperties::WriteWithoutResponse);
         control.WriteRequested([state](auto const&, auto const& args) { write_value(args, state, true); });
         inputs[BLE_TOUCH] = input(OTG_HID_ID_TOUCH, BLE_TOUCH);
+        inputs[BLE_WHEEL] = input(OTG_HID_ID_WHEEL, BLE_WHEEL);
         try {
             auto battery = wait(s, GattServiceProvider::CreateAsync(uuid(0x180f)), "create battery service");
             if (battery.Error() == BluetoothError::Success) {
@@ -849,7 +850,7 @@ public:
             return;
         }
         if (suspended) return;
-        Clients current{nullptr, nullptr, nullptr};
+        Clients current{nullptr, nullptr, nullptr, nullptr};
         BluetoothLEDevice resolved{nullptr};
         if (s->router) {
             // Once selected, use this phone's verified online object. Never
@@ -875,7 +876,7 @@ public:
         }
         if (!complete(current)) {
             record_subscription_progress(current);
-            invalidate(s, "waiting for keyboard, pointer and touchscreen subscriptions from the same phone");
+            invalidate(s, "waiting for keyboard, pointer, touchscreen and wheel subscriptions from the same phone");
             return;
         }
         const auto id = current[BLE_KEYBOARD].Session().DeviceId().Id();
@@ -983,7 +984,8 @@ public:
         }
         if (current[BLE_KEYBOARD].MaxNotificationSize() < OTG_KEYBOARD_REPORT_SIZE ||
             current[BLE_POINTER].MaxNotificationSize() < OTG_POINTER_REPORT_SIZE ||
-            current[BLE_TOUCH].MaxNotificationSize() < 7)
+            current[BLE_TOUCH].MaxNotificationSize() < 7 ||
+            current[BLE_WHEEL].MaxNotificationSize() < OTG_WHEEL_REPORT_SIZE)
             throw std::runtime_error("negotiated notification size is too small for the HID report");
         bool read_name;
         {
@@ -1012,6 +1014,7 @@ public:
                 s->queue.push({1, {}, false, s->epoch});
                 s->queue.push({2, {}, false, s->epoch});
                 s->queue.push({OTG_HID_ID_TOUCH, {1}, false, s->epoch});
+                s->queue.push({OTG_HID_ID_WHEEL, {}, false, s->epoch});
                 s->peer_name = std::move(peer_name);
                 s->ready = true;
                 s->waiting.clear();
@@ -1044,7 +1047,7 @@ public:
         notification = c.NotifyValueAsync(input_value(kind, report.bytes), live);
         GattClientNotificationResult result{nullptr};
         try {
-            const char *names[] = {"notify keyboard", "notify pointer", "notify touchscreen"};
+            const char *names[] = {"notify keyboard", "notify pointer", "notify touchscreen", "notify wheel"};
             result = wait(s, notification, names[kind], 1500ms, report.epoch);
         } catch (const otg_ble_win_detail::WaitAborted& e) {
             size_t queued;
@@ -1054,6 +1057,7 @@ public:
                 " buttons/reserved=" + std::to_string(report.bytes[1]) +
                 " queue=" + std::to_string(queued) + " sent-keyboard=" + std::to_string(sent[BLE_KEYBOARD]) +
                 " sent-pointer=" + std::to_string(sent[BLE_POINTER]) + " sent-touch=" + std::to_string(sent[BLE_TOUCH]) +
+                " sent-wheel=" + std::to_string(sent[BLE_WHEEL]) +
                 " device=" + (peer.ConnectionStatus() == BluetoothConnectionStatus::Connected ? "connected" : "disconnected") +
                 " session=" + session_text(selected.Session()));
             throw;
@@ -1322,11 +1326,12 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *desc, uint16_
 {
     auto b = static_cast<otg_ble_win *>(ctx);
     try {
-        if (b->registered >= BLE_INPUT_COUNT || id != ble_report_id(b->registered) ||
+        if (b->registered >= BLE_BRIDGE_INPUT_COUNT || id != ble_report_id(b->registered) ||
             !otg_ble_win_detail::append_descriptor(b->state->report_map, desc, size, static_cast<uint8_t>(id)))
             return false;
         ++b->registered;
-        if (b->registered == BLE_INPUT_COUNT) {
+        if (b->registered == BLE_BRIDGE_INPUT_COUNT) {
+            if (!otg_ble_win_detail::append_wheel_descriptor(b->state->report_map)) return false;
             if (b->pipe_token.empty()) b->thread = std::thread(worker, b->state, nullptr);
             else b->thread = std::thread(remote_worker, b->state, b->pipe_token);
         }

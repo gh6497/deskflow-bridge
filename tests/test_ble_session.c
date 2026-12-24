@@ -68,7 +68,8 @@ static bool fake_register(void *ctx,uint16_t id,const uint8_t *data,uint16_t siz
 static bool fake_ready(void *ctx)
 {
     struct otg_ble_hid *b=ctx;
-    return b->active && b->connected && b->subscribed[0] && b->subscribed[1] && b->subscribed[2];
+    return b->active && b->connected && b->subscribed[0] && b->subscribed[1] &&
+           b->subscribed[2] && b->subscribed[3];
 }
 static bool fake_send(void *ctx,uint16_t id,const uint8_t *data,uint16_t size)
 {
@@ -173,7 +174,8 @@ static void test_sessions(void)
     s.hid->subscribed[0]=true;
     CHECK(!fake_ready(s.hid)); /* One CCC is not enough. */
     s.hid->subscribed[1]=true;CHECK(!fake_ready(s.hid));
-    s.hid->subscribed[2]=true;CHECK(fake_ready(s.hid));
+    s.hid->subscribed[2]=true;CHECK(!fake_ready(s.hid));
+    s.hid->subscribed[3]=true;CHECK(fake_ready(s.hid));
     struct message report={.operation=REPORT,.id=1,.size=8,.data={2,0,4}};
     CHECK(handle_session(&s,&report) && s.hid->report[0][2]==4);
     report.id=2;report.size=OTG_POINTER_REPORT_SIZE;report.data[0]=3;report.data[1]=1;
@@ -255,7 +257,7 @@ static void test_client_rpc(bool abrupt)
             CHECK(handle_session(&s,&m));
             if(s.active) {
                 /* Simulate genuine BlueZ callbacks, not client assertions. */
-                s.hid->connected=s.hid->subscribed[0]=s.hid->subscribed[1]=s.hid->subscribed[2]=true;
+                s.hid->connected=s.hid->subscribed[0]=s.hid->subscribed[1]=s.hid->subscribed[2]=s.hid->subscribed[3]=true;
             }
             if(m.operation==REPORT)received_report=true;
             CHECK(reply_status(&s,s.client,true));
@@ -406,6 +408,7 @@ static void test_service_process(bool legacy_handles)
     CHECK(status_reply.data[0]==(STATUS_TOUCH | (legacy_handles?STATUS_LEGACY_HANDLES:0)) && status_reply.data[1]);
     close(fd);
     CHECK(query_service("hci0",STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&status_reply));
+    CHECK(query_service("hci0",STATUS_WITH_LAYOUT,STYLUS_LAYOUT_FLAGS,&status_reply));
     CHECK(query_service("hci0",STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS,&status_reply));
     CHECK((status_reply.data[0]&STATUS_TOUCH) && status_reply.data[1]);
     fd=connect_service(getuid(),"hci0");CHECK(fd>=0);
@@ -491,7 +494,7 @@ static void test_multi_process(bool cancel_startup)
         for (unsigned i=0;i<G_N_ELEMENTS(extra);i++) otg_ble_session_destroy(extra[i]);
         /* Once attached, the IPC sessions own the lifetime even after GUI EOF. */
         close(gui[1]);
-        for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+        for (unsigned i=0;i<BLE_BRIDGE_INPUT_COUNT;i++) {
             struct message m=descriptor(ble_report_id(i));
             CHECK(session_register(first,m.id,m.data,m.size));
             CHECK(session_register(second,m.id,m.data,m.size));
@@ -515,6 +518,7 @@ static void test_multi_process(bool cancel_startup)
         struct message timing_reply = {0};
     CHECK(query_service("hci0", STATUS_TIMING, 0, &timing_reply) && timing_reply.size == 8);
     CHECK(query_service("hci0", STATUS_WITH_LAYOUT, TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS, &status_reply));
+        CHECK(query_service("hci0", STATUS_WITH_LAYOUT, STYLUS_LAYOUT_FLAGS | STATUS_READY_PEERS, &status_reply));
         CHECK(query_service("hci0", STATUS_WITH_LAYOUT, POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS, &status_reply));
         CHECK(status_reply.size == 19 && !memcmp(status_reply.data + 2, a, 17));
         keys[2]=6;CHECK(session_rpc(third,REPORT,1,keys,8) && third->ready);
@@ -550,7 +554,7 @@ static void test_multi_stale_reports(void)
     CHECK(receive_message(a[1],&reply)==1 && valid_reply(&reply) && !reply.data[0]);
     CHECK(send_message(a[1],POLL_DIRECTED_SESSION,0,NULL,0));multi_tick(&s);
     CHECK(receive_message(a[1],&reply)==1 && valid_reply(&reply) &&
-          reply.data[0]==(STATUS_WAITING_FOR_SUBSCRIPTIONS | ((OTG_BLE_SUBSCRIPTIONS_KNOWN | 3u) << 1)));
+          reply.data[0]==(STATUS_WAITING_FOR_SUBSCRIPTIONS | STATUS_POLL_PROGRESS_KNOWN | (3u << 1)));
     close(a[0]);close(a[1]);close(b[0]);close(b[1]);
 }
 
