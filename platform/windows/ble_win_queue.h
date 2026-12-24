@@ -44,14 +44,36 @@ public:
     bool push(Report report)
     {
         if (!ble_valid_report(report.id, report.bytes.data(), ble_report_size(report.id))) return false;
+        if (report.id == AOA_HID_ID_MOUSE && ble_has_wheel(report.bytes.data())) {
+            Report pointer{AOA_HID_ID_MOUSE, {}, false, report.epoch};
+            Report wheel{OTG_HID_ID_WHEEL, {}, false, report.epoch};
+            ble_split_wheel_report(report.bytes.data(), pointer.bytes.data(), wheel.bytes.data());
+            const bool need_pointer = !mouse_seen || pointer.bytes != last_mouse;
+            bool coalesce_pointer = false;
+            if (need_pointer) {
+                pointer.movement = mouse_seen && pointer.bytes[0] == last_mouse[0] &&
+                    pointer.bytes[1] == last_mouse[1];
+                coalesce_pointer = pointer.movement && !reports.empty() && reports.back().movement &&
+                    reports.back().id == pointer.id &&
+                    reports.back().epoch == pointer.epoch &&
+                    reports.back().bytes[0] == pointer.bytes[0] &&
+                    reports.back().bytes[1] == pointer.bytes[1];
+            }
+            const size_t needed = (need_pointer && !coalesce_pointer) ? 2 : 1;
+            if (reports.size() + needed > capacity) return false;
+            if (need_pointer) {
+                if (coalesce_pointer) reports.back() = pointer;
+                else reports.push_back(pointer);
+                last_mouse = pointer.bytes;
+                mouse_seen = true;
+            }
+            reports.push_back(wheel);
+            return true;
+        }
         report.movement = false;
-        if (report.id == 2) {
+        if (report.id == AOA_HID_ID_MOUSE) {
             report.movement = mouse_seen && report.bytes[0] == last_mouse[0] &&
-                report.bytes[1] == last_mouse[1] &&
-                !report.bytes[OTG_POINTER_WHEEL_OFFSET] &&
-                !report.bytes[OTG_POINTER_PAN_OFFSET] &&
-                !last_mouse[OTG_POINTER_WHEEL_OFFSET] &&
-                !last_mouse[OTG_POINTER_PAN_OFFSET];
+                report.bytes[1] == last_mouse[1];
         } else if (report.id == OTG_HID_ID_TOUCH) {
             report.movement = ble_drag_motion(last_touch.data(), report.bytes.data());
         }
@@ -65,7 +87,7 @@ public:
             if (reports.size() == capacity) return false;
             reports.push_back(report);
         }
-        if (report.id == 2) { last_mouse = report.bytes; mouse_seen = true; }
+        if (report.id == AOA_HID_ID_MOUSE) { last_mouse = report.bytes; mouse_seen = true; }
         if (report.id == OTG_HID_ID_TOUCH) last_touch = report.bytes;
         return true;
     }
@@ -104,6 +126,15 @@ inline bool append_descriptor(std::vector<uint8_t>& map,
 {
     uint8_t collection[BLE_REPORT_MAP_MAX];
     const auto length = ble_hogp_descriptor(id, desc, size, collection);
+    if (!length || map.size() + length > BLE_REPORT_MAP_MAX) return false;
+    map.insert(map.end(), collection, collection + length);
+    return true;
+}
+
+inline bool append_wheel_descriptor(std::vector<uint8_t>& map)
+{
+    uint8_t collection[BLE_REPORT_MAP_MAX];
+    const auto length = ble_wheel_hogp_descriptor(collection);
     if (!length || map.size() + length > BLE_REPORT_MAP_MAX) return false;
     map.insert(map.end(), collection, collection + length);
     return true;

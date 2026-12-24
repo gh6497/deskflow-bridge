@@ -1281,7 +1281,7 @@ private slots:
         session.start(options);
         QTRY_COMPARE(session.state(), Session::State::Idle);
         QCOMPARE(session.statusMessage(), qtTrId("otg.ble.busy"));
-        for (const auto *oldProfile : {"old-stylus", "old-touchpad", "old-puck"}) {
+        for (const auto *oldProfile : {"old-stylus", "old-touchpad", "old-puck", "old-stylus-hover"}) {
             qputenv("OTG_TEST_BLE_STATUS", oldProfile);
             session.start(options);
             QTRY_COMPARE(session.state(), Session::State::Idle);

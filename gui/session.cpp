@@ -133,6 +133,7 @@ QString Session::statusMessage() const
         if (!(mask & 1)) missing << qtTrId("otg.ble.keyboard");
         if (!(mask & 2)) missing << qtTrId("otg.ble.mouse");
         if (!(mask & 4)) missing << qtTrId("otg.ble.touchscreen");
+        if (!(mask & 8)) missing << qtTrId("otg.ble.wheel");
         return message.arg(missing.join(QStringLiteral(" / ")));
     }
     return message.contains("%1") ? message.arg(m_statusDetail) : message;
@@ -458,7 +459,7 @@ void Session::prepareBle(bool started, int attempts)
                 fail("otg.ble.handle_layout_mismatch");
                 return;
             }
-            if (!status.value("stylusHover").toBool()) {
+            if (!status.value("wheelMouse").toBool()) {
                 fail("otg.ble.touch_service_required");
                 return;
             }
@@ -882,10 +883,10 @@ void Session::handleBridgeEvent(const QJsonObject &object)
         if (m_bleReady) {
             if (canAttachBle()) setState(State::Starting, "otg.ble.ready_attach");
             else emit bleProviderChanged();
-        } else if (mask >= 0 && mask < 7) {
+        } else if (mask >= 0 && mask < 15) {
             // Keep translation IDs so a live language switch also updates the channel names.
             setState(State::Starting, "otg.ble.missing_inputs", QString::number(mask));
-        } else if (mask == 7) setState(State::Starting, "otg.ble.verifying_phone");
+        } else if (mask == 15) setState(State::Starting, "otg.ble.verifying_phone");
         else setState(State::Starting, mask == -2 ? "otg.ble.waiting_subscriptions" : "otg.ble.waiting");
         return;
     }

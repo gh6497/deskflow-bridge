@@ -139,20 +139,24 @@ AOAv2 HID（无 adb、无 accessory-mode 握手，直接对已打开设备发 ve
   evdev 产生 `REL_WHEEL`，该 Mapper 也不向应用提供滚动；仅补回相对 X/Y 同样无效。
   UHID 非相对模式首次滚动时另建 ID=5 的标准 Mouse，原指针清除 Wheel/Pan 后保留坐标，
   独立鼠标以零 X/Y 位移发送原始 Wheel/AC Pan，交给 `CursorInputMapper`。实验模式切出时
-  一并销毁，普通绝对模式随会话保留，相对模式不增加该设备。AOA/BLE 未采用此独立路径，
-  Android 17 滚轮仍需另行验证。BLE Report Map 再改成 Consumer Control (0x0C/0x01) 并补充兼容字段，
+  一并销毁，普通绝对模式随会话保留，相对模式不增加该设备。BLE（Linux/Windows）同样追加
+  Report ID 5（5 字节相对鼠标，Consumer Control Application + Pointer Physical Collection 以通过
+  `hid-multitouch` 并靠 `HID_QUIRK_MULTI_INPUT` 取得独立 evdev 节点），滚动时原指针清除
+  Wheel/Pan 并在坐标变化时先更新位置，独立通道发送零 X/Y 位移和原始 Wheel/AC Pan；同时修复
+  `pointer_header` 缺少嵌套物理集合开项导致的 HID 描述符集合栈下溢。BLE 真机 Android 17 滚动仍需
+  实测确认；USB AOA 未采用此独立路径，Android 17 滚轮仍需另行验证。BLE Report Map 再改成 Consumer Control (0x0C/0x01) 并补充兼容字段，
   兼容旧版 `hid-multitouch`。
 - Stylus Physical Collection 中的 **Tip Switch + In Range** 产生 `BTN_TOUCH + BTN_TOOL_PEN`，
   让 Android `TouchInputMapper::dispatchPointerStylus()` 按绝对坐标定位并支持悬停。
   默认保留 Stylus 以兼容旧系统。UHID 可选 `--mouse-mode absolute-mouse`，把该集合改为 Puck，
   `In Range` 映射为 `BTN_TOOL_MOUSE`。K20 Pro 的 Android 15 已验证只登记键盘和鼠标且绝对定位；
   旧系统仍可能用相对位移处理 Puck。BLE 固定使用 `absolute-touch`，包括显式传入 `absolute` 的旧命令。
-  `src/ble_reports.h` 将键盘、兼容笔悬停的 Puck 和触屏合并成一份 HOGP Report Map。指针使用 Consumer Control Application，
-  Report ID 2 后显式切回 Digitizers 页。`hid-multitouch` 会过滤通用 Digitizer，4.14 又会把 Touch Pad Application 的
+  `src/ble_reports.h` 将键盘、兼容笔悬停的 Puck、触屏和独立滚轮鼠标（Report ID 5）合并成一份 HOGP Report Map。指针和滚轮均使用 Consumer Control Application，
+  Report ID 2 后显式切回 Digitizers 页。`hid-multitouch` 会过滤通用 Digitizer 和 Generic Desktop Mouse，4.14 又会把 Touch Pad Application 的
   Puck 当作手指，丢失 `BTN_TOOL_MOUSE`、悬停和滚轮。K20 Pro 实际 BLE 复现后，用手机 `hid` 回放修复后的完整描述符，
   在所有按钮松开时记录到 `HOVER_MOVE`。Linux 6.12 虚拟机验证了三个独立节点、滚轮与触点释放。
-  触屏 USB 局部 Report ID 1 替换为 4，GATT 输入值去掉 ID（7 字节），桥接和私有 IPC 保留原始 8 字节。
-  Linux 新客户端在状态查询和接入时核对 `stylusHover` 悬停布局，旧服务须显式停止。手机可能需要重新发现 HID 描述符。
+  触屏 USB 局部 Report ID 1 替换为 4，GATT 输入值去掉 ID（7 字节），桥接和私有 IPC 保留原始 8 字节；滚轮鼠标 Report ID 5 通知值为 5 字节。
+  Linux 新客户端在状态查询和接入时核对 `wheelMouse` 布局，旧服务须显式停止。手机可能需要重新发现 HID 描述符。
   两种 UHID Puck 模式仅在鼠标进入时创建独立身份的鼠标，切出在释放、结束范围后销毁鼠标。
   scrcpy 无 CREATE ACK。首次输入紧随 CREATE 会在 K20 Pro 丢失，控制 FIFO 等待 40ms 再继续保序发送。
   `absolute-touch` 额外注册单指 HID 触屏，左键按下、拖动与释放使用按轴绝对坐标的触屏报告。
@@ -228,7 +232,7 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   `platform/windows/ble_win.h` 暴露 C ABI，桥接核心保持 C11。专用线程管理 GATT/身份核对和单条
   在途通知，64 条有界队列仅合并相邻纯移动，按钮/范围/滚轮/键盘保持屏障。
   使用 `--transport ble`、默认适配器和 `absolute-touch`。`--ble-peer MAC` 选填，省略时由同一已配对在线
-  设备的键盘、鼠标和触屏三路唯一订阅确定目标，目标在 provider 生命周期内固定。不支持 Linux 服务、隔离选项。
+  设备的键盘、鼠标、触屏和滚轮四路唯一订阅确定目标，目标在 provider 生命周期内固定。不支持 Linux 服务、隔离选项。
   GUI 以 `--gui --gui-ble-control --transport ble` 管理前台桥接，不传 Linux
   `--adapter/--ble-session`，不与 `--background` 合用；隐藏托盘保留进程，退出停止
   自己的 GATT。断开使用有界 stdin `pause`，停止 TCP、丢弃待发动作，等待在途通知与释放报告
@@ -257,7 +261,7 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   Windows 无法读取链路参数时采用状态屏障30ms、纯指针移动15ms的回退间隔；
   Windows 11 可读取时两者跟随实测协商间隔，纯移动按提交时间计时，状态屏障按完成时间计时。
   致命通知超时先关闭ready再释放/注销，日志含发送计数/队列/在线及session状态。
-  Windows 11 在在线配对与三路订阅核验后按手机持有 `ThroughputOptimized` 参数请求，
+  Windows 11 在在线配对与四路订阅核验后按手机持有 `ThroughputOptimized` 参数请求，
   单机/多机共用，接受请求后每秒核对实际间隔；连续3秒高于15ms则释放该手机参数请求，
   退避1秒重新申请，每条物理连接最多3次重试，初始未生效与后续回退共用预算。15ms或更快保持，
   未知读数不触发重试，接口不可用/请求拒绝不循环重试；耗尽保留最后请求、键鼠和实测pacing并记录建议。
@@ -281,7 +285,7 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   普通 `--transport ble` 不切换模式。手机掉线不注销 GATT：BlueZ 5.72 对 bonded peer 可能
   保留 CCC 而不调用 StopNotify，因此就绪还须 Device1 Connected/Paired。断线断开 Deskflow
   TCP、清空输入，原手机回来后重新握手；不能以重新删除配对作为正常重连方案。
-  GATT 默认固定 `0x0100..0x0115`（characteristic Handle 为 value handle），含 LED 输出、
+  GATT 默认固定 `0x0100..0x0119`（兼容低句柄 `0x0040..0x0059`，characteristic Handle 为 value handle），含 LED 输出、
   Control Point；长读处理 offset。`test_ble_gatt.c` 使用私有 D-Bus，不访问系统蓝牙；
   常驻会话的 REPORT/POLL 为非阻塞、单请求在途（仍兼容 IPC v2），状态查询间隔 5ms。
   最多排队 64 条报告，只替换相邻纯移动；按下位置、松键、滚轮、键盘及范围变化必须保序。
@@ -368,8 +372,8 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   当前 `bridge.c` 通过 HID 发送 Home 组合键，并将 Back 映射为标准鼠标侧键，无需伴侣、无障碍或ADB。
   首次鼠标按下发完整的 Meta-down / chord-down / chord-up / Meta-up，长按与重复不补发，
   组合报告不修改真实键盘状态，保留已有键与修饰键。右键 Back 使用 HID 鼠标侧键，Android 输入层
-  将其映射为 `KEYCODE_BACK`。绝对指针不额外声明相对 X/Y；UHID 的 Android 17 滚轮使用
-  上述独立 ID=5 标准鼠标，AOA/BLE 仍保留各自的绝对报告布局，不能混称均已验收。
+  将其映射为 `KEYCODE_BACK`。绝对指针不额外声明相对 X/Y；UHID 与 BLE 的 Android 17 滚轮使用
+  上述独立 ID=5 标准相对鼠标，USB AOA 仍保留原绝对报告布局，不能混称均已真机验收。
   切出、重置、键盘屏障取消、关闭须清除映射按下标记。Windows BLE resume 同步两项映射，
   旧七字段命令将右键重置为 normal，不注销 provider。离线 fake 回归不代表真机 ROM 兼容性。
   2026-11-05 用户确认旧版系统快捷键路径使用正常；本次 Android 17 兼容报告仍需用户在 K20 Pro 上实测，
@@ -455,10 +459,10 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   不访问硬件，不代表 Android ROM、Windows/macOS 真机兼容性已验收。详见 `docs/CLIPBOARD.md`。
 
 - Linux BLE 正式接入在同一 `deskflow-bridge` 中分为 `--ble-service` 常驻进程与
-  `--transport ble --ble-session` 桥接会话。`--ble-peer MAC` 选填，省略时仅当三路订阅都可
+  `--transport ble --ble-session` 桥接会话。`--ble-peer MAC` 选填，省略时仅当四路订阅都可
   关联到同一个唯一在线、已配对的设备才记录其身份。Linux 用只读 HCI 链路快照区分 LE 和
   BR/EDR，并核对本机的 peripheral 角色。经典蓝牙共存时须由 BlueZ `AcquireNotify` 核对
-  三路订阅的设备和 bearer。用 `NotSupported` 回退到 `StartNotify` 保持已有订阅连续性。
+  四路订阅的设备和 bearer。用 `NotSupported` 回退到 `StartNotify` 保持已有订阅连续性。
   本地 IPC 仍为 v2，空 `SELECT_PEER` 由新版服务支持，服务生命周期内固定目标。迁移必须显式停止
   旧服务，不得擅自杀掉正在使用的连接。`--ble-status` 只读，`--ble-stop-service` 仅同 UID
   且空闲/清理成功时停止（会注销 GATT，丢失 CCC 连续性）。GATT 方法仅允许 BlueZ 调用，
@@ -474,7 +478,7 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   另一个同 Address、离线且已配对的对象不能替它提供授权。GATT device 选项核对当前已认证
   在线对象路径，多连接继续关闭输入。服务日志的 `BLE waiting:` 会区分身份、配对和订阅等待。
   旧版 AOSP HID Host 会将 CCCD 查找用的特征句柄截成 8 位。Linux `--ble-legacy-handles` 使用
-  `0x0040..0x0055`，默认布局为 `0x0100..0x0115`。常驻服务和桥接会话须使用相同布局，IPC v2
+  `0x0040..0x0059`，默认布局为 `0x0100..0x0119`。常驻服务和桥接会话须使用相同布局，IPC v2
   用新的触屏接入操作核对兼容模式，保留旧版状态查询与显式停止。GUI 在「设置 → 共享服务…」的「蓝牙服务」中
   统一设置适配器、低句柄布局，切换前显式停止空闲服务。连接方式和手机地址按设备保存。
   共享服务在启动时统一使用仅 BLE 模式。2026-11-24，OPPO R17 在 BlueZ 5.72、低句柄
@@ -513,11 +517,11 @@ for f in platform/linux/*.c; do gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only
   首次 Deskflow Connected 后才加入设备列表和保存。蓝牙仍由共享服务发现，首次接入 Deskflow 后保存配置。
   多 USB 可与 BLE 共存。Linux 和 Windows BLE 服务默认使用共享多设备 provider 模式。
   Linux 多机 BLE 使用 `ATTACH_TOUCH_DIRECTED` 接入，软件上限 8 台。
-  GUI Linux 默认有空位就启动一个 `ATTACH_TOUCH_DISCOVERY` 监听会话，通过真实的三路订阅认领配对手机。
+  GUI Linux 默认有空位就启动一个 `ATTACH_TOUCH_DISCOVERY` 监听会话，通过真实的四路订阅认领配对手机。
   每个会话保留唯一身份和屏幕名。`ble_directed.inc` 仅经当前已核验的 BlueZ 实例、在线已配对的 LE 对象和
-  该连接的三条通知 FD 发送。不能将未重建的 FD 当作已恢复的 CCC，不能回退全局 Value 广播。
+  该连接的四条通知 FD 发送。不能将未重建的 FD 当作已恢复的 CCC，不能回退全局 Value 广播。
   隔离由共享服务监督器持有。GUI 共用一次启动确认和管理员认证，通过启动管道取消尚未接入的服务。
-  状态需 `directed`、`bleOnly` 与 `touchHover`，GUI 匿名发现还需 `discovery`。全部断开包含发现会话，最后一个会话退出时恢复。使用方法见两份用户指南第 9 节。
+  状态需 `directed`、`bleOnly` 与 `wheelMouse`，GUI 匿名发现还需 `discovery`。全部断开包含发现会话，最后一个会话退出时恢复。使用方法见两份用户指南第 9 节。
   「停止蓝牙服务」可以在发现或连接期间使用。先结束本窗口的蓝牙会话，保留 USB 和 ADB＋UHID 会话。Linux 只停止空闲常驻服务，等待 IPC socket 与恢复快照消失。Windows 停止本窗口的 GATT provider，包括空闲时保留的实例。
   私有 D-Bus、真实 seqpacket 和 fake GUI 子进程测试不访问系统蓝牙。此前手动仅 BLE 已验证两台真机接入，GUI 自动切换待真机验收。
 - `gui/session.cpp` 只管理自己创建的 Deskflow 和桥接进程。自动启动默认关闭。开启时直接使用用户从 Deskflow 导出的服务端配置文件，借助独立的启动设置监听回环地址并同步 TLS 配置。

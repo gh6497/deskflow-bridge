@@ -2481,7 +2481,8 @@ private slots:
         QTRY_COMPARE(manager->state(ids.front()), Session::State::Connected);
         QCOMPARE(openSharedServices(window), shared);
         auto *progress = window.findChild<QLabel *>("bleConnectionProgress");
-        QTRY_VERIFY(progress->text().contains(qtTrId("otg.ble.missing_inputs").arg(qtTrId("otg.ble.touchscreen"))));
+        QTRY_VERIFY(progress->text().contains(qtTrId("otg.ble.missing_inputs").arg(
+            qtTrId("otg.ble.touchscreen") + QStringLiteral(" / ") + qtTrId("otg.ble.wheel"))));
         auto *stop = window.findChild<QPushButton *>("stopBleService");
         QVERIFY(stop && stop->isEnabled());
         QVERIFY(stop->isVisible());

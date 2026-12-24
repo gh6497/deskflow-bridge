@@ -46,7 +46,7 @@ public:
             return;
         }
         if (InterlockedCompareExchange(&test_shared->keyboard_unsubscribed[i], 0, 0)) {
-            { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | 6u; }
+            { std::lock_guard<std::mutex> lock(s->mutex); s->progress = OTG_BLE_SUBSCRIPTIONS_KNOWN | 14u; }
             invalidate(s, "fake keyboard subscription lost");
             return;
         }
@@ -57,6 +57,7 @@ public:
             s->queue.push({1, {}, false, s->epoch});
             s->queue.push({2, {}, false, s->epoch});
             s->queue.push({OTG_HID_ID_TOUCH, {1}, false, s->epoch});
+            s->queue.push({OTG_HID_ID_WHEEL, {}, false, s->epoch});
             s->peer_name = "Test phone " + std::to_string(i + 1);
             s->ready = true;
         }
@@ -71,7 +72,7 @@ public:
         if (s->stopping) return;
         if (InterlockedCompareExchange(&test_shared->stall[i], 0, 0)) throw std::runtime_error("fake notify timeout");
         if (report.id == OTG_HID_ID_TOUCH) InterlockedExchange(&test_shared->contact[i], report.bytes[1]);
-        else InterlockedExchange(report.id == 1 ? &test_shared->keys[i] : &test_shared->buttons[i], report.bytes[report.id == 1 ? 2 : 1]);
+        else if (report.id != OTG_HID_ID_WHEEL) InterlockedExchange(report.id == 1 ? &test_shared->keys[i] : &test_shared->buttons[i], report.bytes[report.id == 1 ? 2 : 1]);
         InterlockedIncrement(&test_shared->sent[i]);
         InterlockedExchange(&test_shared->in_flight[i], 0);
         next = Clock::now() + 1ms;

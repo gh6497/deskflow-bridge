@@ -45,16 +45,20 @@ int main()
     CHECK(queue.push(mouse(3, 1, 6))); // cannot merge across keyboard
     CHECK(queue.push(mouse(2, 0, 7))); // release is a barrier
     CHECK(queue.push(mouse(2, 0, 8, 1)));
-    CHECK(queue.push(mouse(2, 0, 9))); // wheel reset is a barrier too
+    CHECK(queue.push(mouse(2, 0, 9))); // wheel is a barrier
     CHECK(queue.push(mouse(0, 0, 10))); // end range
-    CHECK(queue.size() == 8);
+    CHECK(queue.size() == 9);
     CHECK(queue.pop().bytes[2] == 3);
     CHECK(queue.pop().bytes[2] == 5);
     CHECK(queue.pop().id == 1);
     CHECK(queue.pop().bytes[2] == 6);
     CHECK(queue.pop().bytes[1] == 0);
-    CHECK(queue.pop().bytes[OTG_POINTER_WHEEL_OFFSET] == 1);
-    CHECK(!queue.pop().movement);
+    auto scroll_pos = queue.pop();
+    CHECK(scroll_pos.id == AOA_HID_ID_MOUSE && scroll_pos.bytes[2] == 8 &&
+          !scroll_pos.bytes[OTG_POINTER_WHEEL_OFFSET] && !scroll_pos.bytes[OTG_POINTER_PAN_OFFSET]);
+    auto scroll_wheel = queue.pop();
+    CHECK(scroll_wheel.id == OTG_HID_ID_WHEEL && !scroll_wheel.movement && scroll_wheel.bytes[3] == 1);
+    CHECK(queue.pop().bytes[2] == 9);
     CHECK(queue.pop().bytes[0] == 0);
 
     queue.clear();
@@ -114,6 +118,8 @@ int main()
     const uint8_t touch_desc[] = {0x05, 0x0d, 0x09, 4, 0xa1, 1, 0x85, 1, 0xc0};
     CHECK(append_descriptor(map, touch_desc, sizeof(touch_desc), OTG_HID_ID_TOUCH));
     CHECK(map.size() == 18 && map[6] == 0x85 && map[7] == 1 && map[16] == OTG_HID_ID_TOUCH);
+    CHECK(append_wheel_descriptor(map));
+    CHECK(map.size() <= BLE_REPORT_MAP_MAX && map[24] == 0x85 && map[25] == OTG_HID_ID_WHEEL);
     CHECK(!append_descriptor(map, desc, sizeof(desc), OTG_HID_ID_TOUCH));
     CHECK(!append_descriptor(map, nullptr, 0, 1));
     CHECK(!append_descriptor(map, desc, 3, 1));

@@ -41,12 +41,17 @@ enum operation {
 #define STATUS_WAITING_FOR_SUBSCRIPTIONS 32u
 #define STATUS_IDENTITY_WITH_NAME 64u
 #define STATUS_TOUCH 128u
-/* Attach bit 0 selects low handles. Bits 1 and 3 require the Puck and
- * pen-hover layouts respectively. Older services reject unknown bits. */
+/* In POLL_DIRECTED_SESSION replies, bits 1..4 carry the four input channels
+ * and bit 6 marks that progress is known (bit 5 is STATUS_WAITING_FOR_SUBSCRIPTIONS). */
+#define STATUS_POLL_PROGRESS_KNOWN 64u
+/* Attach bit 0 selects low handles. Bits 1, 3 and 4 require the Puck,
+ * pen-hover and dedicated wheel layouts respectively. Older services reject unknown bits. */
 #define TOUCH_HOVER_LAYOUT 2u
 #define STATUS_READY_PEERS 4u /* STATUS_WITH_LAYOUT request ID extension. */
 #define STYLUS_HOVER_LAYOUT 8u
-#define POINTER_LAYOUT_FLAGS (TOUCH_HOVER_LAYOUT | STYLUS_HOVER_LAYOUT)
+#define WHEEL_MOUSE_LAYOUT 16u
+#define STYLUS_LAYOUT_FLAGS (TOUCH_HOVER_LAYOUT | STYLUS_HOVER_LAYOUT)
+#define POINTER_LAYOUT_FLAGS (STYLUS_LAYOUT_FLAGS | WHEEL_MOUSE_LAYOUT)
 #define BLE_NAME_MAX_BYTES 248
 /* Local native ABI only. Version and datagram length are always checked. */
 struct message {
@@ -61,8 +66,8 @@ struct service {
     unsigned registered;
     bool active, clean, shutdown, legacy_handles, client_tuning, ble_only, ever_attached;
     gint64 last_request;
-    uint8_t descriptors[BLE_INPUT_COUNT][MAX_DESC];
-    uint16_t sizes[BLE_INPUT_COUNT];
+    uint8_t descriptors[BLE_BRIDGE_INPUT_COUNT][MAX_DESC];
+    uint16_t sizes[BLE_BRIDGE_INPUT_COUNT];
     const char *adapter;
     char peer[18];
     struct directed_service *directed;
@@ -180,7 +185,7 @@ static bool descriptor_matches(uint16_t id,const uint8_t *a,uint16_t a_size,
 static bool register_descriptor(struct service *s,const struct message *m)
 {
     int index=ble_input_index(m->id);
-    if(index<0 || m->size<6 || s->active)return false;
+    if(index<0 || index>=BLE_BRIDGE_INPUT_COUNT || m->size<6 || s->active)return false;
     if(s->hid) {
         if(!descriptor_matches(m->id,s->descriptors[index],s->sizes[index],m->data,m->size)) {
             fprintf(stderr,"ERROR: resident BLE report schema differs; stop the service explicitly to change it (CCC continuity will be lost)\n");
@@ -190,7 +195,7 @@ static bool register_descriptor(struct service *s,const struct message *m)
         memcpy(s->descriptors[index],m->data,m->size);s->sizes[index]=m->size;
     }
     s->registered|=1u<<index;
-    if(s->registered!=(1u<<BLE_INPUT_COUNT)-1)return true;
+    if(s->registered!=(1u<<BLE_BRIDGE_INPUT_COUNT)-1)return true;
     if(!s->hid) {
         s->hid=otg_ble_hid_create_resident(s->adapter,s->legacy_handles);
         if(!s->hid)return false;
@@ -198,7 +203,7 @@ static bool register_descriptor(struct service *s,const struct message *m)
             otg_ble_hid_destroy(s->hid);s->hid=NULL;return false;
         }
         const struct otg_hid_transport_ops *ops=otg_ble_hid_ops();
-        for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
+        for (unsigned i=0;i<BLE_BRIDGE_INPUT_COUNT;i++) {
             if (!ops->register_report(s->hid,ble_report_id(i),s->descriptors[i],s->sizes[i])) {
                 otg_ble_hid_destroy(s->hid);s->hid=NULL;return false;
             }
@@ -307,7 +312,7 @@ static void handle_pending(struct service *s,struct pending_peer *p)
     }
     if(result==1 && !m.size) {
         if(m.operation==STATUS && !m.id)(void)reply_status(s,p->fd,true);
-        else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT || m.id==POINTER_LAYOUT_FLAGS))
+        else if(m.operation==STATUS_WITH_LAYOUT && (m.id==0 || m.id==TOUCH_HOVER_LAYOUT || m.id==STYLUS_LAYOUT_FLAGS || m.id==POINTER_LAYOUT_FLAGS))
             (void)reply_status_with_flags(s,p->fd,true,STATUS_TOUCH |
                 (s->legacy_handles?STATUS_LEGACY_HANDLES:0) | (s->ble_only?STATUS_BLE_ONLY:0));
         else if(m.operation==STATUS_TIMING && !m.id)(void)reply_timing(s,p->fd);
@@ -668,7 +673,8 @@ static bool session_pump(struct otg_ble_session *s,bool poll_status)
         }
         s->in_flight=false;s->ready=(reply.data[0]&STATUS_READY)!=0;
         s->waiting_for_subscriptions=(reply.data[0]&STATUS_WAITING_FOR_SUBSCRIPTIONS)!=0;
-        s->progress = (reply.data[0] >> 1) & (OTG_BLE_SUBSCRIPTIONS_KNOWN | OTG_BLE_ALL_SUBSCRIPTIONS);
+        s->progress = (reply.data[0] & STATUS_POLL_PROGRESS_KNOWN) ?
+            (OTG_BLE_SUBSCRIPTIONS_KNOWN | ((reply.data[0] >> 1) & OTG_BLE_ALL_SUBSCRIPTIONS)) : 0;
         if(!s->ready) {
             s->count=0;s->have_pointer_state=false;s->interval_us=0;s->identity[0]=0;s->peer_name[0]=0;
             memset(s->last_touch,0,sizeof(s->last_touch));
@@ -789,22 +795,24 @@ int otg_ble_service_status(const char *adapter)
     char token[300]={0};
     otg_ble_verified_instance(token,sizeof(token));
     struct message reply;
-    const bool stylus_peers=query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS,&reply);
-    const bool stylus=stylus_peers || query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS,&reply);
-    const bool peers=stylus_peers || (!stylus && query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS,&reply));
+    const bool wheel_peers=query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS | STATUS_READY_PEERS,&reply);
+    const bool wheel=wheel_peers || query_service(adapter,STATUS_WITH_LAYOUT,POINTER_LAYOUT_FLAGS,&reply);
+    const bool stylus_peers=!wheel && query_service(adapter,STATUS_WITH_LAYOUT,STYLUS_LAYOUT_FLAGS | STATUS_READY_PEERS,&reply);
+    const bool stylus=wheel || stylus_peers || query_service(adapter,STATUS_WITH_LAYOUT,STYLUS_LAYOUT_FLAGS,&reply);
+    const bool peers=wheel_peers || stylus_peers || (!stylus && query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT | STATUS_READY_PEERS,&reply));
     const bool hover=stylus || peers || query_service(adapter,STATUS_WITH_LAYOUT,TOUCH_HOVER_LAYOUT,&reply);
     if (!hover && !query_service(adapter,STATUS_WITH_LAYOUT,0,&reply) &&
         !query_service(adapter,STATUS,0,&reply)) {
         printf("{\"version\":2,\"available\":false,\"verifiedInstance\":\"%s\"}\n",token);
         return 1;
     }
-    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"stylusHover\":%s,\"verifiedInstance\":\"%s\"",
+    printf("{\"version\":2,\"available\":true,\"ready\":%s,\"idle\":%s,\"legacyHandles\":%s,\"directed\":%s,\"bleOnly\":%s,\"discovery\":%s,\"touchClicks\":%s,\"touchHover\":%s,\"stylusHover\":%s,\"wheelMouse\":%s,\"verifiedInstance\":\"%s\"",
            (reply.data[0]&STATUS_READY)?"true":"false",reply.data[1]?"true":"false",
            (reply.data[0]&STATUS_LEGACY_HANDLES)?"true":"false",
            (reply.data[0]&STATUS_DIRECTED)?"true":"false",
            (reply.data[0]&STATUS_BLE_ONLY)?"true":"false",
             (reply.data[0]&STATUS_DISCOVERY)?"true":"false",(reply.data[0]&STATUS_TOUCH)?"true":"false",
-            hover?"true":"false",stylus?"true":"false",token);
+            hover?"true":"false",stylus?"true":"false",wheel?"true":"false",token);
     if (peers) {
         printf(",\"readyPeers\":[");
         for (unsigned i = 2; i < reply.size; i += 17)

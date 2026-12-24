@@ -61,7 +61,7 @@ struct link_snapshot {
 struct otg_ble_hid;
 enum ble_kind { BLE_ROOT, BLE_SERVICE, BLE_REPORT, BLE_MAP, BLE_INFO,
                 BLE_REF, BLE_ADV, BLE_LEDS, BLE_CONTROL };
-#define BLE_OBJECT_COUNT 14
+#define BLE_OBJECT_COUNT 16
 /* The keyboard output report uses a separate Report Reference. */
 #define BLE_LED_REF BLE_INPUT_COUNT
 struct ble_object { struct otg_ble_hid *b; enum ble_kind kind; int report; };
@@ -393,9 +393,10 @@ static void hci_event_poll(struct otg_ble_hid *b)
 }
 static const char *path_for(const struct ble_object *o)
 {
-    static const char *const inputs[] = {ROOT "/hid/keys", ROOT "/hid/pointer", ROOT "/hid/touch"};
+    static const char *const inputs[] = {ROOT "/hid/keys", ROOT "/hid/pointer", ROOT "/hid/touch", ROOT "/hid/wheel"};
     static const char *const refs[] = {ROOT "/hid/keys/reference", ROOT "/hid/pointer/reference",
-                                       ROOT "/hid/touch/reference", ROOT "/hid/leds/reference"};
+                                       ROOT "/hid/touch/reference", ROOT "/hid/wheel/reference",
+                                       ROOT "/hid/leds/reference"};
     switch (o->kind) {
     case BLE_ROOT: return ROOT;
     case BLE_SERVICE: return ROOT "/hid";
@@ -421,8 +422,8 @@ static uint16_t object_handle(const struct ble_object *o)
     case BLE_SERVICE: return base;
     case BLE_MAP: return base + 0x02;
     case BLE_INFO: return base + 0x04;
-    case BLE_REPORT: return base + (uint16_t[]){0x06, 0x0a, 0x13}[o->report];
-    case BLE_REF: return base + (uint16_t[]){0x08, 0x0c, 0x15, 0x0f}[o->report];
+    case BLE_REPORT: return base + (uint16_t[]){0x06, 0x0a, 0x13, 0x17}[o->report];
+    case BLE_REF: return base + (uint16_t[]){0x08, 0x0c, 0x15, 0x19, 0x0f}[o->report];
     case BLE_LEDS: return base + 0x0e;
     case BLE_CONTROL: return base + 0x11;
     default: return 0;
@@ -535,7 +536,8 @@ static bool subscriptions_safe(const struct otg_ble_hid *b)
 
 static bool all_notifying(const struct otg_ble_hid *b)
 {
-    return b->notifying[BLE_KEYBOARD] && b->notifying[BLE_POINTER] && b->notifying[BLE_TOUCH];
+    return b->notifying[BLE_KEYBOARD] && b->notifying[BLE_POINTER] &&
+           b->notifying[BLE_TOUCH] && b->notifying[BLE_WHEEL];
 }
 
 /* BlueZ 5.72 retains CCC subscriptions for bonded peers across disconnects;
@@ -621,7 +623,8 @@ static void refresh_peer(struct otg_ble_hid *b)
             }
         }
         if(b->peer_connected && b->app_registered && (!b->resident || b->session_enabled) &&
-            all_notifying(b) && b->subscription_path[0] && b->subscription_path[1] && b->subscription_path[2] &&
+            all_notifying(b) && b->subscription_path[0] && b->subscription_path[1] &&
+            b->subscription_path[2] && b->subscription_path[3] &&
            subscriptions_safe(b) && !b->suspended &&
            otg_ble_hid_set_peer(b,address)) {
             fprintf(stderr,"INFO: BLE selected paired phone %s\n",b->peer_address);
@@ -640,7 +643,7 @@ static void update_channel_state(struct otg_ble_hid *b)
         !b->app_registered ? "GATT not registered" :
         !b->peer_connected ? (b->peer_wait_reason ? b->peer_wait_reason : "waiting for target connection") :
         !all_notifying(b) || (b->devices && !b->peer_address[0]) ?
-            "waiting for keyboard, pointer and touchscreen subscriptions from the same phone" :
+            "waiting for keyboard, pointer, touchscreen and wheel subscriptions from the same phone" :
         !subscriptions_safe(b) ? "cannot associate all BLE HID subscriptions while classic Bluetooth is connected" :
         b->suspended ? "phone suspended HID input" : NULL;
     if(g_strcmp0(reason,b->wait_reason)) {
@@ -862,7 +865,8 @@ static bool register_objects(struct otg_ble_hid *b)
         {b,BLE_ROOT,0}, {b,BLE_SERVICE,0}, {b,BLE_MAP,0}, {b,BLE_INFO,0},
         {b,BLE_REPORT,BLE_KEYBOARD}, {b,BLE_REPORT,BLE_POINTER}, {b,BLE_REF,BLE_KEYBOARD},
         {b,BLE_REF,BLE_POINTER}, {b,BLE_LEDS,0}, {b,BLE_REF,BLE_LED_REF}, {b,BLE_CONTROL,0},
-        {b,BLE_REPORT,BLE_TOUCH}, {b,BLE_REF,BLE_TOUCH}, {b,BLE_ADV,0}
+        {b,BLE_REPORT,BLE_TOUCH}, {b,BLE_REF,BLE_TOUCH},
+        {b,BLE_REPORT,BLE_WHEEL}, {b,BLE_REF,BLE_WHEEL}, {b,BLE_ADV,0}
     };
     _Static_assert(G_N_ELEMENTS(objects) == BLE_OBJECT_COUNT, "GATT object count");
     memcpy(b->objects,objects,sizeof(objects));
@@ -1013,6 +1017,7 @@ static bool reg(void *ctx,uint16_t id,const uint8_t *desc,uint16_t size)
 {
     struct otg_ble_hid *b=ctx;
     int n=ble_input_index(id);
+    if (n<0 || n>=BLE_BRIDGE_INPUT_COUNT) return false;
     uint8_t collection[BLE_REPORT_MAP_MAX];
     size_t length=ble_hogp_descriptor(id,desc,size,collection);
     if (!length) return false;
@@ -1027,6 +1032,13 @@ static bool reg(void *ctx,uint16_t id,const uint8_t *desc,uint16_t size)
     /* The bridge and both resident paths register touch last. If an earlier
      * attempt failed, finish receiving this client's set before publishing. */
     if (n!=BLE_TOUCH) return true;
+    length=ble_wheel_hogp_descriptor(collection);
+    copy=malloc(length);
+    if (!copy) return false;
+    memcpy(copy,collection,length);
+    free(b->pending_desc[BLE_WHEEL]);
+    b->pending_desc[BLE_WHEEL]=copy;
+    b->pending_size[BLE_WHEEL]=(uint16_t)length;
     size_t total=0;
     for (unsigned i=0;i<BLE_INPUT_COUNT;i++) {
         if (!b->pending_desc[i]) return false;
@@ -1084,6 +1096,26 @@ static bool send_report(void *ctx, uint16_t id, const uint8_t *data,
     struct otg_ble_hid *b = ctx;
     if (!ble_valid_report(id,data,size) || !b->channel_ready) {
         return false;
+    }
+    if (id == AOA_HID_ID_MOUSE && ble_has_wheel(data)) {
+        uint8_t pointer[OTG_POINTER_REPORT_SIZE];
+        uint8_t wheel[OTG_WHEEL_REPORT_SIZE];
+        ble_split_wheel_report(data, pointer, wheel);
+        bool pointer_changed = memcmp(b->values[BLE_POINTER], pointer, sizeof(pointer)) != 0;
+        if (b->pointer_pending && b->pending_input != BLE_POINTER)
+            changed(b, b->pending_input);
+        if (b->pointer_pending && b->pending_input == BLE_POINTER)
+            pointer_changed = true;
+        b->pointer_pending = false;
+        uint64_t now = monotonic_ns();
+        if (pointer_changed) {
+            memcpy(b->values[BLE_POINTER], pointer, sizeof(pointer));
+            changed(b, BLE_POINTER);
+        }
+        memcpy(b->values[BLE_WHEEL], wheel, sizeof(wheel));
+        b->pointer_slot_ns = now;
+        changed(b, BLE_WHEEL);
+        return true;
     }
     int input = ble_input_index(id);
     if (b->pointer_pending && (input != b->pending_input || !ble_coordinate_motion(input,b->values[input],data)))

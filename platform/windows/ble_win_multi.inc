@@ -5,7 +5,9 @@ namespace {
 static bool collect_descriptor(void *ctx, uint16_t id, const uint8_t *data, uint16_t length)
 {
     auto state = static_cast<State *>(ctx);
-    return otg_ble_win_detail::append_descriptor(state->report_map, data, length, static_cast<uint8_t>(id));
+    if (!otg_ble_win_detail::append_descriptor(state->report_map, data, length, static_cast<uint8_t>(id)))
+        return false;
+    return id != OTG_HID_ID_TOUCH || otg_ble_win_detail::append_wheel_descriptor(state->report_map);
 }
 static bool descriptor_send(void *, uint16_t, const uint8_t *, uint16_t) { return false; }
 static bool descriptor_poll(void *) { return true; }
@@ -41,7 +43,8 @@ static void serve_phone(HANDLE raw, MultiConnection *connection, const Service *
         for (;;) {
             const auto op = packet.op;
             if (op == Op::release) otg_ble_win_release_inputs(b);
-            if (op == Op::report && !send_report(b, static_cast<uint16_t>(packet.id), packet.data.data(), 8)) {
+            if (op == Op::report && !send_report(b, static_cast<uint16_t>(packet.id), packet.data.data(),
+                                                 static_cast<uint16_t>(packet.length))) {
                 std::lock_guard<std::mutex> lock(s->mutex);
                 if (s->failed || s->closing || s->stopping)
                     throw std::runtime_error("multi-phone report rejected");
