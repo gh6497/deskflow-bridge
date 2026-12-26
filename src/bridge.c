@@ -636,18 +636,44 @@ static void send_mouse_move(struct otg_bridge *b, int32_t dx, int32_t dy)
 }
 
 /*
- * Relative-mode edge pinning. Android clamps its pointer at the screen
- * edge but applies speed-dependent gain, so the device pointer drifts from the
- * server's logical one. The server also stops sending DMMV once it clamps, so
- * the move that *arrives* at an edge is the last chance to resync: overshoot
- * past that edge by a full screen and let Android's clamp land on it.
+ * A relative Android pointer can undershoot a Deskflow edge when its cooked
+ * position is ahead of the physical pointer. An outward screen-sized travel
+ * lets Android's own boundary clamp establish the edge again. Keep one flag
+ * per edge so repeated DMMV packets at the same edge do not repeatedly inject
+ * a large pulse. Moving inward rearms that edge.
  */
-static int32_t edge_pin(int32_t pos, int32_t delta, int32_t size)
+static void relative_edge_anchor(struct otg_bridge *b, int32_t x, int32_t y)
 {
-    if (delta == 0) return 0;
-    if (pos == 0) return -size;
-    if (pos == size - 1) return size;
-    return 0;
+    const int32_t maxx = b->screen_w - 1;
+    const int32_t maxy = b->screen_h - 1;
+    uint8_t flags = b->relative_edge_flags;
+
+    if (x > 0) flags &= (uint8_t)~OTG_RELATIVE_EDGE_MIN_X;
+    if (x < maxx) flags &= (uint8_t)~OTG_RELATIVE_EDGE_MAX_X;
+    if (y > 0) flags &= (uint8_t)~OTG_RELATIVE_EDGE_MIN_Y;
+    if (y < maxy) flags &= (uint8_t)~OTG_RELATIVE_EDGE_MAX_Y;
+
+    uint8_t pending = 0;
+    if (x == 0 && !(flags & OTG_RELATIVE_EDGE_MIN_X))
+        pending |= OTG_RELATIVE_EDGE_MIN_X;
+    if (maxx > 0 && x == maxx && !(flags & OTG_RELATIVE_EDGE_MAX_X))
+        pending |= OTG_RELATIVE_EDGE_MAX_X;
+    if (y == 0 && !(flags & OTG_RELATIVE_EDGE_MIN_Y))
+        pending |= OTG_RELATIVE_EDGE_MIN_Y;
+    if (maxy > 0 && y == maxy && !(flags & OTG_RELATIVE_EDGE_MAX_Y))
+        pending |= OTG_RELATIVE_EDGE_MAX_Y;
+
+    if (pending) {
+        int32_t dx = 0;
+        int32_t dy = 0;
+        if (pending & OTG_RELATIVE_EDGE_MIN_X) dx = -b->screen_w;
+        if (pending & OTG_RELATIVE_EDGE_MAX_X) dx = b->screen_w;
+        if (pending & OTG_RELATIVE_EDGE_MIN_Y) dy = -b->screen_h;
+        if (pending & OTG_RELATIVE_EDGE_MAX_Y) dy = b->screen_h;
+        mouse_travel(b, dx, dy, b->mouse_buttons);
+        flags |= pending;
+    }
+    b->relative_edge_flags = flags;
 }
 
 /*
@@ -939,6 +965,7 @@ void otg_bridge_reset_input(struct otg_bridge *b)
     b->server_x = b->server_y = 0;
     b->active = b->have_mouse_pos = false;
     b->have_server_pos = false;
+    b->relative_edge_flags = 0;
     b->residual_hscroll = b->residual_vscroll = 0;
     b->motion_residual_x = b->motion_residual_y = 0;
     b->unlock_attempted = false;
@@ -984,6 +1011,7 @@ bool otg_bridge_resize(struct otg_bridge *b, int32_t width, int32_t height)
     if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
         b->have_mouse_pos = false;
         b->have_server_pos = false;
+        b->relative_edge_flags = 0;
     }
     if (b->active) send_mouse_state(b, 0, 0);
     return true;
@@ -1034,6 +1062,11 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
         send_mouse_state(b, 0, 0); /* hover at enter position, never click */
     } else {
         mouse_warp(b, b->mouse_x, b->mouse_y);
+        /* mouse_warp always establishes the minimum corner first. Keep those
+         * anchors and verify any maximum edge with the same outward pulse used
+         * for later DMMV targets. */
+        b->relative_edge_flags = OTG_RELATIVE_EDGE_MIN_X | OTG_RELATIVE_EDGE_MIN_Y;
+        relative_edge_anchor(b, b->mouse_x, b->mouse_y);
     }
     send_keyboard_report(b);
     if (b->unlock_pin[0] && !b->unlock_attempted) {
@@ -1084,6 +1117,7 @@ void otg_bridge_leave(struct otg_bridge *b)
     }
     b->have_mouse_pos = false;
     b->have_server_pos = false;
+    b->relative_edge_flags = 0;
     b->residual_hscroll = 0;
     b->residual_vscroll = 0;
     b->side_button_1_down = false;
@@ -1481,11 +1515,13 @@ void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y)
         b->mouse_y = ty;
         b->have_mouse_pos = true;
         mouse_warp(b, tx, ty);
+        b->relative_edge_flags = OTG_RELATIVE_EDGE_MIN_X | OTG_RELATIVE_EDGE_MIN_Y;
+        relative_edge_anchor(b, tx, ty);
     } else {
         b->mouse_x = tx;
         b->mouse_y = ty;
-        send_mouse_move(b, dx + edge_pin(tx, dx, b->screen_w),
-                        dy + edge_pin(ty, dy, b->screen_h));
+        send_mouse_move(b, dx, dy);
+        relative_edge_anchor(b, tx, ty);
     }
 }
 

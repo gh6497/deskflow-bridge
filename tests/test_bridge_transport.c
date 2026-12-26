@@ -122,6 +122,59 @@ static void test_usb_partial_registration(void)
     fail_registration = 0;
 }
 
+static void test_relative_edge_anchor(void)
+{
+    struct otg_bridge b;
+    reports = 0;
+    CHECK(!otg_bridge_open(&b, "mock", 1080, 2340, OTG_MOUSE_RELATIVE));
+    otg_bridge_enter(&b, 540, 1170, 0);
+
+    unsigned before = (unsigned)reports;
+    otg_bridge_mouse_move(&b, 1079, 1170);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_X);
+    CHECK((unsigned)reports > before);
+
+    before = (unsigned)reports;
+    otg_bridge_mouse_move(&b, 1079, 1170);
+    CHECK((unsigned)reports == before);
+
+    otg_bridge_mouse_move(&b, 1078, 1170);
+    CHECK(!(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_X));
+    before = (unsigned)reports;
+    otg_bridge_mouse_move(&b, 1079, 1170);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_X);
+    CHECK((unsigned)reports > before);
+
+    otg_bridge_mouse_move(&b, 0, 1170);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MIN_X);
+    CHECK(!(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_X));
+    before = (unsigned)reports;
+    otg_bridge_mouse_move(&b, 0, 1170);
+    CHECK((unsigned)reports == before);
+
+    otg_bridge_mouse_move(&b, 0, 1);
+    CHECK(!(b.relative_edge_flags & OTG_RELATIVE_EDGE_MIN_Y));
+    otg_bridge_mouse_move(&b, 0, 0);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MIN_Y);
+    before = (unsigned)reports;
+    otg_bridge_mouse_move(&b, 0, 0);
+    CHECK((unsigned)reports == before);
+
+    otg_bridge_mouse_move(&b, 0, 2338);
+    CHECK(!(b.relative_edge_flags & OTG_RELATIVE_EDGE_MIN_Y));
+    otg_bridge_mouse_move(&b, 0, 2339);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_Y);
+
+    before = (unsigned)reports;
+    otg_bridge_mouse_rel_move(&b, -1, 0);
+    CHECK(b.relative_edge_flags & OTG_RELATIVE_EDGE_MAX_Y);
+    CHECK((unsigned)reports == before + 1);
+
+    otg_bridge_leave(&b);
+    CHECK(b.relative_edge_flags == 0);
+    otg_bridge_close(&b);
+}
+
 static bool report_has_key(const uint8_t *data, uint8_t key)
 {
     for (unsigned i = 2; i < AOA_KEYBOARD_REPORT_SIZE; ++i) if (data[i] == key) return true;
@@ -900,6 +953,7 @@ int main(void)
     test_usb_absolute_mouse_lifecycle(OTG_MOUSE_ABSOLUTE_TOUCH);
     test_usb_partial_registration();
     test_ble_report_map();
+    test_relative_edge_anchor();
     puts("PASS: default USB descriptors, absolute coordinates, buttons, wheel, keyboard, Home/Back shortcuts, side-button swipes, unlock mouse suppression/cursor tracking/resize and close lifecycle");
     return 0;
 }

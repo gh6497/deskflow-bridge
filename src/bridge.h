@@ -42,6 +42,13 @@ enum otg_mouse_mode {
     OTG_MOUSE_ABSOLUTE_TOUCH,
 };
 
+enum otg_relative_edge_flag {
+    OTG_RELATIVE_EDGE_MIN_X = 1u << 0,
+    OTG_RELATIVE_EDGE_MAX_X = 1u << 1,
+    OTG_RELATIVE_EDGE_MIN_Y = 1u << 2,
+    OTG_RELATIVE_EDGE_MAX_Y = 1u << 3,
+};
+
 enum otg_middle_button_action {
     OTG_MIDDLE_BUTTON_NORMAL,
     OTG_MIDDLE_BUTTON_HOME,
@@ -101,6 +108,8 @@ struct otg_bridge {
     int32_t server_x, server_y; /* latest Deskflow absolute cursor position */
     bool have_mouse_pos;
     bool have_server_pos;
+    /* Edges already anchored by an outward relative report. */
+    uint8_t relative_edge_flags;
     /*
      * True between "enter" and "leave", i.e. while the phone is the screen
      * the server is sending mouse events for.  Motion received outside that
