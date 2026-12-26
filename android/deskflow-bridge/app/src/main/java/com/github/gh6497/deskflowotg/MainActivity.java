@@ -70,6 +70,8 @@ public final class MainActivity extends Activity {
     private EditText localBridgeName;
     private EditText localBridgeWidth;
     private EditText localBridgeHeight;
+    private EditText localBridgeFingerprint;
+    private Switch localBridgeTls;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
     private final ShizukuBridgeHost bridgeHost = BridgeRuntime.host();
@@ -124,6 +126,8 @@ public final class MainActivity extends Activity {
         localBridgeName = findViewById(R.id.local_bridge_name);
         localBridgeWidth = findViewById(R.id.local_bridge_width);
         localBridgeHeight = findViewById(R.id.local_bridge_height);
+        localBridgeFingerprint = findViewById(R.id.local_bridge_fingerprint);
+        localBridgeTls = findViewById(R.id.local_bridge_tls);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
@@ -137,6 +141,12 @@ public final class MainActivity extends Activity {
                 Integer.toString(metrics.widthPixels)));
         localBridgeHeight.setText(getPreferences(MODE_PRIVATE).getString("bridge_height",
                 Integer.toString(metrics.heightPixels)));
+        localBridgeTls.setChecked(getPreferences(MODE_PRIVATE).getBoolean("bridge_tls", false));
+        localBridgeFingerprint.setText(getPreferences(MODE_PRIVATE)
+                .getString("bridge_fingerprint", ""));
+        localBridgeFingerprint.setEnabled(localBridgeTls.isChecked());
+        localBridgeTls.setOnCheckedChangeListener((button, checked) ->
+                localBridgeFingerprint.setEnabled(checked));
 
         Switch connectionNotifications = findViewById(R.id.connection_notifications_enabled);
         connectionNotifications.setChecked(ConnectionNotifications.enabled(this));
@@ -240,8 +250,15 @@ public final class MainActivity extends Activity {
         String name = localBridgeName.getText().toString().trim();
         int width = parsePositive(localBridgeWidth.getText().toString());
         int height = parsePositive(localBridgeHeight.getText().toString());
+        boolean tls = localBridgeTls.isChecked();
+        String fingerprint = localBridgeFingerprint.getText().toString().trim();
         if (host.isEmpty() || name.isEmpty() || width <= 0 || height <= 0) {
             Toast.makeText(this, R.string.local_bridge_invalid_config,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (tls && fingerprint.isEmpty()) {
+            Toast.makeText(this, R.string.local_bridge_tls_fingerprint_required,
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -250,6 +267,8 @@ public final class MainActivity extends Activity {
                 .putString("bridge_name", name)
                 .putString("bridge_width", Integer.toString(width))
                 .putString("bridge_height", Integer.toString(height))
+                .putBoolean("bridge_tls", tls)
+                .putString("bridge_fingerprint", fingerprint)
                 .apply();
         Intent service = new Intent(this, BridgeForegroundService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
@@ -258,7 +277,7 @@ public final class MainActivity extends Activity {
         int mouseMode = "relative".equals(mode) ? 1 : "absolute-mouse".equals(mode) ? 2 :
                 "absolute-touch".equals(mode) ? 3 : 0;
         if (!bridgeHost.start(host, 24800, name, width, height, mouseMode,
-                Build.VERSION.SDK_INT)) {
+                Build.VERSION.SDK_INT, tls, fingerprint)) {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();

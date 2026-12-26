@@ -116,7 +116,7 @@
     <string name="transfer_saved">已保存，可以删除私有副本释放空间。</string>
     <string name="transfer_failed">传输失败或已取消。请检查文件读取权限、剩余空间和单文件 1 GiB 限制。已完成的文件会保留，需手动重试。</string>
     <string name="local_bridge_title">让此手机作为 Deskflow 屏幕</string>
-    <string name="local_bridge_help">手机通过 Wi-Fi 直接连接 Deskflow 服务端，并在本机创建 UHID 键盘和指针设备。请先启动 Shizuku，并在电脑端把手机加入屏幕布局。</string>
+    <string name="local_bridge_help">手机通过 Wi-Fi 直接连接 Deskflow 服务端，并在本机创建 UHID 键盘和指针设备。请先启动 Shizuku，并在电脑端把手机加入屏幕布局。TLS 使用服务端 SHA-256 指纹。</string>
     <string name="local_bridge_host_hint">Deskflow 服务端地址</string>
     <string name="local_bridge_name_hint">屏幕名称</string>
     <string name="local_bridge_width_hint">屏幕宽度，例如 1080</string>
@@ -134,6 +134,9 @@
     <string name="local_bridge_shizuku_bind_failed">无法绑定 Shizuku 服务。</string>
     <string name="local_bridge_invalid_config">请输入服务端地址、屏幕名称和有效的屏幕尺寸。</string>
     <string name="local_bridge_start_failed">手机桥接启动失败，请检查 Shizuku 和 /dev/uhid 访问权限。</string>
+    <string name="local_bridge_tls">使用 Deskflow TLS</string>
+    <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
+    <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
     <string-array name="local_bridge_mouse_modes">
         <item>absolute</item>
         <item>relative</item>

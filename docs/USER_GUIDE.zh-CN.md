@@ -343,7 +343,7 @@ OPPO R17（Android 10）的 PIN 界面在使用实体键盘输入时不会显示
 4. 点击 **「启动手机桥接」**。手机通过 TCP 直接连接 Deskflow，并创建本地 UHID 键盘和指针。该键鼠路径不使用 ADB。
 5. 修改服务端、屏幕尺寸或目标前，先在同一页面停止桥接。
 
-当前 Android 构建在该模式下使用普通 TCP。TLS、Android 剪贴板接入和自动锁屏处理仍属于桌面端功能，暂未接入手机本地模式。部分 Android ROM 会拒绝 shell 访问 `/dev/uhid`，还需要允许伴侣的前台通知和后台运行。
+如果 Deskflow 服务端要求 TLS，请开启 **「使用 Deskflow TLS」** 并填写服务端 SHA-256 证书指纹。手机端使用系统 `SSLSocket` 并固定校验该指纹。手机界面暂未提供客户端证书。部分 Android ROM 会拒绝 shell 访问 `/dev/uhid`，还需要允许伴侣的前台通知和后台运行。
 
 ### 传图片和文件
 

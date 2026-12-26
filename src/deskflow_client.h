@@ -100,6 +100,13 @@ df_client *df_client_connect_attempt(const char *host, uint16_t port, const char
                                      const df_client_callbacks *cbs, void *ud,
                                      const df_client_tls_options *tls, bool *unavailable);
 
+/* Connect through an already-open bidirectional stream. The caller retains
+ * ownership of the stream across df_client_disconnect(). */
+df_client *df_client_connect_attempt_fd(intptr_t fd, const char *name,
+                                        int32_t screen_w, int32_t screen_h,
+                                        const df_client_callbacks *cbs, void *ud,
+                                        bool *unavailable);
+
 enum {
     DF_RUN_IO_ERROR = -2,
     DF_RUN_PEER_CLOSED = 1,

@@ -1,5 +1,5 @@
 /* Shared Deskflow protocol and bridge engine hosted by the Android Shizuku
- * or root process.  The normal APK controls this object through AIDL.
+ * process. The normal APK controls this object through AIDL.
  * SPDX-License-Identifier: Apache-2.0 */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -34,6 +34,7 @@ struct otg_android_engine {
     int android_api;
     struct otg_bridge bridge;
     struct otg_android_uhid uhid;
+    int transport_fd;
 };
 
 static struct otg_android_engine *active_engine;
@@ -183,9 +184,11 @@ static void *engine_thread(void *arg)
 
     while (!engine->stop) {
         bool unavailable = false;
-        df_client *client = df_client_connect_attempt(
-            engine->host, engine->port, engine->name, engine->width, engine->height,
-            &callbacks, engine, &tls, &unavailable);
+        df_client *client = engine->transport_fd >= 0 ?
+            df_client_connect_attempt_fd(engine->transport_fd, engine->name,
+                engine->width, engine->height, &callbacks, engine, &unavailable) :
+            df_client_connect_attempt(engine->host, engine->port, engine->name,
+                engine->width, engine->height, &callbacks, engine, &tls, &unavailable);
         if (!client) {
             set_status(engine, "connecting");
             sleep_between_attempts(engine);
@@ -209,19 +212,27 @@ static void *engine_thread(void *arg)
     df_client_set_stop_check(NULL);
     active_engine = NULL;
     otg_bridge_close(&engine->bridge);
+    if (engine->transport_fd >= 0) {
+        close(engine->transport_fd);
+        engine->transport_fd = -1;
+    }
     set_status(engine, "stopped");
     return NULL;
 }
 
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
-    int32_t width, int32_t height, int mouse_mode, int android_api)
+    int32_t width, int32_t height, int mouse_mode, int android_api,
+    int transport_fd)
 {
     if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
         width > INT16_MAX || height > INT16_MAX || mouse_mode < OTG_MOUSE_ABSOLUTE ||
         mouse_mode > OTG_MOUSE_ABSOLUTE_TOUCH) return NULL;
     struct otg_android_engine *engine = calloc(1, sizeof(*engine));
-    if (!engine) return NULL;
+    if (!engine) {
+        if (transport_fd >= 0) close(transport_fd);
+        return NULL;
+    }
     engine->host = strdup(host);
     engine->name = strdup(name);
     engine->port = port;
@@ -229,11 +240,13 @@ struct otg_android_engine *otg_android_engine_start(
     engine->height = height;
     engine->mouse_mode = (enum otg_mouse_mode)mouse_mode;
     engine->android_api = android_api;
+    engine->transport_fd = transport_fd;
     engine->uhid.fd = -1;
     pthread_mutex_init(&engine->lock, NULL);
     set_status(engine, "starting");
     if (!engine->host || !engine->name ||
         pthread_create(&engine->thread, NULL, engine_thread, engine) != 0) {
+        if (engine->transport_fd >= 0) close(engine->transport_fd);
         free(engine->host);
         free(engine->name);
         pthread_mutex_destroy(&engine->lock);

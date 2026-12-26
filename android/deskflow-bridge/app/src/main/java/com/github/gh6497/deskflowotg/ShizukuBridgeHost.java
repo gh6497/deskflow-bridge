@@ -70,10 +70,10 @@ final class ShizukuBridgeHost {
     boolean isBound() { return service != null; }
 
     boolean start(String host, int port, String name, int width, int height,
-                  int mouseMode, int androidApi) {
+                  int mouseMode, int androidApi, boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi);
+                    mouseMode, androidApi, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
