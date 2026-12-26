@@ -115,4 +115,29 @@
     <string name="transfer_saving">正在保存…</string>
     <string name="transfer_saved">已保存，可以删除私有副本释放空间。</string>
     <string name="transfer_failed">传输失败或已取消。请检查文件读取权限、剩余空间和单文件 1 GiB 限制。已完成的文件会保留，需手动重试。</string>
+    <string name="local_bridge_title">让此手机作为 Deskflow 屏幕</string>
+    <string name="local_bridge_help">手机通过 Wi-Fi 直接连接 Deskflow 服务端，并在本机创建 UHID 键盘和指针设备。请先启动 Shizuku，并在电脑端把手机加入屏幕布局。</string>
+    <string name="local_bridge_host_hint">Deskflow 服务端地址</string>
+    <string name="local_bridge_name_hint">屏幕名称</string>
+    <string name="local_bridge_width_hint">屏幕宽度，例如 1080</string>
+    <string name="local_bridge_height_hint">屏幕高度，例如 1920</string>
+    <string name="local_bridge_shizuku">授权或启动 Shizuku</string>
+    <string name="local_bridge_start">启动手机桥接</string>
+    <string name="local_bridge_stop">停止手机桥接</string>
+    <string name="local_bridge_status_stopped">手机桥接：已停止</string>
+    <string name="local_bridge_status">手机桥接：%1$s</string>
+    <string name="local_bridge_running">Deskflow 键盘和指针桥接正在运行</string>
+    <string name="local_bridge_shizuku_unavailable">Shizuku 尚未运行。请通过无线调试启动后重试。</string>
+    <string name="local_bridge_shizuku_permission">请通过 Shizuku 授权提示，然后再次点击此按钮。</string>
+    <string name="local_bridge_shizuku_ready">Shizuku 服务已就绪。</string>
+    <string name="local_bridge_shizuku_disconnected">Shizuku 服务已断开。</string>
+    <string name="local_bridge_shizuku_bind_failed">无法绑定 Shizuku 服务。</string>
+    <string name="local_bridge_invalid_config">请输入服务端地址、屏幕名称和有效的屏幕尺寸。</string>
+    <string name="local_bridge_start_failed">手机桥接启动失败，请检查 Shizuku 和 /dev/uhid 访问权限。</string>
+    <string-array name="local_bridge_mouse_modes">
+        <item>absolute</item>
+        <item>relative</item>
+        <item>absolute-mouse</item>
+        <item>absolute-touch</item>
+    </string-array>
 </resources>

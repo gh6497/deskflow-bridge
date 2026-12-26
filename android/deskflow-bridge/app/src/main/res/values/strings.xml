@@ -116,4 +116,29 @@
     <string name="transfer_saving">Saving…</string>
     <string name="transfer_saved">Saved. You can now delete the private copy.</string>
     <string name="transfer_failed">Transfer failed or cancelled. Check file access, free space and the 1 GiB per-file limit. Already completed files are kept; retry manually.</string>
+    <string name="local_bridge_title">Use this phone as a Deskflow screen</string>
+    <string name="local_bridge_help">The phone connects directly to the Deskflow server over Wi-Fi and creates local UHID keyboard and pointer devices. Start Shizuku first. Add this phone as a screen on the computer first.</string>
+    <string name="local_bridge_host_hint">Deskflow server address</string>
+    <string name="local_bridge_name_hint">Screen name</string>
+    <string name="local_bridge_width_hint">Screen width, for example 1080</string>
+    <string name="local_bridge_height_hint">Screen height, for example 1920</string>
+    <string name="local_bridge_shizuku">Grant or start Shizuku</string>
+    <string name="local_bridge_start">Start local bridge</string>
+    <string name="local_bridge_stop">Stop local bridge</string>
+    <string name="local_bridge_status_stopped">Local bridge: stopped</string>
+    <string name="local_bridge_status">Local bridge: %1$s</string>
+    <string name="local_bridge_running">Deskflow keyboard and pointer bridge is running</string>
+    <string name="local_bridge_shizuku_unavailable">Shizuku is not running. Start it with Wireless debugging, then try again.</string>
+    <string name="local_bridge_shizuku_permission">Approve the Shizuku permission prompt, then tap this button again.</string>
+    <string name="local_bridge_shizuku_ready">Shizuku service is ready.</string>
+    <string name="local_bridge_shizuku_disconnected">Shizuku service disconnected.</string>
+    <string name="local_bridge_shizuku_bind_failed">Could not bind the Shizuku service.</string>
+    <string name="local_bridge_invalid_config">Enter a server address, screen name and valid screen dimensions.</string>
+    <string name="local_bridge_start_failed">The local bridge could not start. Check Shizuku and /dev/uhid access.</string>
+    <string-array name="local_bridge_mouse_modes">
+        <item>absolute</item>
+        <item>relative</item>
+        <item>absolute-mouse</item>
+        <item>absolute-touch</item>
+    </string-array>
 </resources>

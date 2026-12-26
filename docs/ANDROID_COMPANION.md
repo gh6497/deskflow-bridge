@@ -1,8 +1,16 @@
 # Android 伴侣应用与桌面 GUI
 
 `android/deskflow-bridge` 是可选的手机端伴侣应用。0.1.1 同时监听系统 USB 连接状态及 accessory 拔出广播，
-通过已授权的通知监听服务调用活动媒体会话的 `pause()`。不是新的键鼠连接方式，也不替代
-USB AOA / BLE、scrcpy 音频或剪贴板；不安装它仍可使用原有功能。
+通过已授权的通知监听服务调用活动媒体会话的 `pause()`。它不替代 USB AOA / BLE、scrcpy 音频或剪贴板，
+不安装它仍可使用原有桌面桥接功能。0.1.13 起，伴侣还提供实验性的手机本地 UHID 桥接。
+
+## Phone-native UHID bridge
+
+The current companion also includes an experimental phone-native bridge. It runs the shared Deskflow protocol and HID report engine inside a Shizuku UserService, then opens the phone's local `/dev/uhid` device. The normal APK owns configuration, the foreground notification and the AIDL control connection. The privileged process owns the UHID file descriptor and releases all devices when it is stopped or dies. The current APK exposes Shizuku as the privileged path. Root hosting is reserved for a later Android integration.
+
+On the companion home screen, enter the computer's reachable address, the Deskflow screen name and display dimensions. Start Shizuku through Wireless debugging, approve the app permission, and tap **Start local bridge**. The computer must still run Deskflow Server and contain the same screen name in its layout. The phone connects directly over TCP, so ADB is not part of the keyboard and mouse path.
+
+The local Android build currently supports keyboard, relative or absolute pointer reports, buttons, scrolling, the Home/Back mappings and a foreground lifecycle notification. It uses plain TCP in this first implementation. TLS, Android clipboard integration, automatic rotation and lock-state unlock remain to be integrated into this mode. A ROM that denies shell access to `/dev/uhid` cannot use the native path. Accessibility injection is not part of this bridge mode.
 
 0.1.3 按用户要求移除等待，USB 已连接转为断开后在广播回调内立即请求暂停，
 不保留定时器或待执行动作；首次 sticky 状态不触发暂停，已知 USB 断开状态保持去重。
@@ -242,7 +250,7 @@ CMake 只检查文件路径及后缀，不验证 Android 签名；签名有效�
 Linux x86_64、Windows x64、macOS Intel / Apple Silicon 的 GUI 构建均下载它并传入 `COMPANION_APK`。
 DEB、AppImage、Windows 安装器/便携 ZIP、macOS DMG/压缩包沿用同一桌面 staging 内容；
 构建目录、安装目录及安装器/镜像冒烟检查验证 APK 与输入相同。纯 CLI 包不包含 APK。
-伴侣 App 当前版本为 0.1.12，不随桌面版本降级或改版本码。
+伴侣 App 当前版本为 0.1.13，不随桌面版本降级或改版本码。
 
 需要由仓库维护者配置以下四个 **Actions repository secrets**：
 

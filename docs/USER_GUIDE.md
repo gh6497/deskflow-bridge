@@ -333,6 +333,18 @@ To get phone notifications, turn on **Notify when Deskflow connects or disconnec
 
 The companion can request that playing media pause when a USB data connection disconnects. Brief disconnections can trigger it too, and it is not limited to Deskflow USB sessions. Autoplay is a separate phone-side option, off by default, requiring a selected player. Whether media actions take effect depends on the player and system.
 
+### Run the bridge on the phone
+
+The companion can host the Deskflow client and local UHID devices on the phone. This is an experimental path for phones that can open `/dev/uhid` from the Shizuku UserService used by the current APK.
+
+1. Keep Deskflow Server running on the computer and add the phone's screen name to its layout.
+2. Install and open the current companion APK. Start Shizuku through Wireless debugging.
+3. On the companion home screen, enter the computer's reachable IP address, the exact Deskflow screen name, and the phone display dimensions. Choose a mouse mode, then tap **Grant or start Shizuku** and approve the permission.
+4. Tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
+5. Stop the bridge from the same screen before changing its target or dimensions.
+
+The current Android build uses plain TCP for this mode. TLS, Android clipboard integration and automatic lock-screen handling remain desktop-side features in this first implementation. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
+
 ### Transfer pictures and files
 
 ![Files & sharing: pending phone shares, receive actions and sending computer files to the phone](screenshots/files-en.png)

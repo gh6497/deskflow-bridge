@@ -380,6 +380,12 @@ if(BUILD_TESTING)
   add_executable(test_android_compat tests/test_android_compat.c src/android_compat.c)
   target_include_directories(test_android_compat PRIVATE src)
   add_test(NAME android_compat COMMAND test_android_compat)
+
+  add_executable(test_android_uhid_local tests/test_android_uhid_local.c
+    src/bridge.c src/android_compat.c src/keymap.c platform/android/uhid_local.c)
+  target_compile_definitions(test_android_uhid_local PRIVATE OTG_NO_AOA=1)
+  target_include_directories(test_android_uhid_local PRIVATE src platform/android)
+  add_test(NAME android_uhid_local COMMAND test_android_uhid_local)
   add_executable(test_adb_display tests/test_adb_display.c)
   target_include_directories(test_adb_display PRIVATE src)
   add_test(NAME adb_display COMMAND test_adb_display)

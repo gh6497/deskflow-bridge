@@ -15,7 +15,21 @@
 #include <stdint.h>
 
 #include "android_compat.h"
+#include "hid_report_ids.h"
+
+#ifndef OTG_NO_AOA
 #include "aoa_hid.h"
+#else
+/* Android's local UHID build does not link libusb.  The AOA state is kept in
+ * the public bridge layout for source compatibility, but is never used by the
+ * transport-only entry point. */
+struct aoa_hid {
+    int unused;
+};
+#define AOA_KEYBOARD_REPORT_SIZE OTG_KEYBOARD_REPORT_SIZE
+#define AOA_MOUSE_REPORT_SIZE 5
+#define AOA_ABSOLUTE_MOUSE_REPORT_SIZE OTG_POINTER_REPORT_SIZE
+#endif
 
 /*
  * HID transport contract.  The bridge owns the report state and encoding;

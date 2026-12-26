@@ -49,8 +49,11 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 | **ADB＋UHID** | Windows 和已经使用 ADB 的用户 | 开启并授权 USB 或无线调试 | 使用普通 ADB 驱动，不需要替换为 WinUSB。Windows 新配置推荐使用。 |
 | **USB AOA HID** | 只需要键鼠控制 | 不需要 ADB 或 USB 调试 | 类似 scrcpy OTG。Linux 需要 USB 权限；Windows 需要 libusb 可用的驱动。 |
 | **Bluetooth LE HID** | Linux，或愿意尝试的 Windows 用户 | 在手机蓝牙设置中配对或连接电脑 | Linux 和 Windows 优先使用共享多设备服务（最多 8 台手机）；Linux 未通过多设备 BlueZ 核验时会自动回退到单设备仅 BLE 模式。macOS 暂无 BLE 后端。 |
+| **手机本地 UHID** | 想让手机独立运行桥接 | 安装伴侣应用并启动 Shizuku | 手机通过 Wi-Fi 连接 Deskflow，并在本机创建 UHID 设备。当前属于实验功能。 |
 
 ADB 只在 ADB＋UHID 以及音频、剪贴板、旋转跟随、文件分享等附加功能中需要。AOA HID 可以完全不开 USB 调试使用。
+
+伴侣应用也可以在手机上独立运行桥接。打开 App 首页，填写 Deskflow 服务端地址、屏幕名称和屏幕尺寸，启动 Shizuku 并批准权限后启动手机桥接。电脑仍运行 Deskflow Server，手机通过 TCP 直接连接服务端，键鼠输入路径不使用 ADB。详见 [Android 伴侣应用](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge)。
 
 ## 可选功能
 

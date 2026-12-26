@@ -1,0 +1,318 @@
+/* Direct Linux UHID transport for an Android shell/root process.
+ * The report descriptors and reports are supplied by bridge.c, so this file
+ * only implements the uhid_event wire format and device lifetime.
+ * SPDX-License-Identifier: Apache-2.0 */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "uhid_local.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#define UHID_DESTROY 1
+#define UHID_START 2
+#define UHID_OPEN 4
+#define UHID_CREATE2 11
+#define UHID_INPUT2 12
+
+#define UHID_NAME_SIZE 128
+#define UHID_PHYS_SIZE 64
+#define UHID_UNIQ_SIZE 64
+#define UHID_CREATE2_HEADER_SIZE \
+    (UHID_NAME_SIZE + UHID_PHYS_SIZE + UHID_UNIQ_SIZE + 2 + 2 + 4 + 4 + 4 + 4)
+#define UHID_MAX_DESCRIPTOR_SIZE 4096
+#define UHID_CREATE2_PACKET_SIZE (4 + UHID_CREATE2_HEADER_SIZE + UHID_MAX_DESCRIPTOR_SIZE)
+#define UHID_INPUT2_PACKET_SIZE (4 + 2 + UHID_MAX_DESCRIPTOR_SIZE)
+
+#define UHID_OFFSET_PHYS (4 + UHID_NAME_SIZE)
+#define UHID_OFFSET_UNIQ (UHID_OFFSET_PHYS + UHID_PHYS_SIZE)
+#define UHID_OFFSET_RD_SIZE (UHID_OFFSET_UNIQ + UHID_UNIQ_SIZE)
+#define UHID_OFFSET_BUS (UHID_OFFSET_RD_SIZE + 2)
+#define UHID_OFFSET_DESCRIPTOR (4 + UHID_CREATE2_HEADER_SIZE)
+#define UHID_BUS_USB 3
+
+#define UHID_VENDOR 0x1209
+
+static void put_le16(uint8_t *dst, uint16_t value)
+{
+    dst[0] = (uint8_t)value;
+    dst[1] = (uint8_t)(value >> 8);
+}
+
+static void put_le32(uint8_t *dst, uint32_t value)
+{
+    dst[0] = (uint8_t)value;
+    dst[1] = (uint8_t)(value >> 8);
+    dst[2] = (uint8_t)(value >> 16);
+    dst[3] = (uint8_t)(value >> 24);
+}
+
+static void put_fixed_string(uint8_t *packet, size_t offset, size_t size,
+                             const char *value)
+{
+    if (!value) return;
+    size_t length = strlen(value);
+    if (length >= size) length = size - 1;
+    memcpy(packet + offset, value, length);
+}
+
+static int write_all(int fd, const void *data, size_t size)
+{
+    const uint8_t *bytes = data;
+    size_t written = 0;
+    while (written < size) {
+        ssize_t result = write(fd, bytes + written, size - written);
+        if (result > 0) {
+            written += (size_t)result;
+            continue;
+        }
+        if (result < 0 && errno == EINTR) continue;
+        return -1;
+    }
+    return 0;
+}
+
+static void wait_for_kernel_ready(int fd)
+{
+    struct pollfd descriptor = { .fd = fd, .events = POLLIN };
+    uint8_t event[UHID_CREATE2_PACKET_SIZE];
+    const int result = poll(&descriptor, 1, 300);
+    if (result <= 0 || !(descriptor.revents & POLLIN)) {
+        usleep(10000);
+        return;
+    }
+    /* START and OPEN are informational for this transport.  Consume one event
+     * so the descriptor does not retain a readiness notification forever. */
+    const ssize_t consumed = read(fd, event, sizeof(event));
+    (void)consumed;
+}
+
+static bool create_device(struct otg_android_uhid *hid, uint16_t id,
+                          const char *name, const char *uniq,
+                          uint16_t product, const uint8_t *descriptor,
+                          uint16_t descriptor_size)
+{
+    if (!hid || hid->fd < 0 || id == 0 || id > OTG_HID_ID_WHEEL ||
+        hid->registered & (1U << id) || !descriptor || !descriptor_size ||
+        descriptor_size > UHID_MAX_DESCRIPTOR_SIZE) return false;
+
+    uint8_t packet[UHID_CREATE2_PACKET_SIZE] = {0};
+    put_le32(packet, UHID_CREATE2);
+    put_fixed_string(packet, 4, UHID_NAME_SIZE, name);
+    put_fixed_string(packet, UHID_OFFSET_UNIQ, UHID_UNIQ_SIZE, uniq);
+    put_le16(packet + UHID_OFFSET_RD_SIZE, descriptor_size);
+    put_le16(packet + UHID_OFFSET_BUS, UHID_BUS_USB);
+    put_le32(packet + UHID_OFFSET_BUS + 2, UHID_VENDOR);
+    put_le32(packet + UHID_OFFSET_BUS + 6, product);
+    memcpy(packet + UHID_OFFSET_DESCRIPTOR, descriptor, descriptor_size);
+    if (write_all(hid->fd, packet, sizeof(packet)) != 0) return false;
+    wait_for_kernel_ready(hid->fd);
+    hid->registered |= 1U << id;
+    return true;
+}
+
+static bool destroy_device(struct otg_android_uhid *hid, uint16_t id)
+{
+    if (!hid || hid->fd < 0 || !(hid->registered & (1U << id))) return true;
+    uint8_t packet[UHID_CREATE2_PACKET_SIZE] = {0};
+    put_le32(packet, UHID_DESTROY);
+    const bool ok = write_all(hid->fd, packet, sizeof(packet)) == 0;
+    hid->registered &= ~(1U << id);
+    return ok;
+}
+
+static bool send_input(struct otg_android_uhid *hid, uint16_t id,
+                       const uint8_t *data, uint16_t size)
+{
+    if (!hid || hid->fd < 0 || !(hid->registered & (1U << id)) || !data || !size ||
+        size > UHID_MAX_DESCRIPTOR_SIZE) return false;
+    uint8_t packet[UHID_INPUT2_PACKET_SIZE] = {0};
+    put_le32(packet, UHID_INPUT2);
+    put_le16(packet + 4, size);
+    memcpy(packet + 6, data, size);
+    return write_all(hid->fd, packet, sizeof(packet)) == 0;
+}
+
+static bool deferred_mouse(const struct otg_android_uhid *hid)
+{
+    return hid->mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE ||
+           hid->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH;
+}
+
+static const uint8_t WAKE_REPORT_DESC[] = {
+    0x05, 0x01, 0x09, 0x80, 0xA1, 0x01, 0x15, 0x00,
+    0x25, 0x01, 0x09, 0x83, 0x75, 0x01, 0x95, 0x01,
+    0x81, 0x02, 0x75, 0x07, 0x95, 0x01, 0x81, 0x03, 0xC0,
+};
+
+static const uint8_t WHEEL_REPORT_DESC[] = {
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x07, 0x15, 0x00, 0x25, 0x01,
+    0x95, 0x07, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x01,
+    0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
+    0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+    0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F,
+    0x75, 0x08, 0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0,
+};
+
+static bool register_report(void *ctx, uint16_t id, const uint8_t *descriptor,
+                            uint16_t descriptor_size)
+{
+    struct otg_android_uhid *hid = ctx;
+    if (id == AOA_HID_ID_MOUSE && deferred_mouse(hid)) {
+        if (!descriptor || descriptor_size > sizeof(hid->deferred_mouse_desc)) return false;
+        memcpy(hid->deferred_mouse_desc, descriptor, descriptor_size);
+        hid->deferred_mouse_size = descriptor_size;
+    } else {
+        if (!create_device(hid, id, id == AOA_HID_ID_KEYBOARD ?
+                "Deskflow keyboard" : id == OTG_HID_ID_TOUCH ?
+                "Deskflow touchscreen" : "Deskflow pointer",
+                id == AOA_HID_ID_KEYBOARD ? "deskflow-kbd" :
+                id == OTG_HID_ID_TOUCH ? "deskflow-touch" : "deskflow-pointer",
+                id, descriptor, descriptor_size)) return false;
+    }
+    if (id == AOA_HID_ID_MOUSE &&
+        !(hid->registered & (1U << OTG_ANDROID_UHID_ID_WAKE))) {
+        return create_device(hid, OTG_ANDROID_UHID_ID_WAKE, "Deskflow wake",
+                             "deskflow-wake", 4, WAKE_REPORT_DESC,
+                             sizeof(WAKE_REPORT_DESC));
+    }
+    return true;
+}
+
+static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
+{
+    struct otg_android_uhid *hid = ctx;
+    if (id == AOA_HID_ID_MOUSE && deferred_mouse(hid) &&
+        size == OTG_POINTER_REPORT_SIZE &&
+        (data[OTG_POINTER_WHEEL_OFFSET] || data[OTG_POINTER_PAN_OFFSET])) {
+        if (!(hid->registered & (1U << OTG_HID_ID_WHEEL)) &&
+            !create_device(hid, OTG_HID_ID_WHEEL, "Deskflow wheel", "deskflow-wheel",
+                           5, WHEEL_REPORT_DESC, sizeof(WHEEL_REPORT_DESC))) return false;
+        uint8_t pointer[OTG_POINTER_REPORT_SIZE];
+        memcpy(pointer, data, sizeof(pointer));
+        pointer[OTG_POINTER_WHEEL_OFFSET] = 0;
+        pointer[OTG_POINTER_PAN_OFFSET] = 0;
+        if (!send_report(hid, id, pointer, sizeof(pointer))) return false;
+        const uint8_t wheel[OTG_WHEEL_REPORT_SIZE] = {
+            0, 0, 0, data[OTG_POINTER_WHEEL_OFFSET], data[OTG_POINTER_PAN_OFFSET],
+        };
+        return send_input(hid, OTG_HID_ID_WHEEL, wheel, sizeof(wheel));
+    }
+    if (id == AOA_HID_ID_MOUSE && deferred_mouse(hid) &&
+        !(hid->registered & (1U << id))) {
+        if (!size || !(data[0] & 0x02)) return true;
+        if (!create_device(hid, id, "Deskflow pointer", "deskflow-pointer", id,
+                           hid->deferred_mouse_desc, hid->deferred_mouse_size)) return false;
+    }
+    return send_input(hid, id, data, size);
+}
+
+static bool poll_transport(void *ctx)
+{
+    const struct otg_android_uhid *hid = ctx;
+    return hid && hid->fd >= 0;
+}
+
+static bool ready(void *ctx)
+{
+    const struct otg_android_uhid *hid = ctx;
+    if (!hid || hid->fd < 0) return false;
+    const uint32_t required = (1U << AOA_HID_ID_KEYBOARD) |
+        (1U << OTG_ANDROID_UHID_ID_WAKE);
+    if (hid->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH)
+        return (hid->registered & required) == required &&
+               hid->deferred_mouse_size != 0 &&
+               (hid->registered & (1U << OTG_HID_ID_TOUCH));
+    if (!deferred_mouse(hid))
+        return (hid->registered & (required | (1U << AOA_HID_ID_MOUSE))) ==
+               (required | (1U << AOA_HID_ID_MOUSE));
+    return (hid->registered & required) == required && hid->deferred_mouse_size != 0;
+}
+
+static void close_transport(void *ctx)
+{
+    struct otg_android_uhid *hid = ctx;
+    if (!hid) return;
+    if (hid->fd >= 0) {
+        const uint8_t released_keyboard[OTG_KEYBOARD_REPORT_SIZE] = {0};
+        const uint8_t released_wake = 0;
+        (void)send_input(hid, AOA_HID_ID_KEYBOARD, released_keyboard,
+                         sizeof(released_keyboard));
+        (void)send_input(hid, OTG_ANDROID_UHID_ID_WAKE, &released_wake,
+                         sizeof(released_wake));
+        for (uint16_t id = 1; id <= OTG_HID_ID_WHEEL; ++id)
+            (void)destroy_device(hid, id);
+        close(hid->fd);
+    }
+    hid->fd = -1;
+    hid->registered = 0;
+}
+
+static const char *identity(void *ctx)
+{
+    (void)ctx;
+    return NULL;
+}
+
+static bool end_pointer(void *ctx)
+{
+    struct otg_android_uhid *hid = ctx;
+    if (!hid || !deferred_mouse(hid)) return true;
+    bool ok = true;
+    if (hid->registered & (1U << OTG_HID_ID_WHEEL))
+        ok = destroy_device(hid, OTG_HID_ID_WHEEL) && ok;
+    if (hid->registered & (1U << AOA_HID_ID_MOUSE))
+        ok = destroy_device(hid, AOA_HID_ID_MOUSE) && ok;
+    return ok;
+}
+
+static const struct otg_hid_transport_ops OPS = {
+    .register_report = register_report,
+    .send = send_report,
+    .poll = poll_transport,
+    .ready = ready,
+    .close = close_transport,
+    .identity = identity,
+    .end_pointer = end_pointer,
+};
+
+bool otg_android_uhid_open(struct otg_android_uhid *hid,
+                           enum otg_mouse_mode mouse_mode,
+                           const char *path)
+{
+    if (!hid) return false;
+    memset(hid, 0, sizeof(*hid));
+    hid->fd = open(path && *path ? path : "/dev/uhid", O_RDWR | O_CLOEXEC);
+    if (hid->fd < 0) {
+        fprintf(stderr, "ERROR: cannot open Android UHID device %s: %s\n",
+                path && *path ? path : "/dev/uhid", strerror(errno));
+        return false;
+    }
+    hid->mouse_mode = mouse_mode;
+    return true;
+}
+
+void otg_android_uhid_close(struct otg_android_uhid *hid)
+{
+    close_transport(hid);
+}
+
+bool otg_android_uhid_wake(struct otg_android_uhid *hid)
+{
+    const uint8_t pressed = 1;
+    const uint8_t released = 0;
+    return send_input(hid, OTG_ANDROID_UHID_ID_WAKE, &pressed, 1) &&
+           send_input(hid, OTG_ANDROID_UHID_ID_WAKE, &released, 1);
+}
+
+const struct otg_hid_transport_ops *otg_android_uhid_ops(void)
+{
+    return &OPS;
+}

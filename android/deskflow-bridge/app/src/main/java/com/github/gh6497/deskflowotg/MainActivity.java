@@ -29,10 +29,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Switch;
 import android.widget.Toast;
+import rikka.shizuku.Shizuku;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
@@ -61,6 +66,13 @@ public final class MainActivity extends Activity {
     private TextView autoplayTarget;
     private TextView wirelessAdbAddresses;
     private View connectionNotificationSettings;
+    private EditText localBridgeHost;
+    private EditText localBridgeName;
+    private EditText localBridgeWidth;
+    private EditText localBridgeHeight;
+    private Spinner localBridgeMouseMode;
+    private TextView localBridgeStatus;
+    private final ShizukuBridgeHost bridgeHost = BridgeRuntime.host();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshConnection = new Runnable() {
         @Override
@@ -86,6 +98,16 @@ public final class MainActivity extends Activity {
             handler.postDelayed(this, 1000);
         }
     };
+    private final Runnable refreshLocalBridge = new Runnable() {
+        @Override
+        public void run() {
+            if (localBridgeStatus != null) {
+                localBridgeStatus.setText(getString(R.string.local_bridge_status,
+                        bridgeHost.status()));
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -98,6 +120,23 @@ public final class MainActivity extends Activity {
         bluetooth = BluetoothLinkStatus.get(this);
         autoplayTarget = findViewById(R.id.autoplay_target);
         wirelessAdbAddresses = findViewById(R.id.wireless_adb_addresses);
+        localBridgeHost = findViewById(R.id.local_bridge_host);
+        localBridgeName = findViewById(R.id.local_bridge_name);
+        localBridgeWidth = findViewById(R.id.local_bridge_width);
+        localBridgeHeight = findViewById(R.id.local_bridge_height);
+        localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
+        localBridgeStatus = findViewById(R.id.local_bridge_status);
+        localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                getResources().getStringArray(R.array.local_bridge_mouse_modes)));
+        localBridgeHost.setText(getPreferences(MODE_PRIVATE).getString("bridge_host", ""));
+        localBridgeName.setText(getPreferences(MODE_PRIVATE).getString("bridge_name", "android"));
+        DisplayMetrics metrics = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        localBridgeWidth.setText(getPreferences(MODE_PRIVATE).getString("bridge_width",
+                Integer.toString(metrics.widthPixels)));
+        localBridgeHeight.setText(getPreferences(MODE_PRIVATE).getString("bridge_height",
+                Integer.toString(metrics.heightPixels)));
 
         Switch connectionNotifications = findViewById(R.id.connection_notifications_enabled);
         connectionNotifications.setChecked(ConnectionNotifications.enabled(this));
@@ -135,6 +174,9 @@ public final class MainActivity extends Activity {
         findViewById(R.id.autoplay_select_player).setOnClickListener(view -> selectAutoplayPlayer());
         findViewById(R.id.open_transfers).setOnClickListener(view ->
                 startActivity(new Intent(this, TransferActivity.class)));
+        findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
+        findViewById(R.id.local_bridge_start).setOnClickListener(view -> startLocalBridge());
+        findViewById(R.id.local_bridge_stop).setOnClickListener(view -> stopLocalBridge());
     }
 
     @Override
@@ -148,12 +190,93 @@ public final class MainActivity extends Activity {
                     : R.string.status_access_required);
         }
         updateWirelessAdbAddresses();
+        handler.removeCallbacks(refreshLocalBridge);
+        refreshLocalBridge.run();
     }
 
     @Override
     protected void onPause() {
         handler.removeCallbacks(refreshConnection);
+        handler.removeCallbacks(refreshLocalBridge);
         super.onPause();
+    }
+
+    private void requestShizuku() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                Toast.makeText(this, R.string.local_bridge_shizuku_unavailable,
+                        Toast.LENGTH_LONG).show();
+                Intent intent = getPackageManager().getLaunchIntentForPackage(
+                        "moe.shizuku.privileged.api");
+                if (intent != null) startActivity(intent);
+                return;
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(100);
+                Toast.makeText(this, R.string.local_bridge_shizuku_permission,
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!bridgeHost.isBound() && !bridgeHost.bind(
+                    () -> Toast.makeText(this, R.string.local_bridge_shizuku_ready,
+                            Toast.LENGTH_SHORT).show(),
+                    () -> Toast.makeText(this, R.string.local_bridge_shizuku_disconnected,
+                            Toast.LENGTH_SHORT).show())) {
+                Toast.makeText(this, R.string.local_bridge_shizuku_bind_failed,
+                        Toast.LENGTH_LONG).show();
+            }
+        } catch (RuntimeException exception) {
+            Toast.makeText(this, R.string.local_bridge_shizuku_bind_failed,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startLocalBridge() {
+        if (!bridgeHost.isBound()) {
+            requestShizuku();
+            return;
+        }
+        String host = localBridgeHost.getText().toString().trim();
+        String name = localBridgeName.getText().toString().trim();
+        int width = parsePositive(localBridgeWidth.getText().toString());
+        int height = parsePositive(localBridgeHeight.getText().toString());
+        if (host.isEmpty() || name.isEmpty() || width <= 0 || height <= 0) {
+            Toast.makeText(this, R.string.local_bridge_invalid_config,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("bridge_host", host)
+                .putString("bridge_name", name)
+                .putString("bridge_width", Integer.toString(width))
+                .putString("bridge_height", Integer.toString(height))
+                .apply();
+        Intent service = new Intent(this, BridgeForegroundService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+        String mode = (String)localBridgeMouseMode.getSelectedItem();
+        int mouseMode = "relative".equals(mode) ? 1 : "absolute-mouse".equals(mode) ? 2 :
+                "absolute-touch".equals(mode) ? 3 : 0;
+        if (!bridgeHost.start(host, 24800, name, width, height, mouseMode,
+                Build.VERSION.SDK_INT)) {
+            stopService(service);
+            Toast.makeText(this, R.string.local_bridge_start_failed,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopLocalBridge() {
+        bridgeHost.stop();
+        stopService(new Intent(this, BridgeForegroundService.class));
+    }
+
+    private static int parsePositive(String value) {
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            return parsed > 0 ? parsed : 0;
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     private void openConnectionNotificationSettings() {

@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+package com.github.gh6497.deskflowotg;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+
+/** Keeps the user-visible bridge session alive while the setup Activity is closed. */
+public final class BridgeForegroundService extends Service {
+    private static final String CHANNEL = "local_bridge";
+    private static final int NOTIFICATION_ID = 24800;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    getString(R.string.local_bridge_title), NotificationManager.IMPORTANCE_LOW);
+            getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        }
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(getString(R.string.local_bridge_title))
+                .setContentText(getString(R.string.local_bridge_running))
+                .setOngoing(true);
+        startForeground(NOTIFICATION_ID, builder.build());
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        BridgeRuntime.host().stop();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+}

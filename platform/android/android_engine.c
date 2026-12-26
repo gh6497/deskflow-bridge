@@ -1,0 +1,269 @@
+/* Shared Deskflow protocol and bridge engine hosted by the Android Shizuku
+ * or root process.  The normal APK controls this object through AIDL.
+ * SPDX-License-Identifier: Apache-2.0 */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "android_engine.h"
+
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "android_compat.h"
+#include "bridge.h"
+#include "deskflow_client.h"
+#include "uhid_local.h"
+
+struct otg_android_engine {
+    pthread_t thread;
+    bool thread_started;
+    volatile sig_atomic_t stop;
+    pthread_mutex_t lock;
+    char status[32];
+    char *host;
+    char *name;
+    uint16_t port;
+    int32_t width;
+    int32_t height;
+    enum otg_mouse_mode mouse_mode;
+    int android_api;
+    struct otg_bridge bridge;
+    struct otg_android_uhid uhid;
+};
+
+static struct otg_android_engine *active_engine;
+
+static void set_status(struct otg_android_engine *engine, const char *status)
+{
+    pthread_mutex_lock(&engine->lock);
+    snprintf(engine->status, sizeof(engine->status), "%s", status);
+    pthread_mutex_unlock(&engine->lock);
+}
+
+static int stop_requested(void)
+{
+    return active_engine && active_engine->stop;
+}
+
+static void cb_connected(void *ud)
+{
+    set_status(ud, "connected");
+}
+
+static void cb_enter(void *ud, int16_t x, int16_t y, uint32_t seq, uint16_t mask)
+{
+    struct otg_android_engine *engine = ud;
+    (void)seq;
+    if (otg_android_uhid_wake(&engine->uhid))
+        otg_bridge_enter(&engine->bridge, x, y, mask);
+}
+
+static void cb_leave(void *ud)
+{
+    otg_bridge_leave(&((struct otg_android_engine *)ud)->bridge);
+}
+
+static void cb_key_down(void *ud, uint32_t keyid, uint16_t mask,
+                        uint16_t button, const char *language)
+{
+    struct otg_android_engine *engine = ud;
+    otg_bridge_key_event(&engine->bridge, keyid, button, mask,
+                         language != NULL, true);
+}
+
+static void cb_key_up(void *ud, uint32_t keyid, uint16_t button)
+{
+    struct otg_android_engine *engine = ud;
+    otg_bridge_key_event(&engine->bridge, keyid, button, 0, false, false);
+}
+
+static void cb_mouse_down(void *ud, uint8_t button)
+{
+    otg_bridge_mouse_button(&((struct otg_android_engine *)ud)->bridge, button, true);
+}
+
+static void cb_mouse_up(void *ud, uint8_t button)
+{
+    otg_bridge_mouse_button(&((struct otg_android_engine *)ud)->bridge, button, false);
+}
+
+static void cb_mouse_move(void *ud, int16_t x, int16_t y)
+{
+    otg_bridge_mouse_move(&((struct otg_android_engine *)ud)->bridge, x, y);
+}
+
+static void cb_mouse_rel_move(void *ud, int16_t dx, int16_t dy)
+{
+    otg_bridge_mouse_rel_move(&((struct otg_android_engine *)ud)->bridge, dx, dy);
+}
+
+static void cb_mouse_wheel(void *ud, int16_t x, int16_t y)
+{
+    otg_bridge_mouse_wheel(&((struct otg_android_engine *)ud)->bridge, x, y);
+}
+
+static void cb_disconnected(void *ud)
+{
+    struct otg_android_engine *engine = ud;
+    if (!engine->stop) set_status(engine, "connecting");
+}
+
+static int cb_idle(void *ud)
+{
+    struct otg_android_engine *engine = ud;
+    return engine->stop || !otg_bridge_check(&engine->bridge);
+}
+
+static int cb_tick(void *ud)
+{
+    struct otg_android_engine *engine = ud;
+    otg_bridge_unlock_tick(&engine->bridge);
+    return engine->stop;
+}
+
+static void sleep_between_attempts(struct otg_android_engine *engine)
+{
+    for (unsigned elapsed = 0; elapsed < 2000 && !engine->stop; elapsed += 50)
+        usleep(50000);
+}
+
+static void *engine_thread(void *arg)
+{
+    struct otg_android_engine *engine = arg;
+    struct otg_android_pointer_features features;
+    enum otg_android_profile profile;
+    if (!otg_android_profile_resolve(OTG_ANDROID_PROFILE_AUTO, engine->android_api,
+                                     &features, &profile)) {
+        set_status(engine, "error");
+        return NULL;
+    }
+
+    if (!otg_android_uhid_open(&engine->uhid, engine->mouse_mode, "/dev/uhid")) {
+        set_status(engine, "uhid-error");
+        return NULL;
+    }
+    if (otg_bridge_open_transport_with_options(&engine->bridge,
+            otg_android_uhid_ops(), &engine->uhid, engine->width, engine->height,
+            engine->mouse_mode, &features) != 0) {
+        otg_android_uhid_close(&engine->uhid);
+        set_status(engine, "uhid-error");
+        return NULL;
+    }
+    otg_bridge_set_middle_button_action(&engine->bridge, OTG_MIDDLE_BUTTON_HOME);
+    otg_bridge_set_right_button_action(&engine->bridge, OTG_RIGHT_BUTTON_BACK);
+    otg_bridge_set_side_button_action(&engine->bridge, 4, OTG_SIDE_BUTTON_SWIPE_UP);
+    otg_bridge_set_side_button_action(&engine->bridge, 5, OTG_SIDE_BUTTON_SWIPE_DOWN);
+    set_status(engine, "connecting");
+
+    df_client_callbacks callbacks = {
+        .on_connected = cb_connected,
+        .on_enter = cb_enter,
+        .on_leave = cb_leave,
+        .on_key_down = cb_key_down,
+        .on_key_up = cb_key_up,
+        .on_key_repeat = NULL,
+        .on_mouse_down = cb_mouse_down,
+        .on_mouse_up = cb_mouse_up,
+        .on_mouse_move = cb_mouse_move,
+        .on_mouse_rel_move = cb_mouse_rel_move,
+        .on_mouse_wheel = cb_mouse_wheel,
+        .on_disconnected = cb_disconnected,
+        .on_idle = cb_idle,
+        .on_tick = cb_tick,
+        .tick_interval_ms = 5,
+    };
+    df_client_tls_options tls = {0};
+    active_engine = engine;
+    df_client_set_stop_check(stop_requested);
+
+    while (!engine->stop) {
+        bool unavailable = false;
+        df_client *client = df_client_connect_attempt(
+            engine->host, engine->port, engine->name, engine->width, engine->height,
+            &callbacks, engine, &tls, &unavailable);
+        if (!client) {
+            set_status(engine, "connecting");
+            sleep_between_attempts(engine);
+            continue;
+        }
+        df_client_enable_clipboard(client, false);
+        const int result = df_client_run(client, &engine->stop);
+        df_client_disconnect(client);
+        if (engine->stop) break;
+        otg_bridge_reset_input(&engine->bridge);
+        if (result == DF_RUN_UNKNOWN_SCREEN || result == DF_RUN_IO_ERROR ||
+            result == DF_RUN_PEER_CLOSED) {
+            set_status(engine, "connecting");
+            sleep_between_attempts(engine);
+            continue;
+        }
+        set_status(engine, "error");
+        sleep_between_attempts(engine);
+    }
+
+    df_client_set_stop_check(NULL);
+    active_engine = NULL;
+    otg_bridge_close(&engine->bridge);
+    set_status(engine, "stopped");
+    return NULL;
+}
+
+struct otg_android_engine *otg_android_engine_start(
+    const char *host, uint16_t port, const char *name,
+    int32_t width, int32_t height, int mouse_mode, int android_api)
+{
+    if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
+        width > INT16_MAX || height > INT16_MAX || mouse_mode < OTG_MOUSE_ABSOLUTE ||
+        mouse_mode > OTG_MOUSE_ABSOLUTE_TOUCH) return NULL;
+    struct otg_android_engine *engine = calloc(1, sizeof(*engine));
+    if (!engine) return NULL;
+    engine->host = strdup(host);
+    engine->name = strdup(name);
+    engine->port = port;
+    engine->width = width;
+    engine->height = height;
+    engine->mouse_mode = (enum otg_mouse_mode)mouse_mode;
+    engine->android_api = android_api;
+    engine->uhid.fd = -1;
+    pthread_mutex_init(&engine->lock, NULL);
+    set_status(engine, "starting");
+    if (!engine->host || !engine->name ||
+        pthread_create(&engine->thread, NULL, engine_thread, engine) != 0) {
+        free(engine->host);
+        free(engine->name);
+        pthread_mutex_destroy(&engine->lock);
+        free(engine);
+        return NULL;
+    }
+    engine->thread_started = true;
+    return engine;
+}
+
+void otg_android_engine_stop(struct otg_android_engine *engine)
+{
+    if (!engine) return;
+    engine->stop = 1;
+    if (engine->thread_started) pthread_join(engine->thread, NULL);
+    free(engine->host);
+    free(engine->name);
+    pthread_mutex_destroy(&engine->lock);
+    free(engine);
+}
+
+const char *otg_android_engine_status(struct otg_android_engine *engine)
+{
+    static _Thread_local char result[32];
+    if (!engine) {
+        strcpy(result, "stopped");
+        return result;
+    }
+    pthread_mutex_lock(&engine->lock);
+    snprintf(result, sizeof(result), "%s", engine->status);
+    pthread_mutex_unlock(&engine->lock);
+    return result;
+}

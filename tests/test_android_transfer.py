@@ -14,8 +14,7 @@ PACKAGE = Path("com/github/gh6497/deskflowotg")
 def main():
     if not shutil.which("javac") or not shutil.which("java"):
         return 77
-    # Allow only the permissions used by the network helper, connection alerts
-    # and Bluetooth diagnostics. File transfer uses the system picker.
+    # Include the local bridge's network and foreground-service declarations.
     manifest = ET.parse(APP / "main/AndroidManifest.xml").getroot()
     android = "{http://schemas.android.com/apk/res/android}"
     provider = next(p for p in manifest.findall("application/provider")
@@ -30,6 +29,9 @@ def main():
                                    "android.permission.BLUETOOTH_ADMIN",
                                    "android.permission.BLUETOOTH_CONNECT",
                                    "android.permission.BLUETOOTH_SCAN",
+                                   "android.permission.FOREGROUND_SERVICE",
+                                   "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+                                   "android.permission.INTERNET",
                                    "android.permission.POST_NOTIFICATIONS"]
     for language in ("values", "values-zh-rCN"):
         resources = ET.parse(APP / f"main/res/{language}/strings.xml").getroot()

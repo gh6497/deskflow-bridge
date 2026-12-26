@@ -13,9 +13,17 @@ Android 包名仍保持为 `com.github.gh6497.deskflowotg`，用于兼容已安�
   单文件1 GiB、私有暂存合计32个 / 2 GiB，详见 [文件分享](../../docs/FILE_SHARING.md)。
 - 新版桌面的中键 Home / 右键 Back 通过 HID 输入直接发送，不依赖本应用；中键使用 Home 组合键，右键使用标准鼠标侧键。两项在桌面独立配置、默认普通鼠标按钮。
 - 首页的「蓝牙连接」支持扫描、按地址接入电脑和查看蓝牙链路状态。桌面通过已授权 ADB 上报时，首页同时显示 Deskflow 连接状态和方式。见 [使用说明](../../docs/ANDROID_COMPANION.md#ble-diagnostics)。
+- 首页的「手机桥接」可以让手机直接连接 Deskflow Server，并在 Shizuku UserService 中创建本地 UHID 键盘和指针。该模式不使用 ADB 输入通道，当前为实验功能。
 
 工程使用 Android 原生 Java API，不依赖 AndroidX 或第三方库，便于后续增加设备握手、
 状态同步等功能。
+
+## 手机本地桥接
+
+首页填写电脑地址、Deskflow 屏幕名称和屏幕尺寸，启动 Shizuku，并点击「启动手机桥接」。
+伴侣通过 AIDL 控制 Shizuku UserService，UserService 内的共享 C 引擎直接连接 Deskflow 并打开 `/dev/uhid`。
+前台通知用于保持用户可见的运行状态。当前本地模式使用普通 TCP，TLS、Android 剪贴板、自动旋转和锁屏状态尚未接入。
+手机 ROM 需要允许 shell 进程读写 `/dev/uhid`。
 
 ## 工作方式
 

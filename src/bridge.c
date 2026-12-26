@@ -55,6 +55,7 @@ enum {
 
 static void side_swipe_tick(struct otg_bridge *b);
 
+#ifndef OTG_NO_AOA
 static bool usb_register_report(void *ctx, uint16_t id, const uint8_t *desc,
                                 uint16_t size)
 {
@@ -95,6 +96,7 @@ static const struct otg_hid_transport_ops USB_TRANSPORT = {
     .close = usb_close,
     .identity = usb_identity,
 };
+#endif
 
 /* scrcpy SC_HID_KEYBOARD_REPORT_DESC (8-byte report: 1 modifier + 1 reserved
  * + 6 key slots). Keep the F13..F24 range for keyboard compatibility and
@@ -727,6 +729,7 @@ static void mouse_warp(struct otg_bridge *b, int32_t tx, int32_t ty)
     }
 }
 
+#ifndef OTG_NO_AOA
 static bool usb_register_input(struct otg_bridge *b)
 {
     if (!aoa_hid_register(&b->aoa, AOA_HID_ID_KEYBOARD, KEYBOARD_REPORT_DESC_FULL,
@@ -746,12 +749,31 @@ static bool usb_uses_puck(const struct otg_bridge *b)
     return b->transport_ops == &USB_TRANSPORT &&
         (b->mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || b->mouse_mode == OTG_MOUSE_ABSOLUTE_TOUCH);
 }
+#endif
+
+#ifdef OTG_NO_AOA
+static bool usb_uses_puck(const struct otg_bridge *b)
+{
+    (void)b;
+    return false;
+}
+#endif
 
 int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
                                  int32_t screen_w, int32_t screen_h,
                                  enum otg_mouse_mode mouse_mode,
                                  const struct otg_android_pointer_features *features)
 {
+#ifdef OTG_NO_AOA
+    (void)b;
+    (void)serial;
+    (void)screen_w;
+    (void)screen_h;
+    (void)mouse_mode;
+    (void)features;
+    LOG_ERR("AOA transport is unavailable in this build\n");
+    return -1;
+#else
     memset(b, 0, sizeof(*b));
     if (screen_w < 1 || screen_w > INT16_MAX ||
         screen_h < 1 || screen_h > INT16_MAX) {
@@ -785,6 +807,7 @@ int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
     }
     b->aoa.settle_input = usb_uses_puck(b);
     return 0;
+#endif
 }
 
 int otg_bridge_open(struct otg_bridge *b, const char *serial,
