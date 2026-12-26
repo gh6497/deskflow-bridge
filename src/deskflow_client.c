@@ -32,6 +32,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/select.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -41,11 +42,13 @@
 #include <string.h>
 #include <ctype.h>
 
+#ifndef OTG_ANDROID_NO_TLS
 #include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
+#endif
 
 #define DF_PROTOCOL_MAJOR 1
 #define DF_PROTOCOL_MINOR 8
@@ -155,10 +158,12 @@ struct df_client {
     size_t clipboard_limit;
     uint8_t *clipboard_local;
     size_t clipboard_local_size;
+#ifndef OTG_ANDROID_NO_TLS
     SSL_CTX *tls_ctx;
     SSL *tls_ssl;
     char *tls_fingerprint;
     char *tls_fingerprint_file;
+#endif
     bool tls_enabled;
     struct {
         uint8_t *data;
@@ -225,6 +230,7 @@ static int client_tick_interval_ms(const df_client *c)
 #define DF_POLL_WRITE POLLOUT
 #endif
 
+#ifndef OTG_ANDROID_NO_TLS
 static void tls_log_error(const char *operation)
 {
     unsigned long error = ERR_get_error();
@@ -400,14 +406,35 @@ static int tls_handshake(df_client *client, bool *unavailable)
     LOG_INFO("TLS connected (%s)\n", SSL_get_cipher(client->tls_ssl));
     return 0;
 }
+#else
+static int tls_setup(df_client *client, const df_client_tls_options *options)
+{
+    (void)client;
+    if (options && options->enabled) {
+        LOG_ERR("TLS is unavailable in the Android native build\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int tls_handshake(df_client *client, bool *unavailable)
+{
+    (void)client;
+    (void)unavailable;
+    return 0;
+}
+#endif
 
 static int io_read_full(df_socket fd, void *buf, size_t n)
 {
     uint8_t *p = buf;
     size_t got = 0;
     while (got < n) {
-        const bool tls_pending = io_client && io_client->fd == fd && io_client->tls_enabled &&
-                                 SSL_pending(io_client->tls_ssl) > 0;
+        bool tls_pending = false;
+#ifndef OTG_ANDROID_NO_TLS
+        tls_pending = io_client && io_client->fd == fd && io_client->tls_enabled &&
+                      SSL_pending(io_client->tls_ssl) > 0;
+#endif
         if (!tls_pending && (stop_check || (io_client && io_client->cbs.on_tick))) {
             if (stop_check && stop_check()) {
                 return -1;
@@ -423,6 +450,7 @@ static int io_read_full(df_socket fd, void *buf, size_t n)
             }
         }
         int r;
+ #ifndef OTG_ANDROID_NO_TLS
         if (io_client && io_client->fd == fd && io_client->tls_enabled) {
             r = SSL_read(io_client->tls_ssl, (char *)p + got, (int)(n - got));
             if (r <= 0) {
@@ -439,7 +467,9 @@ static int io_read_full(df_socket fd, void *buf, size_t n)
                 tls_log_error("read");
                 return -1;
             }
-        } else {
+        } else
+ #endif
+        {
             r = recv(fd, (char *)p + got, (int)(n - got), 0);
         }
         if (r < 0) {
@@ -462,6 +492,7 @@ static int io_write_full(df_socket fd, const void *buf, size_t n)
     size_t sent = 0;
     while (sent < n) {
         int r;
+ #ifndef OTG_ANDROID_NO_TLS
         if (io_client && io_client->fd == fd && io_client->tls_enabled) {
             r = SSL_write(io_client->tls_ssl, (const char *)p + sent, (int)(n - sent));
             if (r <= 0) {
@@ -477,7 +508,9 @@ static int io_write_full(df_socket fd, const void *buf, size_t n)
                 tls_log_error("write");
                 return -1;
             }
-        } else {
+        } else
+ #endif
+        {
 #ifdef MSG_NOSIGNAL
             r = send(fd, (const char *)p + sent, (int)(n - sent), MSG_NOSIGNAL);
 #else
@@ -1032,10 +1065,12 @@ df_client *df_client_connect_attempt(const char *host, uint16_t port, const char
 fail:
     if (io_client == c) io_client = NULL;
     io_wait_interval_ms = 500;
+#ifndef OTG_ANDROID_NO_TLS
     if (c->tls_ssl) SSL_free(c->tls_ssl);
     if (c->tls_ctx) SSL_CTX_free(c->tls_ctx);
     free(c->tls_fingerprint);
     free(c->tls_fingerprint_file);
+#endif
     df_close_socket(fd);
     df_socket_cleanup();
     free(c);
@@ -1409,6 +1444,7 @@ void df_client_disconnect(df_client *c)
         return;
     }
     if (io_client == c) io_client = NULL;
+#ifndef OTG_ANDROID_NO_TLS
     if (c->tls_ssl) {
         SSL_shutdown(c->tls_ssl);
         SSL_free(c->tls_ssl);
@@ -1422,6 +1458,7 @@ void df_client_disconnect(df_client *c)
     free(c->tls_fingerprint_file);
     c->tls_fingerprint = NULL;
     c->tls_fingerprint_file = NULL;
+#endif
     if (c->fd != DF_INVALID_SOCKET) {
         df_close_socket(c->fd);
         c->fd = DF_INVALID_SOCKET;

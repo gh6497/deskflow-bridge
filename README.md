@@ -49,8 +49,11 @@ The [illustrated user guide](docs/USER_GUIDE.md) covers installation, the first 
 | **ADB + UHID** | Windows and ADB users | Enable and authorize USB or wireless debugging | Uses the normal ADB driver; no WinUSB replacement. Recommended for a new Windows setup. |
 | **USB AOA HID** | HID-only use | No ADB or USB debugging | Similar to scrcpy OTG. Linux needs USB permission; Windows needs a libusb-compatible driver. |
 | **Bluetooth LE HID** | Linux, or Windows experimenters | Pair or connect from the phone's Bluetooth settings | Linux and Windows prefer a shared multi-device service (up to eight phones); Linux automatically falls back to single-device BLE-only mode if BlueZ is not verified for multi-device. macOS has no BLE backend. |
+| **Phone-native UHID** | Phone-side independent bridge | Install the companion and start Shizuku | The phone connects to Deskflow over Wi-Fi and creates local UHID devices. This path is experimental. |
 
 ADB is only required for ADB + UHID and for optional features such as audio, clipboard, rotation tracking, and file sharing. AOA HID can be used without USB debugging.
+
+The companion app can also run the bridge on the phone. Enter the Deskflow server address, screen name and display size on the app home screen, start Shizuku and approve its permission, then start the local bridge. The computer still runs Deskflow Server. The phone connects directly over TCP and does not use ADB for the input path. See [Android companion app](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge).
 
 ## Optional features
 

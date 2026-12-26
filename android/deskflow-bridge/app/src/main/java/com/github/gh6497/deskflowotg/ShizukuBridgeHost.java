@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+package com.github.gh6497.deskflowotg;
+
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.IBinder;
+import android.os.Binder;
+import rikka.shizuku.Shizuku;
+
+/** Binds the normal APK to the privileged native bridge process. */
+final class ShizukuBridgeHost {
+    private static final int SERVICE_VERSION = 1;
+    private IAndroidBridgeService service;
+    private ServiceConnection connection;
+    private final Binder clientToken = new Binder();
+    private Shizuku.UserServiceArgs serviceArgs;
+
+    boolean available() {
+        try {
+            return Shizuku.pingBinder() && Shizuku.checkSelfPermission() ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    boolean bind(Runnable connected, Runnable disconnected) {
+        if (!available()) return false;
+        connection = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                service = IAndroidBridgeService.Stub.asInterface(binder);
+                try { service.attachClient(clientToken); }
+                catch (Exception ignored) { }
+                if (connected != null) connected.run();
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+                if (disconnected != null) disconnected.run();
+            }
+        };
+        try {
+            serviceArgs = new Shizuku.UserServiceArgs(
+                    new ComponentName("com.github.gh6497.deskflowotg",
+                            AndroidBridgeUserService.class.getName()))
+                    .daemon(false).processNameSuffix("android_bridge").version(SERVICE_VERSION);
+            Shizuku.bindUserService(serviceArgs, connection);
+            return true;
+        } catch (RuntimeException exception) {
+            connection = null;
+            serviceArgs = null;
+            return false;
+        }
+    }
+
+    void unbind(boolean destroy) {
+        if (connection == null) return;
+        try {
+            if (serviceArgs != null) Shizuku.unbindUserService(serviceArgs, connection, destroy);
+        } catch (RuntimeException ignored) {
+            // Shizuku may already have reaped the service after the phone app died.
+        }
+        connection = null;
+        serviceArgs = null;
+        service = null;
+    }
+
+    boolean isBound() { return service != null; }
+
+    boolean start(String host, int port, String name, int width, int height,
+                  int mouseMode, int androidApi) {
+        try {
+            return service != null && service.start(host, port, name, width, height,
+                    mouseMode, androidApi);
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    void stop() {
+        try {
+            if (service != null) service.stop();
+        } catch (Exception ignored) {
+        }
+    }
+
+    String status() {
+        try {
+            return service == null ? "unbound" : service.status();
+        } catch (Exception exception) {
+            return "disconnected";
+        }
+    }
+}

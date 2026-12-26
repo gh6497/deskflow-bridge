@@ -14,6 +14,15 @@ APP = Path(__file__).resolve().parents[1] / "android/deskflow-bridge/app/src/mai
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 LAYOUTS = {
     "activity_main": {
+        "local_bridge_host": "EditText",
+        "local_bridge_name": "EditText",
+        "local_bridge_width": "EditText",
+        "local_bridge_height": "EditText",
+        "local_bridge_mouse_mode": "Spinner",
+        "local_bridge_shizuku": "Button",
+        "local_bridge_start": "Button",
+        "local_bridge_stop": "Button",
+        "local_bridge_status": "TextView",
         "connection_status": "TextView",
         "connection_transport": "TextView",
         "bluetooth_link": "TextView",
@@ -101,7 +110,7 @@ class AndroidLayoutsTest(unittest.TestCase):
                 ("ShareActivity", ("activity_share",))):
             source = (APP / f"java/com/github/gh6497/deskflowotg/{activity}.java").read_text()
             self.assertIn(f"setContentView(R.layout.{layout_names[0]})", source)
-            self.assertEqual(set(re.findall(r"R\.layout\.(\w+)", source)), set(layout_names))
+            self.assertEqual(set(re.findall(r"(?<!android\.)R\.layout\.(\w+)", source)), set(layout_names))
             expected_ids = {name for layout in layout_names for name in LAYOUTS[layout]}
             self.assertEqual(set(re.findall(r"findViewById\(R\.id\.(\w+)\)", source)), expected_ids)
             self.assertNotRegex(source, r"new (?:TextView|Button|Switch|ProgressBar|LinearLayout|ScrollView)\(")

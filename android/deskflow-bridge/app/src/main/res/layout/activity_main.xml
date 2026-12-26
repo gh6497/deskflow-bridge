@@ -18,6 +18,75 @@
             android:textSize="28sp" />
 
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/local_bridge_title"
+            android:textSize="20sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_help" />
+
+        <EditText
+            android:id="@+id/local_bridge_host"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_host_hint"
+            android:inputType="textUri" />
+
+        <EditText
+            android:id="@+id/local_bridge_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_name_hint"
+            android:inputType="text" />
+
+        <EditText
+            android:id="@+id/local_bridge_width"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_width_hint"
+            android:inputType="number" />
+
+        <EditText
+            android:id="@+id/local_bridge_height"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_height_hint"
+            android:inputType="number" />
+
+        <Spinner
+            android:id="@+id/local_bridge_mouse_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/local_bridge_shizuku"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_shizuku" />
+
+        <Button
+            android:id="@+id/local_bridge_start"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_start" />
+
+        <Button
+            android:id="@+id/local_bridge_stop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_stop" />
+
+        <TextView
+            android:id="@+id/local_bridge_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_status_stopped" />
+
+        <TextView
             android:id="@+id/connection_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -4,6 +4,18 @@
 Linux、Windows、macOS 共用 `src/uhid.c`；不调用 libusb，不使用 Android SDK 按键注入。
 Windows 使用正常 Google/厂商 ADB 驱动，无需为 AOA 替换 USB 接口驱动。
 
+## 手机本地 UHID 模式
+
+伴侣 App 还提供实验性的手机本地桥接。它复用 `src/deskflow_client.c`、`src/bridge.c`、
+`src/keymap.c` 和传输回调接口，在 Shizuku UserService 中运行共享 C 引擎，并由
+`platform/android/uhid_local.c` 直接写入手机 `/dev/uhid`。电脑继续运行 Deskflow Server，
+手机通过普通 TCP 连接服务端。该路径使用 `IAndroidBridgeService` AIDL 控制引擎生命周期，
+普通 APK 只负责配置和前台通知。
+
+当前手机构建支持键盘、相对或绝对指针、按钮、滚轮、唤醒报告以及 Home/Back 映射。第一阶段使用
+明文 TCP，尚未接入 TLS、Android 剪贴板、自动旋转和锁屏状态查询。它要求 Shizuku shell 能够读写
+`/dev/uhid`，不同 Android ROM 的 SELinux 策略可能拒绝该访问。
+
 ## 使用要求
 
 - USB 连接须开启 USB 调试并授权电脑；也可使用已配对的无线 ADB 连接。
