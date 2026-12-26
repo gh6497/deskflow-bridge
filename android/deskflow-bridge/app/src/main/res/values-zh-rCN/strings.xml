@@ -137,6 +137,7 @@
     <string name="local_bridge_tls">使用 Deskflow TLS</string>
     <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
     <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
+    <string name="local_bridge_auto_rotate">跟随手机旋转</string>
     <string-array name="local_bridge_mouse_modes">
         <item>absolute</item>
         <item>relative</item>

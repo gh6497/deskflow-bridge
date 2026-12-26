@@ -6,13 +6,18 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.DisplayMetrics;
+import android.view.Display;
 
 /** Keeps the user-visible bridge session alive while the setup Activity is closed. */
 public final class BridgeForegroundService extends Service {
     private static final String CHANNEL = "local_bridge";
     private static final int NOTIFICATION_ID = 24800;
+    private DisplayManager displayManager;
+    private DisplayManager.DisplayListener displayListener;
 
     @Override
     public void onCreate() {
@@ -30,6 +35,18 @@ public final class BridgeForegroundService extends Service {
                 .setContentText(getString(R.string.local_bridge_running))
                 .setOngoing(true);
         startForeground(NOTIFICATION_ID, builder.build());
+        displayManager = getSystemService(DisplayManager.class);
+        displayListener = new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int displayId) { }
+            @Override public void onDisplayRemoved(int displayId) { }
+            @Override public void onDisplayChanged(int displayId) {
+                if (displayId == Display.DEFAULT_DISPLAY) updateDisplay();
+            }
+        };
+        if (displayManager != null) {
+            displayManager.registerDisplayListener(displayListener, null);
+            updateDisplay();
+        }
     }
 
     @Override
@@ -39,8 +56,21 @@ public final class BridgeForegroundService extends Service {
 
     @Override
     public void onDestroy() {
+        if (displayManager != null && displayListener != null) {
+            displayManager.unregisterDisplayListener(displayListener);
+        }
         BridgeRuntime.host().stop();
         super.onDestroy();
+    }
+
+    private void updateDisplay() {
+        if (displayManager == null) return;
+        Display display = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) return;
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        BridgeRuntime.host().updateDisplay(metrics.widthPixels, metrics.heightPixels,
+                display.getRotation());
     }
 
     @Override

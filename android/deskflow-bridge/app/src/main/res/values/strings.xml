@@ -138,6 +138,7 @@
     <string name="local_bridge_tls">Use Deskflow TLS</string>
     <string name="local_bridge_fingerprint_hint">Server SHA-256 fingerprint</string>
     <string name="local_bridge_tls_fingerprint_required">Enter the server SHA-256 fingerprint before enabling TLS.</string>
+    <string name="local_bridge_auto_rotate">Follow phone rotation</string>
     <string-array name="local_bridge_mouse_modes">
         <item>absolute</item>
         <item>relative</item>

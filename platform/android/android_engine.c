@@ -35,6 +35,11 @@ struct otg_android_engine {
     struct otg_bridge bridge;
     struct otg_android_uhid uhid;
     int transport_fd;
+    bool auto_rotate;
+    bool display_pending;
+    int32_t pending_width, pending_height;
+    int pending_rotation;
+    df_client *client;
 };
 
 static struct otg_android_engine *active_engine;
@@ -124,6 +129,27 @@ static int cb_tick(void *ud)
 {
     struct otg_android_engine *engine = ud;
     otg_bridge_unlock_tick(&engine->bridge);
+    if (!engine->auto_rotate || !engine->client) {
+        return engine->stop;
+    }
+    pthread_mutex_lock(&engine->lock);
+    const bool display_pending = engine->display_pending;
+    const int32_t width = engine->pending_width;
+    const int32_t height = engine->pending_height;
+    const int rotation = engine->pending_rotation;
+    pthread_mutex_unlock(&engine->lock);
+    if (!display_pending) return engine->stop;
+    otg_bridge_set_touch_rotation(&engine->bridge, (uint8_t)rotation);
+    const int resized = df_client_resize(engine->client, width, height);
+    if (resized < 0) return 1;
+    if (resized > 0) return engine->stop;
+    if (!otg_bridge_resize(&engine->bridge, width, height)) return 1;
+    pthread_mutex_lock(&engine->lock);
+    if (engine->pending_width == width && engine->pending_height == height &&
+        engine->pending_rotation == rotation) {
+        engine->display_pending = false;
+    }
+    pthread_mutex_unlock(&engine->lock);
     return engine->stop;
 }
 
@@ -194,8 +220,10 @@ static void *engine_thread(void *arg)
             sleep_between_attempts(engine);
             continue;
         }
+        engine->client = client;
         df_client_enable_clipboard(client, false);
         const int result = df_client_run(client, &engine->stop);
+        engine->client = NULL;
         df_client_disconnect(client);
         if (engine->stop) break;
         otg_bridge_reset_input(&engine->bridge);
@@ -223,7 +251,7 @@ static void *engine_thread(void *arg)
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd)
+    int transport_fd, bool auto_rotate)
 {
     if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
         width > INT16_MAX || height > INT16_MAX || mouse_mode < OTG_MOUSE_ABSOLUTE ||
@@ -241,6 +269,7 @@ struct otg_android_engine *otg_android_engine_start(
     engine->mouse_mode = (enum otg_mouse_mode)mouse_mode;
     engine->android_api = android_api;
     engine->transport_fd = transport_fd;
+    engine->auto_rotate = auto_rotate;
     engine->uhid.fd = -1;
     pthread_mutex_init(&engine->lock, NULL);
     set_status(engine, "starting");
@@ -255,6 +284,19 @@ struct otg_android_engine *otg_android_engine_start(
     }
     engine->thread_started = true;
     return engine;
+}
+
+void otg_android_engine_update_display(struct otg_android_engine *engine,
+                                       int32_t width, int32_t height, int rotation)
+{
+    if (!engine || !engine->auto_rotate || width < 1 || height < 1 ||
+        width > INT16_MAX || height > INT16_MAX || rotation < 0 || rotation > 3) return;
+    pthread_mutex_lock(&engine->lock);
+    engine->pending_width = width;
+    engine->pending_height = height;
+    engine->pending_rotation = rotation;
+    engine->display_pending = true;
+    pthread_mutex_unlock(&engine->lock);
 }
 
 void otg_android_engine_stop(struct otg_android_engine *engine)

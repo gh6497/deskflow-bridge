@@ -22,7 +22,7 @@ Android 包名仍保持为 `com.github.gh6497.deskflowotg`，用于兼容已安�
 
 首页填写电脑地址、Deskflow 屏幕名称和屏幕尺寸，启动 Shizuku，并点击「启动手机桥接」。
 伴侣通过 AIDL 控制 Shizuku UserService，UserService 内的共享 C 引擎直接连接 Deskflow 并打开 `/dev/uhid`。
-前台通知用于保持用户可见的运行状态。当前本地模式支持服务端 TLS SHA-256 指纹校验，暂未提供客户端证书、Android 剪贴板、自动旋转和锁屏状态查询。
+前台通知用于保持用户可见的运行状态。当前本地模式支持服务端 TLS SHA-256 指纹校验和可选自动旋转，暂未提供客户端证书、Android 剪贴板和锁屏状态查询。
 手机 ROM 需要允许 shell 进程读写 `/dev/uhid`。
 
 ## 工作方式
