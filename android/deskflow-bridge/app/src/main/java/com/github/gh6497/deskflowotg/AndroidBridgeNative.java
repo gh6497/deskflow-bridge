@@ -9,8 +9,9 @@ final class AndroidBridgeNative {
 
     private AndroidBridgeNative() {}
 
+    static native int openTls(String host, int port, String fingerprint);
     static native long start(String host, int port, String name, int width, int height,
-                             int mouseMode, int androidApi);
+                             int mouseMode, int androidApi, int transportFd);
     static native void stop(long handle);
     static native String status(long handle);
 }

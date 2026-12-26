@@ -343,7 +343,7 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 4. Tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
 5. Stop the bridge from the same screen before changing its target or dimensions.
 
-The current Android build uses plain TCP for this mode. TLS, Android clipboard integration and automatic lock-screen handling remain desktop-side features in this first implementation. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
+Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerprint when the Deskflow server requires TLS. The Android path pins that fingerprint with the system `SSLSocket` implementation. Client certificates are not exposed in the phone UI yet. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
 
 ### Transfer pictures and files
 

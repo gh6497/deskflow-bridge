@@ -62,6 +62,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <Switch
+            android:id="@+id/local_bridge_tls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/local_bridge_tls" />
+
+        <EditText
+            android:id="@+id/local_bridge_fingerprint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_fingerprint_hint"
+            android:inputType="text" />
+
         <Button
             android:id="@+id/local_bridge_shizuku"
             android:layout_width="match_parent"

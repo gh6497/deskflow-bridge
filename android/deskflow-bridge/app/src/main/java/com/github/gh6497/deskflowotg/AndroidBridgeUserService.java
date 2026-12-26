@@ -35,9 +35,13 @@ public final class AndroidBridgeUserService extends IAndroidBridgeService.Stub {
 
     @Override
     public synchronized boolean start(String host, int port, String name, int width, int height,
-                                      int mouseMode, int androidApi) {
+                                      int mouseMode, int androidApi, boolean tls,
+                                      String fingerprint) {
         if (handle != 0) return true;
-        handle = AndroidBridgeNative.start(host, port, name, width, height, mouseMode, androidApi);
+        int transportFd = tls ? AndroidBridgeNative.openTls(host, port, fingerprint) : -1;
+        if (tls && transportFd < 0) return false;
+        handle = AndroidBridgeNative.start(host, port, name, width, height, mouseMode,
+                androidApi, transportFd);
         return handle != 0;
     }
 

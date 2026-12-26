@@ -165,6 +165,7 @@ struct df_client {
     char *tls_fingerprint_file;
 #endif
     bool tls_enabled;
+    bool keep_fd;
     struct {
         uint8_t *data;
         size_t size, expected;
@@ -983,16 +984,19 @@ static df_socket tcp_connect(const char *host, uint16_t port)
     return fd;
 }
 
-df_client *df_client_connect_attempt(const char *host, uint16_t port, const char *name,
-                                     int32_t screen_w, int32_t screen_h,
-                                     const df_client_callbacks *cbs, void *ud,
-                                     const df_client_tls_options *tls, bool *unavailable)
+static df_client *df_client_connect_attempt_internal(const char *host, uint16_t port,
+                                                     const char *name, int32_t screen_w,
+                                                     int32_t screen_h,
+                                                     const df_client_callbacks *cbs, void *ud,
+                                                     const df_client_tls_options *tls,
+                                                     bool *unavailable, df_socket supplied_fd,
+                                                     bool supplied)
 {
     if (unavailable) *unavailable = false;
     if (df_socket_init() != 0) {
         return NULL;
     }
-    df_socket fd = tcp_connect(host, port);
+    df_socket fd = supplied ? supplied_fd : tcp_connect(host, port);
     if (fd == DF_INVALID_SOCKET) {
         if (unavailable) *unavailable = true;
         df_socket_cleanup();
@@ -1001,11 +1005,12 @@ df_client *df_client_connect_attempt(const char *host, uint16_t port, const char
 
     df_client *c = calloc(1, sizeof(*c));
     if (!c) {
-        df_close_socket(fd);
+        if (!supplied) df_close_socket(fd);
         df_socket_cleanup();
         return NULL;
     }
     c->fd = fd;
+    c->keep_fd = supplied;
     c->screen_w = screen_w;
     c->screen_h = screen_h;
     c->cbs = *cbs;
@@ -1071,10 +1076,34 @@ fail:
     free(c->tls_fingerprint);
     free(c->tls_fingerprint_file);
 #endif
-    df_close_socket(fd);
+    if (!c->keep_fd) df_close_socket(fd);
     df_socket_cleanup();
     free(c);
     return NULL;
+}
+
+df_client *df_client_connect_attempt(const char *host, uint16_t port, const char *name,
+                                     int32_t screen_w, int32_t screen_h,
+                                     const df_client_callbacks *cbs, void *ud,
+                                     const df_client_tls_options *tls, bool *unavailable)
+{
+    return df_client_connect_attempt_internal(host, port, name, screen_w, screen_h,
+                                              cbs, ud, tls, unavailable,
+                                              DF_INVALID_SOCKET, false);
+}
+
+df_client *df_client_connect_attempt_fd(intptr_t fd, const char *name,
+                                        int32_t screen_w, int32_t screen_h,
+                                        const df_client_callbacks *cbs, void *ud,
+                                        bool *unavailable)
+{
+    if (fd < 0) {
+        if (unavailable) *unavailable = true;
+        return NULL;
+    }
+    return df_client_connect_attempt_internal(NULL, 0, name, screen_w, screen_h,
+                                              cbs, ud, NULL, unavailable,
+                                              (df_socket)fd, true);
 }
 
 df_client *df_client_connect_ex(const char *host, uint16_t port, const char *name,
@@ -1459,7 +1488,7 @@ void df_client_disconnect(df_client *c)
     c->tls_fingerprint = NULL;
     c->tls_fingerprint_file = NULL;
 #endif
-    if (c->fd != DF_INVALID_SOCKET) {
+    if (c->fd != DF_INVALID_SOCKET && !c->keep_fd) {
         df_close_socket(c->fd);
         c->fd = DF_INVALID_SOCKET;
     }
