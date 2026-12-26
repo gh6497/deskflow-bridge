@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     private EditText localBridgeHeight;
     private EditText localBridgeFingerprint;
     private Switch localBridgeTls;
+    private Switch localBridgeAutoRotate;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
     private final ShizukuBridgeHost bridgeHost = BridgeRuntime.host();
@@ -128,6 +129,7 @@ public final class MainActivity extends Activity {
         localBridgeHeight = findViewById(R.id.local_bridge_height);
         localBridgeFingerprint = findViewById(R.id.local_bridge_fingerprint);
         localBridgeTls = findViewById(R.id.local_bridge_tls);
+        localBridgeAutoRotate = findViewById(R.id.local_bridge_auto_rotate);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
@@ -144,6 +146,8 @@ public final class MainActivity extends Activity {
         localBridgeTls.setChecked(getPreferences(MODE_PRIVATE).getBoolean("bridge_tls", false));
         localBridgeFingerprint.setText(getPreferences(MODE_PRIVATE)
                 .getString("bridge_fingerprint", ""));
+        localBridgeAutoRotate.setChecked(getPreferences(MODE_PRIVATE)
+                .getBoolean("bridge_auto_rotate", false));
         localBridgeFingerprint.setEnabled(localBridgeTls.isChecked());
         localBridgeTls.setOnCheckedChangeListener((button, checked) ->
                 localBridgeFingerprint.setEnabled(checked));
@@ -251,6 +255,7 @@ public final class MainActivity extends Activity {
         int width = parsePositive(localBridgeWidth.getText().toString());
         int height = parsePositive(localBridgeHeight.getText().toString());
         boolean tls = localBridgeTls.isChecked();
+        boolean autoRotate = localBridgeAutoRotate.isChecked();
         String fingerprint = localBridgeFingerprint.getText().toString().trim();
         if (host.isEmpty() || name.isEmpty() || width <= 0 || height <= 0) {
             Toast.makeText(this, R.string.local_bridge_invalid_config,
@@ -269,6 +274,7 @@ public final class MainActivity extends Activity {
                 .putString("bridge_height", Integer.toString(height))
                 .putBoolean("bridge_tls", tls)
                 .putString("bridge_fingerprint", fingerprint)
+                .putBoolean("bridge_auto_rotate", autoRotate)
                 .apply();
         Intent service = new Intent(this, BridgeForegroundService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
@@ -277,10 +283,17 @@ public final class MainActivity extends Activity {
         int mouseMode = "relative".equals(mode) ? 1 : "absolute-mouse".equals(mode) ? 2 :
                 "absolute-touch".equals(mode) ? 3 : 0;
         if (!bridgeHost.start(host, 24800, name, width, height, mouseMode,
-                Build.VERSION.SDK_INT, tls, fingerprint)) {
+                Build.VERSION.SDK_INT, autoRotate, tls, fingerprint)) {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (autoRotate) {
+            DisplayMetrics metrics = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            bridgeHost.updateDisplay(metrics.widthPixels, metrics.heightPixels,
+                    getWindowManager().getDefaultDisplay().getRotation());
         }
     }
 

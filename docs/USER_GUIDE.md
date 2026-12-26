@@ -345,6 +345,8 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 
 Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerprint when the Deskflow server requires TLS. The Android path pins that fingerprint with the system `SSLSocket` implementation. Client certificates are not exposed in the phone UI yet. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
 
+Enable **Follow phone rotation** to update the Deskflow screen dimensions and pointer coordinates when the phone rotates. The bridge keeps its UHID devices and applies the new dimensions after the Deskflow client acknowledges the update.
+
 ### Transfer pictures and files
 
 ![Files & sharing: pending phone shares, receive actions and sending computer files to the phone](screenshots/files-en.png)

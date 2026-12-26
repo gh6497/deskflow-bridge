@@ -345,6 +345,8 @@ OPPO R17（Android 10）的 PIN 界面在使用实体键盘输入时不会显示
 
 如果 Deskflow 服务端要求 TLS，请开启 **「使用 Deskflow TLS」** 并填写服务端 SHA-256 证书指纹。手机端使用系统 `SSLSocket` 并固定校验该指纹。手机界面暂未提供客户端证书。部分 Android ROM 会拒绝 shell 访问 `/dev/uhid`，还需要允许伴侣的前台通知和后台运行。
 
+开启 **「跟随手机旋转」** 后，手机旋转时会更新 Deskflow 屏幕尺寸和指针坐标。桥接不会重建 UHID 设备，会在 Deskflow 客户端确认尺寸更新后应用新的坐标范围。
+
 ### 传图片和文件
 
 ![文件与分享窗口：手机待发送文件、接收按钮以及电脑向手机发送入口](screenshots/files-zh-CN.png)
