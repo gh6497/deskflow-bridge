@@ -8,7 +8,7 @@ import android.os.Binder;
 import rikka.shizuku.Shizuku;
 
 /** Binds the normal APK to the privileged native bridge process. */
-final class ShizukuBridgeHost {
+final class ShizukuBridgeHost implements AndroidBridgeHost {
     private static final int SERVICE_VERSION = 1;
     private IAndroidBridgeService service;
     private ServiceConnection connection;
@@ -24,7 +24,11 @@ final class ShizukuBridgeHost {
         }
     }
 
-    boolean bind(Runnable connected, Runnable disconnected) {
+    @Override
+    public String displayName() { return "Shizuku"; }
+
+    @Override
+    public boolean bind(Runnable connected, Runnable disconnected) {
         if (!available()) return false;
         connection = new ServiceConnection() {
             @Override
@@ -55,7 +59,8 @@ final class ShizukuBridgeHost {
         }
     }
 
-    void unbind(boolean destroy) {
+    @Override
+    public void unbind(boolean destroy) {
         if (connection == null) return;
         try {
             if (serviceArgs != null) Shizuku.unbindUserService(serviceArgs, connection, destroy);
@@ -67,9 +72,11 @@ final class ShizukuBridgeHost {
         service = null;
     }
 
-    boolean isBound() { return service != null; }
+    @Override
+    public boolean isBound() { return service != null; }
 
-    boolean start(String host, int port, String name, int width, int height,
+    @Override
+    public boolean start(String host, int port, String name, int width, int height,
                   int mouseMode, int androidApi, boolean autoRotate, boolean tls,
                   String fingerprint) {
         try {
@@ -80,21 +87,24 @@ final class ShizukuBridgeHost {
         }
     }
 
-    void updateDisplay(int width, int height, int rotation) {
+    @Override
+    public void updateDisplay(int width, int height, int rotation) {
         try {
             if (service != null) service.updateDisplay(width, height, rotation);
         } catch (Exception ignored) {
         }
     }
 
-    void setClipboard(String text) {
+    @Override
+    public void setClipboard(String text) {
         try {
             if (service != null) service.setClipboard(text);
         } catch (Exception ignored) {
         }
     }
 
-    String pollClipboard() {
+    @Override
+    public String pollClipboard() {
         try {
             return service == null ? null : service.pollClipboard();
         } catch (Exception ignored) {
@@ -102,14 +112,16 @@ final class ShizukuBridgeHost {
         }
     }
 
-    void stop() {
+    @Override
+    public void stop() {
         try {
             if (service != null) service.stop();
         } catch (Exception ignored) {
         }
     }
 
-    String status() {
+    @Override
+    public String status() {
         try {
             return service == null ? "unbound" : service.status();
         } catch (Exception exception) {

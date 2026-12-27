@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -37,6 +38,11 @@
             android:name=".BridgeForegroundService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <service
+            android:name=".AndroidBridgeRootService"
+            android:exported="false"
+            tools:ignore="Instantiatable" />
 
         <activity android:name=".BluetoothDiagnosticActivity" android:exported="false" />
         <activity android:name=".TransferActivity" android:exported="false"

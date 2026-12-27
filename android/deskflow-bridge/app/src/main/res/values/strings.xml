@@ -133,6 +133,10 @@
     <string name="local_bridge_shizuku_ready">Shizuku service is ready.</string>
     <string name="local_bridge_shizuku_disconnected">Shizuku service disconnected.</string>
     <string name="local_bridge_shizuku_bind_failed">Could not bind the Shizuku service.</string>
+    <string name="local_bridge_root">Use root service</string>
+    <string name="local_bridge_root_ready">Root service is ready.</string>
+    <string name="local_bridge_root_disconnected">Root service disconnected.</string>
+    <string name="local_bridge_root_bind_failed">Could not start the root service. Grant root access and try again.</string>
     <string name="local_bridge_invalid_config">Enter a server address, screen name and valid screen dimensions.</string>
     <string name="local_bridge_start_failed">The local bridge could not start. Check Shizuku and /dev/uhid access.</string>
     <string name="local_bridge_tls">Use Deskflow TLS</string>

@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+package com.github.gh6497.deskflowotg;
+
+interface AndroidBridgeHost {
+    String displayName();
+    boolean bind(Runnable connected, Runnable disconnected);
+    boolean isBound();
+    boolean start(String host, int port, String name, int width, int height,
+                  int mouseMode, int androidApi, boolean autoRotate,
+                  boolean tls, String fingerprint);
+    void stop();
+    void updateDisplay(int width, int height, int rotation);
+    void setClipboard(String text);
+    String pollClipboard();
+    String status();
+    void unbind(boolean destroy);
+}
