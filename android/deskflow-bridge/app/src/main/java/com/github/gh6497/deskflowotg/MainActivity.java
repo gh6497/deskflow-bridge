@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
     private Switch localBridgeAutoRotate;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
-    private final ShizukuBridgeHost bridgeHost = BridgeRuntime.host();
+    private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshConnection = new Runnable() {
         @Override
@@ -189,6 +189,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.open_transfers).setOnClickListener(view ->
                 startActivity(new Intent(this, TransferActivity.class)));
         findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
+        findViewById(R.id.local_bridge_root).setOnClickListener(view -> requestRoot());
         findViewById(R.id.local_bridge_start).setOnClickListener(view -> startLocalBridge());
         findViewById(R.id.local_bridge_stop).setOnClickListener(view -> stopLocalBridge());
     }
@@ -216,6 +217,10 @@ public final class MainActivity extends Activity {
     }
 
     private void requestShizuku() {
+        if (!(bridgeHost instanceof ShizukuBridgeHost)) {
+            bridgeHost.unbind(true);
+            bridgeHost = BridgeRuntime.useShizuku();
+        }
         try {
             if (!Shizuku.pingBinder()) {
                 Toast.makeText(this, R.string.local_bridge_shizuku_unavailable,
@@ -241,6 +246,25 @@ public final class MainActivity extends Activity {
             }
         } catch (RuntimeException exception) {
             Toast.makeText(this, R.string.local_bridge_shizuku_bind_failed,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void requestRoot() {
+        if (!(bridgeHost instanceof RootBridgeHost)) {
+            bridgeHost.unbind(true);
+            bridgeHost = BridgeRuntime.useRoot();
+        }
+        if (bridgeHost.isBound()) {
+            Toast.makeText(this, R.string.local_bridge_root_ready, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!bridgeHost.bind(
+                () -> Toast.makeText(this, R.string.local_bridge_root_ready,
+                        Toast.LENGTH_SHORT).show(),
+                () -> Toast.makeText(this, R.string.local_bridge_root_disconnected,
+                        Toast.LENGTH_SHORT).show())) {
+            Toast.makeText(this, R.string.local_bridge_root_bind_failed,
                     Toast.LENGTH_LONG).show();
         }
     }

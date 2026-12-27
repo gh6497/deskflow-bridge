@@ -339,7 +339,7 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 
 1. Keep Deskflow Server running on the computer and add the phone's screen name to its layout.
 2. Install and open the current companion APK. Start Shizuku through Wireless debugging.
-3. On the companion home screen, enter the computer's reachable IP address, the exact Deskflow screen name, and the phone display dimensions. Choose a mouse mode, then tap **Grant or start Shizuku** and approve the permission.
+3. On the companion home screen, enter the computer's reachable IP address, the exact Deskflow screen name, and the phone display dimensions. Choose a mouse mode, then tap **Grant or start Shizuku** or **Use root service** and approve the selected permission.
 4. Tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
 5. Stop the bridge from the same screen before changing its target or dimensions.
 

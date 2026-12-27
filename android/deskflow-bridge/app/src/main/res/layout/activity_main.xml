@@ -90,6 +90,12 @@
             android:text="@string/local_bridge_shizuku" />
 
         <Button
+            android:id="@+id/local_bridge_root"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_root" />
+
+        <Button
             android:id="@+id/local_bridge_start"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -132,6 +132,10 @@
     <string name="local_bridge_shizuku_ready">Shizuku 服务已就绪。</string>
     <string name="local_bridge_shizuku_disconnected">Shizuku 服务已断开。</string>
     <string name="local_bridge_shizuku_bind_failed">无法绑定 Shizuku 服务。</string>
+    <string name="local_bridge_root">使用 RootService</string>
+    <string name="local_bridge_root_ready">RootService 已就绪。</string>
+    <string name="local_bridge_root_disconnected">RootService 已断开。</string>
+    <string name="local_bridge_root_bind_failed">无法启动 RootService，请授予 root 权限后重试。</string>
     <string name="local_bridge_invalid_config">请输入服务端地址、屏幕名称和有效的屏幕尺寸。</string>
     <string name="local_bridge_start_failed">手机桥接启动失败，请检查 Shizuku 和 /dev/uhid 访问权限。</string>
     <string name="local_bridge_tls">使用 Deskflow TLS</string>

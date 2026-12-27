@@ -23,6 +23,7 @@ LAYOUTS = {
         "local_bridge_auto_rotate": "Switch",
         "local_bridge_fingerprint": "EditText",
         "local_bridge_shizuku": "Button",
+        "local_bridge_root": "Button",
         "local_bridge_start": "Button",
         "local_bridge_stop": "Button",
         "local_bridge_status": "TextView",
