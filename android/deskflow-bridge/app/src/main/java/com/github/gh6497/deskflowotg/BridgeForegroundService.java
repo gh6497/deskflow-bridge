@@ -5,7 +5,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.IBinder;
@@ -18,6 +21,22 @@ public final class BridgeForegroundService extends Service {
     private static final int NOTIFICATION_ID = 24800;
     private DisplayManager displayManager;
     private DisplayManager.DisplayListener displayListener;
+    private ClipboardManager clipboardManager;
+    private ClipboardManager.OnPrimaryClipChangedListener clipboardListener;
+    private String suppressClipboard;
+    private final android.os.Handler clipboardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollClipboard = new Runnable() {
+        @Override public void run() {
+            String text = BridgeRuntime.host().pollClipboard();
+            if (text != null) {
+                suppressClipboard = text;
+                if (clipboardManager != null) {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("Deskflow", text));
+                }
+            }
+            clipboardHandler.postDelayed(this, 200L);
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -47,6 +66,24 @@ public final class BridgeForegroundService extends Service {
             displayManager.registerDisplayListener(displayListener, null);
             updateDisplay();
         }
+        clipboardManager = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        clipboardListener = () -> {
+            if (clipboardManager == null || !clipboardManager.hasPrimaryClip()) return;
+            ClipData data = clipboardManager.getPrimaryClip();
+            if (data == null || data.getItemCount() == 0) return;
+            CharSequence text = data.getItemAt(0).coerceToText(this);
+            if (text == null) return;
+            String value = text.toString();
+            if (value.equals(suppressClipboard)) {
+                suppressClipboard = null;
+                return;
+            }
+            BridgeRuntime.host().setClipboard(value);
+        };
+        if (clipboardManager != null) {
+            clipboardManager.addPrimaryClipChangedListener(clipboardListener);
+            clipboardHandler.post(pollClipboard);
+        }
     }
 
     @Override
@@ -58,6 +95,10 @@ public final class BridgeForegroundService extends Service {
     public void onDestroy() {
         if (displayManager != null && displayListener != null) {
             displayManager.unregisterDisplayListener(displayListener);
+        }
+        clipboardHandler.removeCallbacks(pollClipboard);
+        if (clipboardManager != null && clipboardListener != null) {
+            clipboardManager.removePrimaryClipChangedListener(clipboardListener);
         }
         BridgeRuntime.host().stop();
         super.onDestroy();

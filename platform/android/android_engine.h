@@ -4,6 +4,7 @@
 #define DESKFLOW_BRIDGE_ANDROID_ENGINE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct otg_android_engine;
@@ -14,6 +15,9 @@ struct otg_android_engine *otg_android_engine_start(
     int transport_fd, bool auto_rotate);
 void otg_android_engine_update_display(struct otg_android_engine *engine,
                                        int32_t width, int32_t height, int rotation);
+int otg_android_engine_set_clipboard(struct otg_android_engine *engine,
+                                     const char *text, size_t size);
+char *otg_android_engine_take_clipboard(struct otg_android_engine *engine);
 void otg_android_engine_stop(struct otg_android_engine *engine);
 const char *otg_android_engine_status(struct otg_android_engine *engine);
 

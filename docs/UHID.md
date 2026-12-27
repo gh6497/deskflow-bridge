@@ -12,7 +12,7 @@ Windows 使用正常 Google/厂商 ADB 驱动，无需为 AOA 替换 USB 接口�
 手机通过普通 TCP 连接服务端。该路径使用 `IAndroidBridgeService` AIDL 控制引擎生命周期，
 普通 APK 只负责配置和前台通知。
 
-当前手机构建支持键盘、相对或绝对指针、按钮、滚轮、唤醒报告、Home/Back 映射、服务端 TLS 指纹校验和可选自动旋转。
+当前手机构建支持键盘、相对或绝对指针、按钮、滚轮、唤醒报告、Home/Back 映射、服务端 TLS 指纹校验、可选自动旋转和双向纯文本剪贴板。
 手机端暂未提供客户端证书、Android 剪贴板和锁屏状态查询。它要求 Shizuku shell 能够读写
 `/dev/uhid`，不同 Android ROM 的 SELinux 策略可能拒绝该访问。
 

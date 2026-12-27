@@ -87,6 +87,21 @@ final class ShizukuBridgeHost {
         }
     }
 
+    void setClipboard(String text) {
+        try {
+            if (service != null) service.setClipboard(text);
+        } catch (Exception ignored) {
+        }
+    }
+
+    String pollClipboard() {
+        try {
+            return service == null ? null : service.pollClipboard();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     void stop() {
         try {
             if (service != null) service.stop();

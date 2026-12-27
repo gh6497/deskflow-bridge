@@ -347,6 +347,8 @@ Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerpri
 
 Enable **Follow phone rotation** to update the Deskflow screen dimensions and pointer coordinates when the phone rotates. The bridge keeps its UHID devices and applies the new dimensions after the Deskflow client acknowledges the update.
 
+When the local bridge is running, plain text copied on the phone is sent to Deskflow, and text received from Deskflow is written to the phone's system clipboard. The bridge suppresses its own clipboard write when it observes the resulting Android clipboard callback, so the same text is not sent back in a loop. Binary clipboard formats, images and files are not synchronized by this mode.
+
 ### Transfer pictures and files
 
 ![Files & sharing: pending phone shares, receive actions and sending computer files to the phone](screenshots/files-en.png)

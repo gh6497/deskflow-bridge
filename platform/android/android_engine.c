@@ -16,6 +16,7 @@
 
 #include "android_compat.h"
 #include "bridge.h"
+#include "clipboard.h"
 #include "deskflow_client.h"
 #include "uhid_local.h"
 
@@ -40,6 +41,9 @@ struct otg_android_engine {
     int32_t pending_width, pending_height;
     int pending_rotation;
     df_client *client;
+    char *pending_clipboard_out;
+    size_t pending_clipboard_out_size;
+    char *pending_clipboard_in;
 };
 
 static struct otg_android_engine *active_engine;
@@ -113,6 +117,20 @@ static void cb_mouse_wheel(void *ud, int16_t x, int16_t y)
     otg_bridge_mouse_wheel(&((struct otg_android_engine *)ud)->bridge, x, y);
 }
 
+static void cb_clipboard(void *ud, const char *text, size_t size)
+{
+    struct otg_android_engine *engine = ud;
+    if (!otg_clipboard_valid_text(text, size)) return;
+    char *copy = malloc(size + 1);
+    if (!copy) return;
+    if (size) memcpy(copy, text, size);
+    copy[size] = '\0';
+    pthread_mutex_lock(&engine->lock);
+    free(engine->pending_clipboard_in);
+    engine->pending_clipboard_in = copy;
+    pthread_mutex_unlock(&engine->lock);
+}
+
 static void cb_disconnected(void *ud)
 {
     struct otg_android_engine *engine = ud;
@@ -129,6 +147,30 @@ static int cb_tick(void *ud)
 {
     struct otg_android_engine *engine = ud;
     otg_bridge_unlock_tick(&engine->bridge);
+    if (engine->client && df_client_clipboard_enabled(engine->client)) {
+        char *out = NULL;
+        size_t out_size = 0;
+        pthread_mutex_lock(&engine->lock);
+        if (engine->pending_clipboard_out) {
+            out = engine->pending_clipboard_out;
+            out_size = engine->pending_clipboard_out_size;
+            engine->pending_clipboard_out = NULL;
+            engine->pending_clipboard_out_size = 0;
+        }
+        pthread_mutex_unlock(&engine->lock);
+        if (out) {
+            if (df_client_set_clipboard(engine->client, out, out_size) != 0) {
+                pthread_mutex_lock(&engine->lock);
+                if (!engine->pending_clipboard_out) {
+                    engine->pending_clipboard_out = out;
+                    engine->pending_clipboard_out_size = out_size;
+                    out = NULL;
+                }
+                pthread_mutex_unlock(&engine->lock);
+            }
+            free(out);
+        }
+    }
     if (!engine->auto_rotate || !engine->client) {
         return engine->stop;
     }
@@ -203,6 +245,7 @@ static void *engine_thread(void *arg)
         .on_idle = cb_idle,
         .on_tick = cb_tick,
         .tick_interval_ms = 5,
+        .on_clipboard = cb_clipboard,
     };
     df_client_tls_options tls = {0};
     active_engine = engine;
@@ -221,7 +264,7 @@ static void *engine_thread(void *arg)
             continue;
         }
         engine->client = client;
-        df_client_enable_clipboard(client, false);
+        df_client_enable_clipboard(client, true);
         const int result = df_client_run(client, &engine->stop);
         engine->client = NULL;
         df_client_disconnect(client);
@@ -244,6 +287,12 @@ static void *engine_thread(void *arg)
         close(engine->transport_fd);
         engine->transport_fd = -1;
     }
+    pthread_mutex_lock(&engine->lock);
+    free(engine->pending_clipboard_out);
+    engine->pending_clipboard_out = NULL;
+    free(engine->pending_clipboard_in);
+    engine->pending_clipboard_in = NULL;
+    pthread_mutex_unlock(&engine->lock);
     set_status(engine, "stopped");
     return NULL;
 }
@@ -297,6 +346,32 @@ void otg_android_engine_update_display(struct otg_android_engine *engine,
     engine->pending_rotation = rotation;
     engine->display_pending = true;
     pthread_mutex_unlock(&engine->lock);
+}
+
+int otg_android_engine_set_clipboard(struct otg_android_engine *engine,
+                                     const char *text, size_t size)
+{
+    if (!engine || !otg_clipboard_valid_text(text, size)) return -1;
+    char *copy = malloc(size + 1);
+    if (!copy) return -1;
+    if (size) memcpy(copy, text, size);
+    copy[size] = '\0';
+    pthread_mutex_lock(&engine->lock);
+    free(engine->pending_clipboard_out);
+    engine->pending_clipboard_out = copy;
+    engine->pending_clipboard_out_size = size;
+    pthread_mutex_unlock(&engine->lock);
+    return 0;
+}
+
+char *otg_android_engine_take_clipboard(struct otg_android_engine *engine)
+{
+    if (!engine) return NULL;
+    pthread_mutex_lock(&engine->lock);
+    char *text = engine->pending_clipboard_in;
+    engine->pending_clipboard_in = NULL;
+    pthread_mutex_unlock(&engine->lock);
+    return text;
 }
 
 void otg_android_engine_stop(struct otg_android_engine *engine)

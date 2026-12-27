@@ -14,6 +14,8 @@ final class AndroidBridgeNative {
                              int mouseMode, int androidApi, int transportFd,
                              boolean autoRotate);
     static native void updateDisplay(long handle, int width, int height, int rotation);
+    static native void setClipboard(long handle, String text);
+    static native String pollClipboard(long handle);
     static native void stop(long handle);
     static native String status(long handle);
 }

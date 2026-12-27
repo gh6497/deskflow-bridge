@@ -47,6 +47,32 @@ Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_updateDisplay(
                                       width, height, rotation);
 }
 
+JNIEXPORT void JNICALL
+Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_setClipboard(
+    JNIEnv *env, jclass clazz, jlong handle, jstring text)
+{
+    (void)clazz;
+    if (!text) return;
+    const char *value = (*env)->GetStringUTFChars(env, text, NULL);
+    if (!value) return;
+    (void)otg_android_engine_set_clipboard(
+        (struct otg_android_engine *)(intptr_t)handle, value, strlen(value));
+    (*env)->ReleaseStringUTFChars(env, text, value);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_pollClipboard(
+    JNIEnv *env, jclass clazz, jlong handle)
+{
+    (void)clazz;
+    char *text = otg_android_engine_take_clipboard(
+        (struct otg_android_engine *)(intptr_t)handle);
+    if (!text) return NULL;
+    jstring result = (*env)->NewStringUTF(env, text);
+    free(text);
+    return result;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_openTls(
     JNIEnv *env, jclass clazz, jstring host, jint port, jstring fingerprint)
