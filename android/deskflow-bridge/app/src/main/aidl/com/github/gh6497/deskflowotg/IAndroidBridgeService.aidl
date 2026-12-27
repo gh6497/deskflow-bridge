@@ -8,6 +8,8 @@ interface IAndroidBridgeService {
                   int mouseMode, int androidApi, boolean autoRotate, boolean tls,
                   String fingerprint);
     void updateDisplay(int width, int height, int rotation);
+    void setClipboard(String text);
+    String pollClipboard();
     void stop();
     String status();
 }

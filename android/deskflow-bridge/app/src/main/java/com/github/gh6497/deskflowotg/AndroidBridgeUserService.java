@@ -51,6 +51,16 @@ public final class AndroidBridgeUserService extends IAndroidBridgeService.Stub {
     }
 
     @Override
+    public synchronized void setClipboard(String text) {
+        if (handle != 0 && text != null) AndroidBridgeNative.setClipboard(handle, text);
+    }
+
+    @Override
+    public synchronized String pollClipboard() {
+        return handle == 0 ? null : AndroidBridgeNative.pollClipboard(handle);
+    }
+
+    @Override
     public synchronized void stop() {
         if (handle != 0) {
             AndroidBridgeNative.stop(handle);
