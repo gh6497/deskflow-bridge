@@ -319,7 +319,6 @@ struct otg_android_engine *otg_android_engine_start(
     engine->android_api = android_api;
     engine->transport_fd = transport_fd;
     engine->auto_rotate = auto_rotate;
-    engine->uhid.fd = -1;
     pthread_mutex_init(&engine->lock, NULL);
     set_status(engine, "starting");
     if (!engine->host || !engine->name ||
