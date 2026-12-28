@@ -9,7 +9,7 @@ import rikka.shizuku.Shizuku;
 
 /** Binds the normal APK to the privileged native bridge process. */
 final class ShizukuBridgeHost implements AndroidBridgeHost {
-    private static final int SERVICE_VERSION = 1;
+    private static final int SERVICE_VERSION = 2;
     private IAndroidBridgeService service;
     private ServiceConnection connection;
     private final Binder clientToken = new Binder();
@@ -77,11 +77,11 @@ final class ShizukuBridgeHost implements AndroidBridgeHost {
 
     @Override
     public boolean start(String host, int port, String name, int width, int height,
-                  int mouseMode, int androidApi, double sensitivity, boolean tls,
-                  String fingerprint) {
+                  int mouseMode, int androidApi, double sensitivity, boolean clipboard,
+                  boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi, sensitivity, tls, fingerprint);
+                    mouseMode, androidApi, sensitivity, clipboard, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
@@ -91,6 +91,14 @@ final class ShizukuBridgeHost implements AndroidBridgeHost {
     public void updateDisplay(int width, int height, int rotation) {
         try {
             if (service != null) service.updateDisplay(width, height, rotation);
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void setClipboardEnabled(boolean enabled) {
+        try {
+            if (service != null) service.setClipboardEnabled(enabled);
         } catch (Exception ignored) {
         }
     }

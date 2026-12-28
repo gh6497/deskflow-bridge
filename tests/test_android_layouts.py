@@ -19,6 +19,7 @@ LAYOUTS = {
         "local_bridge_sensitivity": "EditText",
         "local_bridge_mouse_mode": "Spinner",
         "local_bridge_tls": "Switch",
+        "local_bridge_clipboard": "Switch",
         "local_bridge_fingerprint": "EditText",
         "local_bridge_shizuku": "Button",
         "local_bridge_root": "Button",

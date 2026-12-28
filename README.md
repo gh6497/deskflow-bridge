@@ -53,7 +53,7 @@ The [illustrated user guide](docs/USER_GUIDE.md) covers installation, the first 
 
 ADB is only required for ADB + UHID and for optional features such as audio, clipboard, rotation tracking, and file sharing. AOA HID can be used without USB debugging.
 
-The companion app can also run the bridge on the phone. Enter the Deskflow server address, screen name and display size on the app home screen, start Shizuku and approve its permission, then start the local bridge. The computer still runs Deskflow Server. The phone connects directly over TCP and does not use ADB for the input path. See [Android companion app](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge).
+The companion app can also run the bridge on the phone. Enter the Deskflow server address, screen name and display size on the app home screen, choose whether to share text clipboard content, start Shizuku and approve its permission, then start the local bridge. Text clipboard sharing is enabled by default and can be turned off independently. The computer still runs Deskflow Server. The phone connects directly over TCP and does not use ADB for the input path. See [Android companion app](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge).
 
 ## Optional features
 

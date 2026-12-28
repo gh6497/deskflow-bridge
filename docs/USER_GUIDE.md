@@ -339,7 +339,7 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 
 1. Keep Deskflow Server running on the computer and add the phone's screen name to its layout.
 2. Install and open the current companion APK. Start Shizuku through Wireless debugging.
-3. On the companion home screen, enter the computer's reachable IP address and the exact Deskflow screen name. Choose a mouse mode and pointer multiplier, then tap **Grant or start Shizuku** or **Use root service** and approve the selected permission. The phone reads its display size automatically.
+3. On the companion home screen, enter the computer's reachable IP address and the exact Deskflow screen name. Choose a mouse mode, pointer multiplier and whether to enable **Share text clipboard**, then tap **Grant or start Shizuku** or **Use root service** and approve the selected permission. The phone reads its display size automatically.
 4. Tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
 5. Stop the bridge from the same screen before changing its target or pointer multiplier.
 
@@ -347,7 +347,7 @@ Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerpri
 
 Phone rotation following is always enabled in the local bridge. The bridge updates Deskflow screen dimensions and pointer coordinates while keeping its UHID devices active.
 
-When the local bridge is running, plain text copied on the phone is sent to Deskflow, and text received from Deskflow is written to the phone's system clipboard. The bridge suppresses its own clipboard write when it observes the resulting Android clipboard callback, so the same text is not sent back in a loop. Binary clipboard formats, images and files are not synchronized by this mode.
+When **Share text clipboard** is enabled, plain text copied on the phone is sent to Deskflow, and text received from Deskflow is written to the phone's system clipboard. The option is enabled by default and can be changed while the bridge is running. The bridge suppresses its own clipboard write when it observes the resulting Android clipboard callback, so the same text is not sent back in a loop. Binary clipboard formats, images and files are not synchronized by this mode.
 
 ### Transfer pictures and files
 

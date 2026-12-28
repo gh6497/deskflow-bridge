@@ -71,6 +71,7 @@ public final class MainActivity extends Activity {
     private EditText localBridgeSensitivity;
     private EditText localBridgeFingerprint;
     private Switch localBridgeTls;
+    private Switch localBridgeClipboard;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
     private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
@@ -126,6 +127,7 @@ public final class MainActivity extends Activity {
         localBridgeSensitivity = findViewById(R.id.local_bridge_sensitivity);
         localBridgeFingerprint = findViewById(R.id.local_bridge_fingerprint);
         localBridgeTls = findViewById(R.id.local_bridge_tls);
+        localBridgeClipboard = findViewById(R.id.local_bridge_clipboard);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
@@ -141,6 +143,11 @@ public final class MainActivity extends Activity {
         localBridgeFingerprint.setEnabled(localBridgeTls.isChecked());
         localBridgeTls.setOnCheckedChangeListener((button, checked) ->
                 localBridgeFingerprint.setEnabled(checked));
+        localBridgeClipboard.setChecked(LocalBridgeSettings.clipboardEnabled(this));
+        localBridgeClipboard.setOnCheckedChangeListener((button, checked) -> {
+            LocalBridgeSettings.setClipboardEnabled(this, checked);
+            bridgeHost.setClipboardEnabled(checked);
+        });
 
         Switch connectionNotifications = findViewById(R.id.connection_notifications_enabled);
         connectionNotifications.setChecked(ConnectionNotifications.enabled(this));
@@ -267,6 +274,7 @@ public final class MainActivity extends Activity {
         String host = localBridgeHost.getText().toString().trim();
         String name = localBridgeName.getText().toString().trim();
         double sensitivity = parseSensitivity(localBridgeSensitivity.getText().toString());
+        boolean clipboard = localBridgeClipboard.isChecked();
         boolean tls = localBridgeTls.isChecked();
         String fingerprint = localBridgeFingerprint.getText().toString().trim();
         if (host.isEmpty() || name.isEmpty() || sensitivity <= 0) {
@@ -286,6 +294,7 @@ public final class MainActivity extends Activity {
                 .putBoolean("bridge_tls", tls)
                 .putString("bridge_fingerprint", fingerprint)
                 .apply();
+        LocalBridgeSettings.setClipboardEnabled(this, clipboard);
         Intent service = new Intent(this, BridgeForegroundService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
@@ -295,7 +304,7 @@ public final class MainActivity extends Activity {
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
-                mouseMode, Build.VERSION.SDK_INT, sensitivity, tls, fingerprint)) {
+                mouseMode, Build.VERSION.SDK_INT, sensitivity, clipboard, tls, fingerprint)) {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();

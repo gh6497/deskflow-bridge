@@ -35,19 +35,24 @@ public final class AndroidBridgeUserService extends IAndroidBridgeService.Stub {
 
     @Override
     public synchronized boolean start(String host, int port, String name, int width, int height,
-                                      int mouseMode, int androidApi, double sensitivity, boolean tls,
-                                      String fingerprint) {
+                                      int mouseMode, int androidApi, double sensitivity,
+                                      boolean clipboard, boolean tls, String fingerprint) {
         if (handle != 0) return true;
         int transportFd = tls ? AndroidBridgeNative.openTls(host, port, fingerprint) : -1;
         if (tls && transportFd < 0) return false;
         handle = AndroidBridgeNative.start(host, port, name, width, height, mouseMode,
-                androidApi, sensitivity, transportFd);
+                androidApi, sensitivity, clipboard, transportFd);
         return handle != 0;
     }
 
     @Override
     public synchronized void updateDisplay(int width, int height, int rotation) {
         if (handle != 0) AndroidBridgeNative.updateDisplay(handle, width, height, rotation);
+    }
+
+    @Override
+    public synchronized void setClipboardEnabled(boolean enabled) {
+        if (handle != 0) AndroidBridgeNative.setClipboardEnabled(handle, enabled);
     }
 
     @Override

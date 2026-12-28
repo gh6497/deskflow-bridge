@@ -12,9 +12,11 @@ struct otg_android_engine;
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd, double sensitivity);
+    int transport_fd, double sensitivity, bool clipboard_enabled);
 void otg_android_engine_update_display(struct otg_android_engine *engine,
                                        int32_t width, int32_t height, int rotation);
+void otg_android_engine_set_clipboard_enabled(struct otg_android_engine *engine,
+                                              bool enabled);
 int otg_android_engine_set_clipboard(struct otg_android_engine *engine,
                                      const char *text, size_t size);
 char *otg_android_engine_take_clipboard(struct otg_android_engine *engine);
