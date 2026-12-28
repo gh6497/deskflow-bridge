@@ -877,7 +877,7 @@ static void test_ble_report_map(void)
 {
     static const struct otg_hid_transport_ops ops = {
         ble_capture_register, ble_capture_send, ble_capture_poll,
-        ble_capture_ready, ble_capture_close, NULL, NULL,
+        ble_capture_ready, ble_capture_close, NULL, NULL, false,
     };
     const struct otg_android_pointer_features standard = {
         OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK,

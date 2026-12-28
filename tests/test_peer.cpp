@@ -249,9 +249,9 @@ int main(int argc, char **argv)
         else if (mode == "busy-tuned")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":true,\"intervalTuning\":true,\"intervalUs\":7500}\n");
         else if (mode == "unverified")
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"intervalTuning\":true}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":true,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"wheelMouse\":true,\"intervalTuning\":true}\n");
         else if (mode == "unverified-untuned")
-            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":false,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"intervalTuning\":false}\n");
+            output("{\"version\":2,\"available\":true,\"idle\":true,\"ready\":false,\"bleOnly\":false,\"touchClicks\":true,\"touchHover\":true,\"stylusHover\":true,\"wheelMouse\":true,\"intervalTuning\":false}\n");
         else if (mode == "in-use")
             output("{\"version\":2,\"available\":true,\"idle\":false,\"ready\":false}\n");
         else if (mode == "incompatible")
