@@ -117,11 +117,10 @@
     <string name="transfer_saved">Saved. You can now delete the private copy.</string>
     <string name="transfer_failed">Transfer failed or cancelled. Check file access, free space and the 1 GiB per-file limit. Already completed files are kept; retry manually.</string>
     <string name="local_bridge_title">Use this phone as a Deskflow screen</string>
-    <string name="local_bridge_help">The phone connects directly to the Deskflow server over Wi-Fi and creates local UHID keyboard and pointer devices. Start Shizuku first. Add this phone as a screen on the computer first. TLS uses the server SHA-256 fingerprint.</string>
+    <string name="local_bridge_help">The phone connects directly to the Deskflow server over Wi-Fi and creates local UHID keyboard and pointer devices. Screen size is read from the phone automatically and rotation following is always enabled. Start Shizuku first. Add this phone as a screen on the computer first. TLS uses the server SHA-256 fingerprint.</string>
     <string name="local_bridge_host_hint">Deskflow server address</string>
     <string name="local_bridge_name_hint">Screen name</string>
-    <string name="local_bridge_width_hint">Screen width, for example 1080</string>
-    <string name="local_bridge_height_hint">Screen height, for example 1920</string>
+    <string name="local_bridge_sensitivity_hint">Pointer multiplier, 1.0 to 10.0</string>
     <string name="local_bridge_shizuku">Grant or start Shizuku</string>
     <string name="local_bridge_start">Start local bridge</string>
     <string name="local_bridge_stop">Stop local bridge</string>
@@ -142,7 +141,6 @@
     <string name="local_bridge_tls">Use Deskflow TLS</string>
     <string name="local_bridge_fingerprint_hint">Server SHA-256 fingerprint</string>
     <string name="local_bridge_tls_fingerprint_required">Enter the server SHA-256 fingerprint before enabling TLS.</string>
-    <string name="local_bridge_auto_rotate">Follow phone rotation</string>
     <string-array name="local_bridge_mouse_modes">
         <item>absolute</item>
         <item>relative</item>

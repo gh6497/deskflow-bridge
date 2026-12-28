@@ -12,7 +12,7 @@ struct otg_android_engine;
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd, bool auto_rotate);
+    int transport_fd, double sensitivity);
 void otg_android_engine_update_display(struct otg_android_engine *engine,
                                        int32_t width, int32_t height, int rotation);
 int otg_android_engine_set_clipboard(struct otg_android_engine *engine,

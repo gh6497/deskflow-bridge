@@ -33,10 +33,10 @@ struct otg_android_engine {
     int32_t height;
     enum otg_mouse_mode mouse_mode;
     int android_api;
+    double sensitivity;
     struct otg_bridge bridge;
     struct otg_android_uhid uhid;
     int transport_fd;
-    bool auto_rotate;
     bool display_pending;
     int32_t pending_width, pending_height;
     int pending_rotation;
@@ -171,7 +171,7 @@ static int cb_tick(void *ud)
             free(out);
         }
     }
-    if (!engine->auto_rotate || !engine->client) {
+    if (!engine->client) {
         return engine->stop;
     }
     pthread_mutex_lock(&engine->lock);
@@ -221,6 +221,11 @@ static void *engine_thread(void *arg)
             engine->mouse_mode, &features) != 0) {
         otg_android_uhid_close(&engine->uhid);
         set_status(engine, "uhid-error");
+        return NULL;
+    }
+    if (!otg_bridge_set_sensitivity(&engine->bridge, engine->sensitivity)) {
+        otg_android_uhid_close(&engine->uhid);
+        set_status(engine, "invalid-sensitivity");
         return NULL;
     }
     otg_bridge_set_middle_button_action(&engine->bridge, OTG_MIDDLE_BUTTON_HOME);
@@ -300,7 +305,7 @@ static void *engine_thread(void *arg)
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd, bool auto_rotate)
+    int transport_fd, double sensitivity)
 {
     if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
         width > INT16_MAX || height > INT16_MAX || mouse_mode < OTG_MOUSE_ABSOLUTE ||
@@ -318,7 +323,7 @@ struct otg_android_engine *otg_android_engine_start(
     engine->mouse_mode = (enum otg_mouse_mode)mouse_mode;
     engine->android_api = android_api;
     engine->transport_fd = transport_fd;
-    engine->auto_rotate = auto_rotate;
+    engine->sensitivity = sensitivity;
     pthread_mutex_init(&engine->lock, NULL);
     set_status(engine, "starting");
     if (!engine->host || !engine->name ||
@@ -337,7 +342,7 @@ struct otg_android_engine *otg_android_engine_start(
 void otg_android_engine_update_display(struct otg_android_engine *engine,
                                        int32_t width, int32_t height, int rotation)
 {
-    if (!engine || !engine->auto_rotate || width < 1 || height < 1 ||
+    if (!engine || width < 1 || height < 1 ||
         width > INT16_MAX || height > INT16_MAX || rotation < 0 || rotation > 3) return;
     pthread_mutex_lock(&engine->lock);
     engine->pending_width = width;

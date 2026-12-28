@@ -116,11 +116,10 @@
     <string name="transfer_saved">已保存，可以删除私有副本释放空间。</string>
     <string name="transfer_failed">传输失败或已取消。请检查文件读取权限、剩余空间和单文件 1 GiB 限制。已完成的文件会保留，需手动重试。</string>
     <string name="local_bridge_title">让此手机作为 Deskflow 屏幕</string>
-    <string name="local_bridge_help">手机通过 Wi-Fi 直接连接 Deskflow 服务端，并在本机创建 UHID 键盘和指针设备。请先启动 Shizuku，并在电脑端把手机加入屏幕布局。TLS 使用服务端 SHA-256 指纹。</string>
+    <string name="local_bridge_help">手机通过 Wi-Fi 直接连接 Deskflow 服务端，并在本机创建 UHID 键盘和指针设备。屏幕尺寸会自动读取，且始终跟随手机旋转。请先启动 Shizuku，并在电脑端把手机加入屏幕布局。TLS 使用服务端 SHA-256 指纹。</string>
     <string name="local_bridge_host_hint">Deskflow 服务端地址</string>
     <string name="local_bridge_name_hint">屏幕名称</string>
-    <string name="local_bridge_width_hint">屏幕宽度，例如 1080</string>
-    <string name="local_bridge_height_hint">屏幕高度，例如 1920</string>
+    <string name="local_bridge_sensitivity_hint">指针倍率，1.0 到 10.0</string>
     <string name="local_bridge_shizuku">授权或启动 Shizuku</string>
     <string name="local_bridge_start">启动手机桥接</string>
     <string name="local_bridge_stop">停止手机桥接</string>
@@ -141,7 +140,6 @@
     <string name="local_bridge_tls">使用 Deskflow TLS</string>
     <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
     <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
-    <string name="local_bridge_auto_rotate">跟随手机旋转</string>
     <string-array name="local_bridge_mouse_modes">
         <item>absolute</item>
         <item>relative</item>

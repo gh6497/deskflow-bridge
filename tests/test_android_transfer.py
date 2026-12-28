@@ -31,6 +31,7 @@ def main():
                                    "android.permission.BLUETOOTH_SCAN",
                                    "android.permission.FOREGROUND_SERVICE",
                                    "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+                                   "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
                                    "android.permission.INTERNET",
                                    "android.permission.POST_NOTIFICATIONS"]
     for language in ("values", "values-zh-rCN"):
