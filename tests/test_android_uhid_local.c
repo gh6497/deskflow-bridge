@@ -34,7 +34,10 @@ int main(void)
     otg_bridge_enter(&bridge, 100, 200, 0);
     otg_bridge_key(&bridge, 'a', true);
     otg_bridge_mouse_move(&bridge, 500, 700);
+    CHECK(!(hid.registered & (1U << OTG_HID_ID_WHEEL)));
     otg_bridge_mouse_wheel(&bridge, 500, 700);
+    CHECK((hid.registered & (1U << OTG_HID_ID_WHEEL)) &&
+          hid.fds[OTG_HID_ID_WHEEL] >= 0);
     otg_bridge_key(&bridge, 'a', false);
     otg_bridge_leave(&bridge);
     otg_bridge_close(&bridge);

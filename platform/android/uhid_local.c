@@ -138,7 +138,7 @@ static bool create_device(struct otg_android_uhid *hid, uint16_t id,
         hid->registered & (1U << id) || !descriptor || !descriptor_size ||
         descriptor_size > UHID_MAX_DESCRIPTOR_SIZE) return false;
 
-    const int fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
+    const int fd = open(hid->device_path, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         UHID_LOGE("open for id=%u failed errno=%d", id, errno);
         return false;
@@ -243,7 +243,7 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *descriptor,
 static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
 {
     struct otg_android_uhid *hid = ctx;
-    if (id == AOA_HID_ID_MOUSE && deferred_mouse(hid) &&
+    if (id == AOA_HID_ID_MOUSE && hid->mouse_mode != OTG_MOUSE_RELATIVE &&
         size == OTG_POINTER_REPORT_SIZE &&
         (data[OTG_POINTER_WHEEL_OFFSET] || data[OTG_POINTER_PAN_OFFSET])) {
         if (!(hid->registered & (1U << OTG_HID_ID_WHEEL)) &&
@@ -346,14 +346,17 @@ bool otg_android_uhid_open(struct otg_android_uhid *hid,
     if (!hid) return false;
     memset(hid, 0, sizeof(*hid));
     for (unsigned id = 0; id <= OTG_HID_ID_WHEEL; ++id) hid->fds[id] = -1;
-    const int probe = open(path && *path ? path : "/dev/uhid", O_RDWR | O_CLOEXEC);
+    const char *device_path = path && *path ? path : "/dev/uhid";
+    if (snprintf(hid->device_path, sizeof(hid->device_path), "%s", device_path) < 0 ||
+        strlen(device_path) >= sizeof(hid->device_path)) return false;
+    const int probe = open(hid->device_path, O_RDWR | O_CLOEXEC);
     if (probe < 0) {
-        UHID_LOGE("open %s failed errno=%d", path && *path ? path : "/dev/uhid", errno);
+        UHID_LOGE("open %s failed errno=%d", hid->device_path, errno);
         fprintf(stderr, "ERROR: cannot open Android UHID device %s: %s\n",
-                path && *path ? path : "/dev/uhid", strerror(errno));
+                hid->device_path, strerror(errno));
         return false;
     }
-    UHID_LOG("UHID path %s is accessible fd=%d", path && *path ? path : "/dev/uhid", probe);
+    UHID_LOG("UHID path %s is accessible fd=%d", hid->device_path, probe);
     close(probe);
     hid->mouse_mode = mouse_mode;
     return true;
