@@ -36,12 +36,13 @@ public final class AndroidBridgeUserService extends IAndroidBridgeService.Stub {
     @Override
     public synchronized boolean start(String host, int port, String name, int width, int height,
                                       int mouseMode, int androidApi, double sensitivity,
-                                      boolean clipboard, boolean tls, String fingerprint) {
+                                      boolean clipboard, String unlockPin, boolean tls,
+                                      String fingerprint) {
         if (handle != 0) return true;
         int transportFd = tls ? AndroidBridgeNative.openTls(host, port, fingerprint) : -1;
         if (tls && transportFd < 0) return false;
         handle = AndroidBridgeNative.start(host, port, name, width, height, mouseMode,
-                androidApi, sensitivity, clipboard, transportFd);
+                androidApi, sensitivity, clipboard, unlockPin, transportFd);
         return handle != 0;
     }
 
@@ -53,6 +54,16 @@ public final class AndroidBridgeUserService extends IAndroidBridgeService.Stub {
     @Override
     public synchronized void setClipboardEnabled(boolean enabled) {
         if (handle != 0) AndroidBridgeNative.setClipboardEnabled(handle, enabled);
+    }
+
+    @Override
+    public synchronized boolean takeUnlockRequest() {
+        return handle != 0 && AndroidBridgeNative.takeUnlockRequest(handle);
+    }
+
+    @Override
+    public synchronized void setUnlockState(boolean valid, boolean locked) {
+        if (handle != 0) AndroidBridgeNative.setUnlockState(handle, valid, locked);
     }
 
     @Override

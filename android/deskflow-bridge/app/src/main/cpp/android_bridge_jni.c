@@ -24,16 +24,18 @@ JNIEXPORT jlong JNICALL
 Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_start(
     JNIEnv *env, jclass clazz, jstring host, jint port, jstring name,
     jint width, jint height, jint mouse_mode, jint android_api, jdouble sensitivity,
-    jboolean clipboard, jint transport_fd)
+    jboolean clipboard, jstring unlock_pin, jint transport_fd)
 {
     (void)clazz;
     char *host_copy = copy_string(env, host);
     char *name_copy = copy_string(env, name);
+    char *unlock_pin_copy = copy_string(env, unlock_pin);
     struct otg_android_engine *engine = otg_android_engine_start(
         host_copy, (uint16_t)port, name_copy, width, height, mouse_mode, android_api,
-        transport_fd, sensitivity, clipboard != JNI_FALSE);
+        transport_fd, sensitivity, clipboard != JNI_FALSE, unlock_pin_copy);
     free(host_copy);
     free(name_copy);
+    free(unlock_pin_copy);
     return (jlong)(intptr_t)engine;
 }
 
@@ -45,6 +47,27 @@ Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_setClipboardEnabled(
     (void)clazz;
     otg_android_engine_set_clipboard_enabled(
         (struct otg_android_engine *)(intptr_t)handle, enabled != JNI_FALSE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_takeUnlockRequest(
+    JNIEnv *env, jclass clazz, jlong handle)
+{
+    (void)env;
+    (void)clazz;
+    return otg_android_engine_take_unlock_request(
+               (struct otg_android_engine *)(intptr_t)handle) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_setUnlockState(
+    JNIEnv *env, jclass clazz, jlong handle, jboolean valid, jboolean locked)
+{
+    (void)env;
+    (void)clazz;
+    otg_android_engine_set_unlock_state(
+        (struct otg_android_engine *)(intptr_t)handle,
+        valid != JNI_FALSE, locked != JNI_FALSE);
 }
 
 JNIEXPORT void JNICALL

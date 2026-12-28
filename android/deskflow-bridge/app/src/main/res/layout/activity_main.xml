@@ -74,6 +74,25 @@
             android:layout_height="wrap_content"
             android:text="@string/local_bridge_clipboard_help" />
 
+        <Switch
+            android:id="@+id/local_bridge_unlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/local_bridge_unlock" />
+
+        <EditText
+            android:id="@+id/local_bridge_unlock_pin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/local_bridge_unlock_pin_hint"
+            android:inputType="number|numberPassword" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_unlock_help" />
+
 
         <EditText
             android:id="@+id/local_bridge_fingerprint"

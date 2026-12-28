@@ -140,6 +140,10 @@
     <string name="local_bridge_tls">使用 Deskflow TLS</string>
     <string name="local_bridge_clipboard">共享文本剪贴板</string>
     <string name="local_bridge_clipboard_help">开启后，手机复制的文本会发送到 Deskflow，Deskflow 收到的文本会写入手机剪贴板。图片和文件不会同步。</string>
+    <string name="local_bridge_unlock">进入手机时尝试自动输入数字 PIN 解锁</string>
+    <string name="local_bridge_unlock_pin_hint">数字 PIN（保存在此手机）</string>
+    <string name="local_bridge_unlock_help">开启后，进入此屏幕时会检查手机锁定状态。若手机已锁定，桥接会唤醒手机，使用空格键打开 PIN 输入界面，输入保存的 PIN 并按回车。PIN 保存在应用私有设置中。</string>
+    <string name="local_bridge_unlock_invalid">请输入 4～32 位数字 PIN。</string>
     <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
     <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
     <string-array name="local_bridge_mouse_modes">

@@ -141,6 +141,10 @@
     <string name="local_bridge_tls">Use Deskflow TLS</string>
     <string name="local_bridge_clipboard">Share text clipboard</string>
     <string name="local_bridge_clipboard_help">When enabled, text copied on the phone is sent to Deskflow and text received from Deskflow is written to the phone clipboard. Images and files are not synchronized.</string>
+    <string name="local_bridge_unlock">Try automatic numeric PIN unlock on entry</string>
+    <string name="local_bridge_unlock_pin_hint">Numeric PIN (saved on this phone)</string>
+    <string name="local_bridge_unlock_help">When enabled, the phone checks its lock state after you enter this screen. If it is locked, the bridge wakes the phone, opens the PIN prompt with Space, and sends the saved PIN followed by Enter. The PIN stays in private app settings.</string>
+    <string name="local_bridge_unlock_invalid">Enter a numeric PIN containing 4 to 32 digits.</string>
     <string name="local_bridge_fingerprint_hint">Server SHA-256 fingerprint</string>
     <string name="local_bridge_tls_fingerprint_required">Enter the server SHA-256 fingerprint before enabling TLS.</string>
     <string-array name="local_bridge_mouse_modes">
