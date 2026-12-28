@@ -261,6 +261,11 @@ static void *engine_thread(void *arg)
         set_status(engine, "uhid-error");
         return NULL;
     }
+    /* Android 17 needs a separate CursorInputMapper device for wheel/pan.
+     * Older releases can consume the absolute report's wheel fields directly.
+     * Avoid registering the extra standard mouse there because it creates a
+     * second cursor, initially positioned at the center of the display. */
+    otg_android_uhid_set_wheel_enabled(&engine->uhid, engine->android_api >= 37);
     if (otg_bridge_open_transport_with_options(&engine->bridge,
             otg_android_uhid_ops(), &engine->uhid, engine->width, engine->height,
             engine->mouse_mode, &features) != 0) {

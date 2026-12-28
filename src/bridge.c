@@ -280,10 +280,6 @@ static bool register_mouse_report(struct otg_bridge *b)
             b->transport_ops->wide_relative ? sizeof(WIDE_MOUSE_REPORT_DESC) :
                                               sizeof(MOUSE_REPORT_DESC));
     }
-    if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
-        return b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
-            ABSOLUTE_MOUSE_REPORT_DESC, sizeof(ABSOLUTE_MOUSE_REPORT_DESC));
-    }
     uint8_t desc[sizeof(ABSOLUTE_MOUSE_REPORT_DESC)];
     memcpy(desc, ABSOLUTE_MOUSE_REPORT_DESC, sizeof(desc));
     /* The Android profile selects the tool before HID registration. */
