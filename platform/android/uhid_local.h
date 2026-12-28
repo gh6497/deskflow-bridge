@@ -15,6 +15,7 @@ struct otg_android_uhid {
     int fds[OTG_HID_ID_WHEEL + 1];
     uint32_t registered;
     enum otg_mouse_mode mouse_mode;
+    char device_path[256];
     uint8_t deferred_mouse_desc[4096];
     uint16_t deferred_mouse_size;
     bool touch_down;
