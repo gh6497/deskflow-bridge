@@ -56,13 +56,34 @@ static int field(const char *line, const char *name)
     return value >= 0 && value <= 32767 && !isalnum((unsigned char)*end) ? (int)value : -1;
 }
 
+static bool parse_api_value(const char *text, int *api);
+
 bool otg_display_parse(const char *text, struct otg_display_sample *sample)
 {
     int w = 0, h = 0, ow = 0, oh = 0, rotation = -1, sdk = -1;
+    int pointer_speed = 0;
+    double cursor_scale = 1.0;
+    bool in_pointer_device = false;
     for (const char *line = text; *line;) {
         const char *p = line;
         if (!strncmp(p, "OTG_SDK:", 8)) sdk = field(p, "OTG_SDK");
+        if (!strncmp(p, "OTG_POINTER_SPEED:", 18)) {
+            char *end = NULL;
+            const long parsed = strtol(p + 18, &end, 10);
+            if (end != p + 18 && parsed >= -7 && parsed <= 7)
+                pointer_speed = (int)parsed;
+        }
         while (*p == ' ' || *p == '\t') ++p;
+        if (!strncmp(p, "Device ", 7))
+            in_pointer_device = strstr(p, ": Deskflow UHID pointer") != NULL;
+        if (in_pointer_device) {
+            const char *scale = strstr(p, "XScale:");
+            if (scale) {
+                char *end = NULL;
+                const double parsed = strtod(scale + 7, &end);
+                if (end != scale + 7 && parsed > 0.0) cursor_scale = parsed;
+            }
+        }
         if (!strncmp(p, "Physical size:", 14)) (void)dimensions(p + 14, &w, &h);
         if (!strncmp(p, "Override size:", 14)) (void)dimensions(p + 14, &ow, &oh);
         if (!strncmp(p, "SurfaceOrientation:", 19)) rotation = field(p, "SurfaceOrientation");
@@ -76,7 +97,7 @@ bool otg_display_parse(const char *text, struct otg_display_sample *sample)
     }
     if (ow && oh) { w = ow; h = oh; }
     if (!w || !h || rotation < 0 || rotation > 3) return false;
-    *sample = (struct otg_display_sample){w, h, rotation, sdk};
+    *sample = (struct otg_display_sample){w, h, rotation, sdk, pointer_speed, cursor_scale};
     return true;
 }
 
@@ -369,8 +390,8 @@ static bool start_query(struct otg_display_monitor *m)
     char *p = quote_arg(command, m->adb);
     memcpy(p, " -s ", 4); p = quote_arg(p + 4, m->serial);
     strcpy(p, m->prefer_companion
-        ? " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy\""
-        : " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy\"");
+        ? " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); echo OTG_POINTER_SPEED:$(settings get system pointer_speed); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy\""
+        : " shell \"echo OTG_SDK:$(getprop ro.build.version.sdk); echo OTG_POINTER_SPEED:$(settings get system pointer_speed); wm size; dumpsys input; dumpsys window policy\"");
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command, -1, NULL, 0);
     if (!count) goto done;
     wide = malloc((size_t)count * sizeof(*wide));
@@ -405,8 +426,8 @@ done:
         close(output[0]); close(output[1]);
         if (null_file > STDERR_FILENO) close(null_file);
         const char *command = m->prefer_companion
-            ? "echo OTG_SDK:$(getprop ro.build.version.sdk); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy"
-            : "echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy";
+            ? "echo OTG_SDK:$(getprop ro.build.version.sdk); echo OTG_POINTER_SPEED:$(settings get system pointer_speed); am broadcast --user current -a com.github.gh6497.deskflowotg.LOCK_STATE -n com.github.gh6497.deskflowotg/.LockStateReceiver; wm size; dumpsys input; dumpsys window policy"
+            : "echo OTG_SDK:$(getprop ro.build.version.sdk); echo OTG_POINTER_SPEED:$(settings get system pointer_speed); wm size; dumpsys input; dumpsys window policy";
         execlp(m->adb, m->adb, "-s", m->serial, "shell", command, (char *)NULL);
         _exit(127);
     }
@@ -464,11 +485,15 @@ static bool observe(struct otg_display_monitor *m, const struct otg_display_samp
     if (vh < 1) vh = 1;
     if (vw > 32767 || vh > 32767) return false;
     struct otg_display_size size = s->rotation % 2
-        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation, s->android_api}
-        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation, s->android_api};
+        ? (struct otg_display_size){s->height, s->width, vh, vw, s->rotation,
+                                   s->android_api, s->pointer_speed, s->cursor_scale}
+        : (struct otg_display_size){s->width, s->height, vw, vh, s->rotation,
+                                    s->android_api, s->pointer_speed, s->cursor_scale};
     if (m->have_published && size.width == m->published.width && size.height == m->published.height &&
         size.virtual_width == m->published.virtual_width && size.virtual_height == m->published.virtual_height &&
-        size.rotation == m->published.rotation && size.android_api == m->published.android_api) return false;
+        size.rotation == m->published.rotation && size.android_api == m->published.android_api &&
+        size.pointer_speed == m->published.pointer_speed &&
+        size.cursor_scale == m->published.cursor_scale) return false;
     m->published = size; m->have_published = true; *out = size;
     return true;
 }

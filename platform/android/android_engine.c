@@ -34,6 +34,8 @@ struct otg_android_engine {
     enum otg_mouse_mode mouse_mode;
     int android_api;
     double sensitivity;
+    int pointer_speed;
+    double cursor_scale;
     char *unlock_pin;
     struct otg_bridge bridge;
     struct otg_android_uhid uhid;
@@ -266,10 +268,21 @@ static void *engine_thread(void *arg)
         set_status(engine, "uhid-error");
         return NULL;
     }
+    if (engine->mouse_mode == OTG_MOUSE_RELATIVE)
+        engine->cursor_scale = otg_android_uhid_cursor_scale(&engine->uhid);
     if (!otg_bridge_set_sensitivity(&engine->bridge, engine->sensitivity)) {
         otg_android_uhid_close(&engine->uhid);
         set_status(engine, "invalid-sensitivity");
         return NULL;
+    }
+    if (engine->mouse_mode == OTG_MOUSE_RELATIVE) {
+        const struct otg_relative_pointer_config pointer_config = {
+            .enabled = true,
+            .pointer_speed = engine->pointer_speed,
+            .cursor_scale = engine->cursor_scale,
+            .legacy_acceleration = engine->android_api > 0 && engine->android_api < 36,
+        };
+        (void)otg_bridge_set_relative_pointer_config(&engine->bridge, &pointer_config);
     }
     if (engine->unlock_pin[0]) {
         if (!otg_bridge_set_unlock_pin(&engine->bridge, engine->unlock_pin)) {
@@ -365,7 +378,8 @@ static void *engine_thread(void *arg)
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd, double sensitivity, bool clipboard_enabled,
+    int transport_fd, double sensitivity, int pointer_speed, double cursor_scale,
+    bool clipboard_enabled,
     const char *unlock_pin)
 {
     if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
@@ -383,6 +397,8 @@ struct otg_android_engine *otg_android_engine_start(
     engine->height = height;
     engine->mouse_mode = (enum otg_mouse_mode)mouse_mode;
     engine->android_api = android_api;
+    engine->pointer_speed = pointer_speed;
+    engine->cursor_scale = cursor_scale > 0.0 ? cursor_scale : 1.0;
     engine->transport_fd = transport_fd;
     engine->sensitivity = sensitivity;
     engine->clipboard_enabled = clipboard_enabled;

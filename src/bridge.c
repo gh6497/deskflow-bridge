@@ -95,6 +95,7 @@ static const struct otg_hid_transport_ops USB_TRANSPORT = {
     .ready = usb_ready,
     .close = usb_close,
     .identity = usb_identity,
+    .wide_relative = false,
 };
 #endif
 
@@ -173,6 +174,25 @@ static const uint8_t MOUSE_REPORT_DESC[] = {
     0x81, 0x06,       /* Input (Data, Variable, Relative): AC Pan */
     0xC0,             /* End Collection (Physical) */
     0xC0              /* End Collection (Application) */
+};
+
+/* UHID relative mouse report. The bridge keeps the logical report layout
+ * compatible with scrcpy, while UHID gets 16-bit X/Y to avoid splitting a
+ * compensated move into many acceleration samples. */
+static const uint8_t WIDE_MOUSE_REPORT_DESC[] = {
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01,
+    0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x07,
+    0x15, 0x00, 0x25, 0x01, 0x95, 0x07, 0x75, 0x01, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x01, 0x81, 0x01,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
+    0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F,
+    0x75, 0x10, 0x95, 0x02, 0x81, 0x06,
+    0x09, 0x38, 0x15, 0x81, 0x25, 0x7F,
+    0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
+    0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F,
+    0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
+    0xC0, 0xC0,
 };
 
 /*
@@ -256,7 +276,9 @@ static bool register_mouse_report(struct otg_bridge *b)
 {
     if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
         return b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
-                                                 MOUSE_REPORT_DESC, sizeof(MOUSE_REPORT_DESC));
+            b->transport_ops->wide_relative ? WIDE_MOUSE_REPORT_DESC : MOUSE_REPORT_DESC,
+            b->transport_ops->wide_relative ? sizeof(WIDE_MOUSE_REPORT_DESC) :
+                                              sizeof(MOUSE_REPORT_DESC));
     }
     if (b->mouse_mode == OTG_MOUSE_ABSOLUTE) {
         return b->transport_ops->register_report(b->transport_ctx, AOA_HID_ID_MOUSE,
@@ -348,6 +370,30 @@ static int8_t clamp_i8(int32_t v)
         return -127;
     }
     return (int8_t)v;
+}
+
+static uint64_t bridge_now_ns(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64() * 1000000ULL;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static void bridge_sleep_ms(unsigned milliseconds)
+{
+#ifdef _WIN32
+    Sleep(milliseconds);
+#else
+    struct timespec delay = {
+        .tv_sec = (time_t)(milliseconds / 1000),
+        .tv_nsec = (long)(milliseconds % 1000) * 1000000L,
+    };
+    while (nanosleep(&delay, &delay) != 0) {}
+#endif
 }
 
 /* Build and send the full keyboard report (mirrors
@@ -443,23 +489,41 @@ static void send_navigation_shortcut(struct otg_bridge *b, uint8_t usage)
     send_keyboard_report(b);
 }
 
-static void send_relative_mouse_report(struct otg_bridge *b, uint8_t buttons,
-                                       int8_t dx, int8_t dy, int8_t vscroll,
+static bool send_relative_mouse_report(struct otg_bridge *b, uint8_t buttons,
+                                       int32_t dx, int32_t dy, int8_t vscroll,
                                        int8_t hscroll)
 {
     if (!b->transport_ops->ready(b->transport_ctx)) {
-        return;
+        return false;
     }
-    uint8_t report[AOA_MOUSE_REPORT_SIZE];
-    report[0] = buttons;
-    report[1] = (uint8_t)dx;
-    report[2] = (uint8_t)dy;
-    report[3] = (uint8_t)vscroll;
-    report[4] = (uint8_t)hscroll;
-    if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report,
-                                sizeof(report))) {
+    uint8_t report[OTG_WIDE_MOUSE_REPORT_SIZE];
+    uint16_t size;
+    if (b->transport_ops->wide_relative) {
+        if (dx > INT16_MAX) dx = INT16_MAX;
+        if (dx < -INT16_MAX) dx = -INT16_MAX;
+        if (dy > INT16_MAX) dy = INT16_MAX;
+        if (dy < -INT16_MAX) dy = -INT16_MAX;
+        report[0] = buttons;
+        report[1] = (uint8_t)dx;
+        report[2] = (uint8_t)(dx >> 8);
+        report[3] = (uint8_t)dy;
+        report[4] = (uint8_t)(dy >> 8);
+        report[5] = (uint8_t)vscroll;
+        report[6] = (uint8_t)hscroll;
+        size = OTG_WIDE_MOUSE_REPORT_SIZE;
+    } else {
+        report[0] = buttons;
+        report[1] = (uint8_t)clamp_i8(dx);
+        report[2] = (uint8_t)clamp_i8(dy);
+        report[3] = (uint8_t)vscroll;
+        report[4] = (uint8_t)hscroll;
+        size = AOA_MOUSE_REPORT_SIZE;
+    }
+    if (!b->transport_ops->send(b->transport_ctx, AOA_HID_ID_MOUSE, report, size)) {
         LOG_WARN("failed to send mouse report\n");
+        return false;
     }
+    return true;
 }
 
 /* Every absolute report is self-contained, including clicks and wheel events.
@@ -471,7 +535,7 @@ static void send_mouse_state_with_touch_hover(struct otg_bridge *b, int8_t vs, i
         return;
     }
     if (b->mouse_mode == OTG_MOUSE_RELATIVE) {
-        send_relative_mouse_report(b, b->mouse_buttons, 0, 0, vs, hs);
+        (void)send_relative_mouse_report(b, b->mouse_buttons, 0, 0, vs, hs);
         return;
     }
 
@@ -617,24 +681,80 @@ void otg_bridge_set_touch_rotation(struct otg_bridge *b, uint8_t rotation)
 static void mouse_travel(struct otg_bridge *b, int32_t dx, int32_t dy,
                          uint8_t buttons)
 {
+    const int32_t max_delta = b->transport_ops->wide_relative ? INT16_MAX : 127;
     while (dx != 0 || dy != 0) {
-        int8_t sx = clamp_i8(dx);
-        int8_t sy = clamp_i8(dy);
-        send_relative_mouse_report(b, buttons, sx, sy, 0, 0);
+        int32_t sx = dx > max_delta ? max_delta : dx < -max_delta ? -max_delta : dx;
+        int32_t sy = dy > max_delta ? max_delta : dy < -max_delta ? -max_delta : dy;
+        if (!send_relative_mouse_report(b, buttons, sx, sy, 0, 0)) return;
+        if (b->relative_compensation)
+            otg_relative_pointer_record_raw(&b->relative_pointer, sx, sy, bridge_now_ns());
         dx -= sx;
         dy -= sy;
     }
 }
 
+static void send_raw_relative_move(struct otg_bridge *b, int32_t dx, int32_t dy,
+                                   uint8_t buttons)
+{
+    const int32_t max_delta = b->transport_ops->wide_relative ? INT16_MAX : 127;
+    while (dx != 0 || dy != 0) {
+        const int32_t sx = dx > max_delta ? max_delta : dx < -max_delta ? -max_delta : dx;
+        const int32_t sy = dy > max_delta ? max_delta : dy < -max_delta ? -max_delta : dy;
+        if (!send_relative_mouse_report(b, buttons, sx, sy, 0, 0)) return;
+        if (b->relative_compensation)
+            otg_relative_pointer_record_raw(&b->relative_pointer, sx, sy, bridge_now_ns());
+        dx -= sx;
+        dy -= sy;
+    }
+}
+
+static bool relative_compensated_move(struct otg_bridge *b, uint8_t buttons,
+                                      int32_t target_x, int32_t target_y)
+{
+    const int32_t max_delta = b->transport_ops->wide_relative ? INT16_MAX : 127;
+    for (unsigned reports = 0; reports < 2048; ++reports) {
+        const double error_x = target_x - b->relative_pointer.cooked_x;
+        const double error_y = target_y - b->relative_pointer.cooked_y;
+        const struct otg_relative_pointer_move move = otg_relative_pointer_plan(
+            &b->relative_pointer, error_x, error_y, bridge_now_ns(), max_delta);
+        if (move.no_op) return true;
+        if (!send_relative_mouse_report(b, buttons, move.hid_x, move.hid_y, 0, 0))
+            return false;
+        otg_relative_pointer_apply(&b->relative_pointer, move, bridge_now_ns());
+        if (b->relative_pointer.cooked_x < 0.0) b->relative_pointer.cooked_x = 0.0;
+        if (b->relative_pointer.cooked_y < 0.0) b->relative_pointer.cooked_y = 0.0;
+        if (b->relative_pointer.cooked_x > b->screen_w - 1)
+            b->relative_pointer.cooked_x = b->screen_w - 1;
+        if (b->relative_pointer.cooked_y > b->screen_h - 1)
+            b->relative_pointer.cooked_y = b->screen_h - 1;
+    }
+    return false;
+}
+
 /* Send a mouse report carrying the current button state. */
 static void send_mouse_move(struct otg_bridge *b, int32_t dx, int32_t dy)
 {
+    if (b->relative_compensation) {
+        (void)relative_compensated_move(b, b->mouse_buttons, b->mouse_x, b->mouse_y);
+        return;
+    }
     /* A single report can only carry +/-127 per axis, and the server's cursor
      * can jump much further than that between two packets (a fast flick on a
      * high-poll-rate mouse easily spans >1000px).  Split the travel so no
      * motion is dropped, otherwise the device pointer silently falls behind
      * and eventually sticks to a screen edge. */
     mouse_travel(b, dx, dy, b->mouse_buttons);
+}
+
+static void compensated_mouse_warp(struct otg_bridge *b, int32_t tx, int32_t ty)
+{
+    mouse_travel(b, -b->screen_w, -b->screen_h, 0);
+    bridge_sleep_ms(50);
+    otg_relative_pointer_reset(&b->relative_pointer, 0.0, 0.0);
+    (void)relative_compensated_move(b, 0, tx, ty);
+    bridge_sleep_ms(50);
+    otg_relative_pointer_clear_velocity(&b->relative_pointer);
+    otg_relative_pointer_set_position(&b->relative_pointer, tx, ty);
 }
 
 /*
@@ -673,6 +793,13 @@ static void relative_edge_anchor(struct otg_bridge *b, int32_t x, int32_t y)
         if (pending & OTG_RELATIVE_EDGE_MIN_Y) dy = -b->screen_h;
         if (pending & OTG_RELATIVE_EDGE_MAX_Y) dy = b->screen_h;
         mouse_travel(b, dx, dy, b->mouse_buttons);
+        if (b->relative_compensation) {
+            const double anchored_x = (pending & OTG_RELATIVE_EDGE_MIN_X) ? 0.0 :
+                (pending & OTG_RELATIVE_EDGE_MAX_X) ? maxx : b->relative_pointer.cooked_x;
+            const double anchored_y = (pending & OTG_RELATIVE_EDGE_MIN_Y) ? 0.0 :
+                (pending & OTG_RELATIVE_EDGE_MAX_Y) ? maxy : b->relative_pointer.cooked_y;
+            otg_relative_pointer_set_position(&b->relative_pointer, anchored_x, anchored_y);
+        }
         flags |= pending;
     }
     b->relative_edge_flags = flags;
@@ -786,6 +913,7 @@ int otg_bridge_open_with_options(struct otg_bridge *b, const char *serial,
     b->android_features = features ? *features :
         (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
+    otg_relative_pointer_init(&b->relative_pointer, NULL, 0.0, 0.0);
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
 
@@ -836,6 +964,7 @@ int otg_bridge_open_transport_with_options(struct otg_bridge *b,
     b->android_features = features ? *features :
         (struct otg_android_pointer_features){OTG_ANDROID_AXIS_COMMON, OTG_ANDROID_HOVER_PUCK};
     b->sensitivity_multiplier = 1.0;
+    otg_relative_pointer_init(&b->relative_pointer, NULL, 0.0, 0.0);
     b->side_swipe_distance_percent = SIDE_SWIPE_DISTANCE_DEFAULT_PERCENT;
     b->unlock_with_space = true;
     b->transport_ops = ops;
@@ -934,6 +1063,21 @@ bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier)
     return true;
 }
 
+bool otg_bridge_set_relative_pointer_config(
+    struct otg_bridge *b, const struct otg_relative_pointer_config *config)
+{
+    if (!b || !config || b->mouse_mode != OTG_MOUSE_RELATIVE) return false;
+    b->relative_compensation = config->enabled && b->transport_ops &&
+                               b->transport_ops->wide_relative;
+    struct otg_relative_pointer_config effective = *config;
+    effective.enabled = b->relative_compensation;
+    const double cooked_x = b->relative_pointer.cooked_x;
+    const double cooked_y = b->relative_pointer.cooked_y;
+    otg_relative_pointer_init(&b->relative_pointer, &effective,
+                              cooked_x, cooked_y);
+    return true;
+}
+
 void otg_bridge_set_android_features(struct otg_bridge *b,
                                      const struct otg_android_pointer_features *features)
 {
@@ -989,6 +1133,8 @@ void otg_bridge_reset_input(struct otg_bridge *b)
     b->active = b->have_mouse_pos = false;
     b->have_server_pos = false;
     b->relative_edge_flags = 0;
+    if (b->relative_compensation)
+        otg_relative_pointer_reset(&b->relative_pointer, 0.0, 0.0);
     b->residual_hscroll = b->residual_vscroll = 0;
     b->motion_residual_x = b->motion_residual_y = 0;
     b->unlock_attempted = false;
@@ -1035,6 +1181,8 @@ bool otg_bridge_resize(struct otg_bridge *b, int32_t width, int32_t height)
         b->have_mouse_pos = false;
         b->have_server_pos = false;
         b->relative_edge_flags = 0;
+        if (b->relative_compensation)
+            otg_relative_pointer_reset(&b->relative_pointer, 0.0, 0.0);
     }
     if (b->active) send_mouse_state(b, 0, 0);
     return true;
@@ -1084,7 +1232,10 @@ void otg_bridge_enter(struct otg_bridge *b, int16_t x, int16_t y, uint16_t mask)
     if (b->mouse_mode != OTG_MOUSE_RELATIVE) {
         send_mouse_state(b, 0, 0); /* hover at enter position, never click */
     } else {
-        mouse_warp(b, b->mouse_x, b->mouse_y);
+        if (b->relative_compensation)
+            compensated_mouse_warp(b, b->mouse_x, b->mouse_y);
+        else
+            mouse_warp(b, b->mouse_x, b->mouse_y);
         /* mouse_warp always establishes the minimum corner first. Keep those
          * anchors and verify any maximum edge with the same outward pulse used
          * for later DMMV targets. */
@@ -1141,6 +1292,8 @@ void otg_bridge_leave(struct otg_bridge *b)
     b->have_mouse_pos = false;
     b->have_server_pos = false;
     b->relative_edge_flags = 0;
+    if (b->relative_compensation)
+        otg_relative_pointer_reset(&b->relative_pointer, 0.0, 0.0);
     b->residual_hscroll = 0;
     b->residual_vscroll = 0;
     b->side_button_1_down = false;
@@ -1537,7 +1690,8 @@ void otg_bridge_mouse_move(struct otg_bridge *b, int16_t x, int16_t y)
         b->mouse_x = tx;
         b->mouse_y = ty;
         b->have_mouse_pos = true;
-        mouse_warp(b, tx, ty);
+        if (b->relative_compensation) compensated_mouse_warp(b, tx, ty);
+        else mouse_warp(b, tx, ty);
         b->relative_edge_flags = OTG_RELATIVE_EDGE_MIN_X | OTG_RELATIVE_EDGE_MIN_Y;
         relative_edge_anchor(b, tx, ty);
     } else {
@@ -1595,7 +1749,8 @@ void otg_bridge_mouse_rel_move(struct otg_bridge *b, int16_t dx, int16_t dy)
         b->mouse_x = clamp_position(b->mouse_x + dx, b->screen_w);
         b->mouse_y = clamp_position(b->mouse_y + dy, b->screen_h);
         b->have_mouse_pos = true;
-        send_mouse_move(b, dx, dy);
+        if (b->relative_compensation) send_raw_relative_move(b, dx, dy, b->mouse_buttons);
+        else send_mouse_move(b, dx, dy);
     }
 }
 

@@ -893,7 +893,7 @@ static void test_ble_report_map(void)
     CHECK(!otg_bridge_open_transport_with_options(
         &b, &ops, &leg_cap, 1080, 2340, OTG_MOUSE_ABSOLUTE_TOUCH, &legacy));
     otg_bridge_close(&b);
-    CHECK(std_cap.count == BLE_INPUT_COUNT && leg_cap.count == BLE_INPUT_COUNT);
+    CHECK(std_cap.count == BLE_BRIDGE_INPUT_COUNT && leg_cap.count == BLE_BRIDGE_INPUT_COUNT);
     CHECK(std_cap.size == leg_cap.size && !memcmp(std_cap.map, leg_cap.map, std_cap.size));
     unsigned in_bits[16], out_bits[16];
     check_hid_descriptor(std_cap.map, std_cap.size, in_bits, out_bits);

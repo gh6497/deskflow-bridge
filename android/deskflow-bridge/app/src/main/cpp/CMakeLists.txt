@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 add_library(deskflow_bridge_android SHARED
     android_bridge_jni.c
     ../../../../../../src/bridge.c
+    ../../../../../../src/relative_pointer.c
     ../../../../../../src/android_compat.c
     ../../../../../../src/deskflow_client.c
     ../../../../../../src/keymap.c

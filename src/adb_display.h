@@ -4,9 +4,15 @@
 #define OTG_ADB_DISPLAY_H
 #include <stdbool.h>
 
-struct otg_display_sample { int width, height, rotation, android_api; };
+struct otg_display_sample {
+    int width, height, rotation, android_api;
+    int pointer_speed;
+    double cursor_scale;
+};
 struct otg_display_size {
     int width, height, virtual_width, virtual_height, rotation, android_api;
+    int pointer_speed;
+    double cursor_scale;
 };
 bool otg_display_parse(const char *text, struct otg_display_sample *sample);
 
