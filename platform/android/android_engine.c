@@ -43,6 +43,8 @@ struct otg_android_engine {
     df_client *client;
     char *pending_clipboard_out;
     size_t pending_clipboard_out_size;
+    char *last_phone_clipboard;
+    size_t last_phone_clipboard_size;
     char *pending_clipboard_in;
 };
 
@@ -295,6 +297,8 @@ static void *engine_thread(void *arg)
     pthread_mutex_lock(&engine->lock);
     free(engine->pending_clipboard_out);
     engine->pending_clipboard_out = NULL;
+    free(engine->last_phone_clipboard);
+    engine->last_phone_clipboard = NULL;
     free(engine->pending_clipboard_in);
     engine->pending_clipboard_in = NULL;
     pthread_mutex_unlock(&engine->lock);
@@ -356,14 +360,29 @@ int otg_android_engine_set_clipboard(struct otg_android_engine *engine,
                                      const char *text, size_t size)
 {
     if (!engine || !otg_clipboard_valid_text(text, size)) return -1;
+    pthread_mutex_lock(&engine->lock);
+    const bool duplicate = engine->last_phone_clipboard_size == size &&
+        engine->last_phone_clipboard && !memcmp(engine->last_phone_clipboard, text, size);
+    pthread_mutex_unlock(&engine->lock);
+    if (duplicate) return 0;
     char *copy = malloc(size + 1);
     if (!copy) return -1;
+    char *last = malloc(size + 1);
+    if (!last) {
+        free(copy);
+        return -1;
+    }
     if (size) memcpy(copy, text, size);
     copy[size] = '\0';
+    if (size) memcpy(last, text, size);
+    last[size] = '\0';
     pthread_mutex_lock(&engine->lock);
     free(engine->pending_clipboard_out);
     engine->pending_clipboard_out = copy;
     engine->pending_clipboard_out_size = size;
+    free(engine->last_phone_clipboard);
+    engine->last_phone_clipboard = last;
+    engine->last_phone_clipboard_size = size;
     pthread_mutex_unlock(&engine->lock);
     return 0;
 }
