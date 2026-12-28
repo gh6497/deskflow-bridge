@@ -54,7 +54,7 @@ static void check_observe(void)
     struct otg_display_monitor m = {0};
     m.initial_w = 309; m.initial_h = 549; // Rounded 3.5x sensitivity axes.
     struct otg_display_size size;
-    struct otg_display_sample s = {1080, 1920, 0, 35};
+    struct otg_display_sample s = {1080, 1920, 0, 35, 0, 1.0};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 309 && size.virtual_height == 549);
     CHECK(!observe(&m, &s, &size));
@@ -73,11 +73,11 @@ static void check_observe(void)
 
     // Stale portrait settings while already landscape; natural-landscape tablet.
     memset(&m, 0, sizeof(m)); m.initial_w = 540; m.initial_h = 1200;
-    s = (struct otg_display_sample){1080, 2400, 1, 35};
+    s = (struct otg_display_sample){1080, 2400, 1, 35, 0, 1.0};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 1200 && size.virtual_height == 540);
     memset(&m, 0, sizeof(m)); m.initial_w = 540; m.initial_h = 1200;
-    s = (struct otg_display_sample){2400, 1080, 1, 35};
+    s = (struct otg_display_sample){2400, 1080, 1, 35, 0, 1.0};
     CHECK(!observe(&m, &s, &size)); CHECK(observe(&m, &s, &size));
     CHECK(size.virtual_width == 540 && size.virtual_height == 1200);
 }
