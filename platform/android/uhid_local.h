@@ -19,12 +19,14 @@ struct otg_android_uhid {
     uint8_t deferred_mouse_desc[4096];
     uint16_t deferred_mouse_size;
     bool touch_down;
+    bool wheel_mouse;
 };
 
 bool otg_android_uhid_open(struct otg_android_uhid *hid,
                            enum otg_mouse_mode mouse_mode,
                            const char *path);
 void otg_android_uhid_close(struct otg_android_uhid *hid);
+void otg_android_uhid_set_wheel_enabled(struct otg_android_uhid *hid, bool enabled);
 bool otg_android_uhid_wake(struct otg_android_uhid *hid);
 double otg_android_uhid_cursor_scale(const struct otg_android_uhid *hid);
 const struct otg_hid_transport_ops *otg_android_uhid_ops(void);

@@ -25,11 +25,11 @@
 #define UHID_LOGE(...) ((void)0)
 #endif
 
-#define UHID_DESTROY 1
 #define UHID_START 2
 #define UHID_OPEN 4
 #define UHID_CREATE2 11
 #define UHID_INPUT2 12
+#define UHID_TEARDOWN_SETTLE_MS 100
 
 #define UHID_NAME_SIZE 128
 #define UHID_PHYS_SIZE 64
@@ -170,13 +170,18 @@ static bool destroy_device(struct otg_android_uhid *hid, uint16_t id)
 {
     if (!hid || id > OTG_HID_ID_WHEEL || !(hid->registered & (1U << id))) return true;
     const int fd = hid->fds[id];
-    uint8_t packet[UHID_CREATE2_PACKET_SIZE] = {0};
-    put_le32(packet, UHID_DESTROY);
-    const bool ok = write_all(fd, packet, sizeof(packet)) == 0;
     hid->registered &= ~(1U << id);
     hid->fds[id] = -1;
-    close(fd);
-    return ok;
+    /* Closing /dev/uhid automatically unregisters the device.  Sending an
+     * explicit UHID_DESTROY first can leave Android's input device alive while
+     * the next CREATE2 is already being processed, which briefly exposes two
+     * pointers after a bridge restart. */
+    return close(fd) == 0;
+}
+
+static void settle_after_destroy(bool destroyed)
+{
+    if (destroyed) usleep(UHID_TEARDOWN_SETTLE_MS * 1000U);
 }
 
 static bool send_input(struct otg_android_uhid *hid, uint16_t id,
@@ -244,7 +249,7 @@ static bool register_report(void *ctx, uint16_t id, const uint8_t *descriptor,
 static bool send_report(void *ctx, uint16_t id, const uint8_t *data, uint16_t size)
 {
     struct otg_android_uhid *hid = ctx;
-    if (id == AOA_HID_ID_MOUSE && hid->mouse_mode != OTG_MOUSE_RELATIVE &&
+    if (hid->wheel_mouse && id == AOA_HID_ID_MOUSE && hid->mouse_mode != OTG_MOUSE_RELATIVE &&
         size == OTG_POINTER_REPORT_SIZE &&
         (data[OTG_POINTER_WHEEL_OFFSET] || data[OTG_POINTER_PAN_OFFSET])) {
         if (!(hid->registered & (1U << OTG_HID_ID_WHEEL)) &&
@@ -295,7 +300,8 @@ static void close_transport(void *ctx)
 {
     struct otg_android_uhid *hid = ctx;
     if (!hid) return;
-    if (hid->registered) {
+    const bool had_devices = hid->registered != 0;
+    if (had_devices) {
         const uint8_t released_keyboard[OTG_KEYBOARD_REPORT_SIZE] = {0};
         const uint8_t released_wake = 0;
         (void)send_input(hid, AOA_HID_ID_KEYBOARD, released_keyboard,
@@ -310,6 +316,7 @@ static void close_transport(void *ctx)
         hid->fds[id] = -1;
     }
     hid->registered = 0;
+    settle_after_destroy(had_devices);
 }
 
 static const char *identity(void *ctx)
@@ -322,11 +329,14 @@ static bool end_pointer(void *ctx)
 {
     struct otg_android_uhid *hid = ctx;
     if (!hid || !deferred_mouse(hid)) return true;
+    const bool had_pointer = (hid->registered & (1U << OTG_HID_ID_WHEEL)) != 0 ||
+        (hid->registered & (1U << AOA_HID_ID_MOUSE)) != 0;
     bool ok = true;
     if (hid->registered & (1U << OTG_HID_ID_WHEEL))
         ok = destroy_device(hid, OTG_HID_ID_WHEEL) && ok;
     if (hid->registered & (1U << AOA_HID_ID_MOUSE))
         ok = destroy_device(hid, AOA_HID_ID_MOUSE) && ok;
+    settle_after_destroy(had_pointer);
     return ok;
 }
 
@@ -361,7 +371,13 @@ bool otg_android_uhid_open(struct otg_android_uhid *hid,
     UHID_LOG("UHID path %s is accessible fd=%d", hid->device_path, probe);
     close(probe);
     hid->mouse_mode = mouse_mode;
+    hid->wheel_mouse = true;
     return true;
+}
+
+void otg_android_uhid_set_wheel_enabled(struct otg_android_uhid *hid, bool enabled)
+{
+    if (hid) hid->wheel_mouse = enabled;
 }
 
 void otg_android_uhid_close(struct otg_android_uhid *hid)
