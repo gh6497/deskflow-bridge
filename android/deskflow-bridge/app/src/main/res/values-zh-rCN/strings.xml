@@ -1,5 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="nav_home">首页</string>
+    <string name="nav_files">文件</string>
+    <string name="nav_settings">设置</string>
+    <string name="home_title">deskflow-bridge</string>
+    <string name="home_subtitle">连接和运行状态</string>
+    <string name="home_connection_title">当前连接</string>
+    <string name="connection_help_short">只有 Deskflow 完成握手后，桌面端才会上报已连接状态。</string>
+    <string name="home_quick_actions">快捷操作</string>
+    <string name="home_bridge_title">让此手机作为 Deskflow 屏幕</string>
+    <string name="home_bridge_help">配置服务端和权限后，可让此手机作为键盘和指针屏幕使用。</string>
+    <string name="home_configure_bridge">配置手机桥接</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_subtitle">连接、桥接和后台行为</string>
+    <string name="settings_bridge_section">Deskflow 桥接</string>
+    <string name="settings_media_section">媒体与通知</string>
+    <string name="settings_tools_section">连接工具</string>
+    <string name="settings_about_section">后台与权限说明</string>
+    <string name="local_bridge_mouse_mode_label">指针模式</string>
+    <string name="local_bridge_profiles_title">已保存的服务器配置</string>
+    <string name="local_bridge_profiles_help">可以保存不同的服务器地址和屏幕名称，启动桥接前选择对应配置。</string>
+    <string name="local_bridge_add_profile">新增服务器配置</string>
+    <string name="local_bridge_profile_editing">正在编辑：%1$s</string>
+    <string name="local_bridge_profile_unnamed">未命名屏幕</string>
+    <string name="local_bridge_profile_no_host">尚未填写服务器地址</string>
+    <string name="local_bridge_profile_tls">已启用 TLS</string>
+    <string name="local_bridge_profile_delete">删除</string>
+    <string name="local_bridge_profile_delete_confirm">删除服务器配置“%1$s”吗？</string>
+    <string name="local_bridge_profile_keep_one">至少保留一条服务器配置。</string>
     <string name="setup_description">收到 USB 断开事件时立即请求暂停所有正在播放或缓冲的媒体会话。\n\n首次使用需要启用通知使用权。即使通知监听服务暂时未绑定，清单 Receiver 也会接收 USB 事件；但 ROM 仍需允许应用运行，不能将应用强制停止。本应用在后台监听 USB 连接状态及配件拔出事件，不读取通知内容。不增加等待时间；USB 重新枚举的短暂断开也可能暂停播放。仅重新插入 USB 不会恢复播放，可选的自动播放需要真实 Deskflow 连接。已暂停的播放器保持不动，单个播放器失败不影响其他会话。适用于所有 USB 数据连接，不仅限于 Deskflow 会话。</string>
     <string name="status_access_enabled">状态：已启用媒体控制权限，收到 USB 断开事件即请求暂停</string>
     <string name="status_access_required">状态：请先启用通知使用权</string>
@@ -147,9 +175,9 @@
     <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
     <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
     <string-array name="local_bridge_mouse_modes">
-        <item>absolute</item>
-        <item>relative</item>
-        <item>absolute-mouse</item>
-        <item>absolute-touch</item>
+        <item>绝对指针</item>
+        <item>相对指针</item>
+        <item>绝对鼠标</item>
+        <item>绝对触控</item>
     </string-array>
 </resources>

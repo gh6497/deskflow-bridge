@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_background">#245A83</color>
+    <color name="page_background">#F5F7FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_selected">#EAF2FF</color>
+    <color name="border">#DDE3EC</color>
+    <color name="primary">#1565C0</color>
+    <color name="text_primary">#182230</color>
+    <color name="text_secondary">#667085</color>
+    <color name="notice_background">#EEF4FF</color>
+    <color name="status_dot">#17834B</color>
+    <color name="status_dot_pending">#B54708</color>
+    <color name="status_dot_disconnected">#98A2B3</color>
+    <color name="status_dot_unknown">#667085</color>
 </resources>
