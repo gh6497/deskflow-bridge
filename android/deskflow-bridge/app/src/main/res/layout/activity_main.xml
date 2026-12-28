@@ -44,18 +44,11 @@
             android:inputType="text" />
 
         <EditText
-            android:id="@+id/local_bridge_width"
+            android:id="@+id/local_bridge_sensitivity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_width_hint"
-            android:inputType="number" />
-
-        <EditText
-            android:id="@+id/local_bridge_height"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_height_hint"
-            android:inputType="number" />
+            android:hint="@string/local_bridge_sensitivity_hint"
+            android:inputType="numberDecimal" />
 
         <Spinner
             android:id="@+id/local_bridge_mouse_mode"
@@ -69,12 +62,6 @@
             android:minHeight="48dp"
             android:text="@string/local_bridge_tls" />
 
-        <Switch
-            android:id="@+id/local_bridge_auto_rotate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/local_bridge_auto_rotate" />
 
         <EditText
             android:id="@+id/local_bridge_fingerprint"

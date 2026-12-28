@@ -16,11 +16,9 @@ LAYOUTS = {
     "activity_main": {
         "local_bridge_host": "EditText",
         "local_bridge_name": "EditText",
-        "local_bridge_width": "EditText",
-        "local_bridge_height": "EditText",
+        "local_bridge_sensitivity": "EditText",
         "local_bridge_mouse_mode": "Spinner",
         "local_bridge_tls": "Switch",
-        "local_bridge_auto_rotate": "Switch",
         "local_bridge_fingerprint": "EditText",
         "local_bridge_shizuku": "Button",
         "local_bridge_root": "Button",

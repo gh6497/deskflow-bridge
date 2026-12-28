@@ -23,15 +23,15 @@ static char *copy_string(JNIEnv *env, jstring value)
 JNIEXPORT jlong JNICALL
 Java_com_github_gh6497_deskflowotg_AndroidBridgeNative_start(
     JNIEnv *env, jclass clazz, jstring host, jint port, jstring name,
-    jint width, jint height, jint mouse_mode, jint android_api, jint transport_fd,
-    jboolean auto_rotate)
+    jint width, jint height, jint mouse_mode, jint android_api, jdouble sensitivity,
+    jint transport_fd)
 {
     (void)clazz;
     char *host_copy = copy_string(env, host);
     char *name_copy = copy_string(env, name);
     struct otg_android_engine *engine = otg_android_engine_start(
         host_copy, (uint16_t)port, name_copy, width, height, mouse_mode, android_api,
-        transport_fd, auto_rotate == JNI_TRUE);
+        transport_fd, sensitivity);
     free(host_copy);
     free(name_copy);
     return (jlong)(intptr_t)engine;

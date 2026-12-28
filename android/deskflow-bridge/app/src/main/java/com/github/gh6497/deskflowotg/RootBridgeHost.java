@@ -72,11 +72,11 @@ final class RootBridgeHost implements AndroidBridgeHost {
 
     @Override
     public boolean start(String host, int port, String name, int width, int height,
-                         int mouseMode, int androidApi, boolean autoRotate,
+                         int mouseMode, int androidApi, double sensitivity,
                          boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi, autoRotate, tls, fingerprint);
+                    mouseMode, androidApi, sensitivity, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
