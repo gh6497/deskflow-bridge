@@ -129,4 +129,4 @@ GUI 可能启动 ADB、Deskflow 和桥接子进程。修改命令构造、临时
 
 ## 许可证和出处
 
-项目采用 Apache-2.0。部分 HID、ADB 集成参考 scrcpy，协议参考 Deskflow；完整许可和出处见 [THIRD_PARTY.md](../THIRD_PARTY.md)。
+项目采用 Apache-2.0。部分 HID、ADB 集成参考 scrcpy，协议参考 Deskflow。相对 UHID 指针补偿以及进入屏幕和边缘校准处理参考了 [Input Leaf](https://github.com/anasvhora284/input-leaf)，这是一个面向 Deskflow 和 Input Leap 的 Android 客户端。完整许可和出处见 [THIRD_PARTY.md](../THIRD_PARTY.md)。
