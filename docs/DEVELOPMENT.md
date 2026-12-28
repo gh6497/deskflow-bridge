@@ -131,4 +131,4 @@ The GUI may invoke ADB, Deskflow, and bridge subprocesses. Changes to command co
 
 ## License and attribution
 
-The project is Apache-2.0. Some HID and ADB integration is based on scrcpy and the Deskflow protocol; see [THIRD_PARTY.md](../THIRD_PARTY.md) for the complete notices and attribution details.
+The project is Apache-2.0. Some HID and ADB integration is based on scrcpy and the Deskflow protocol. The relative UHID pointer compensation and entry/edge handling were developed with reference to [Input Leaf](https://github.com/anasvhora284/input-leaf), an Android client for Deskflow and Input Leap. See [THIRD_PARTY.md](../THIRD_PARTY.md) for the complete notices and attribution details.
