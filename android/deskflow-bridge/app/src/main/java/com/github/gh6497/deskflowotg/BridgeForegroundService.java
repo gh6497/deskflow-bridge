@@ -12,6 +12,7 @@ import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Display;
 
@@ -24,13 +25,16 @@ public final class BridgeForegroundService extends Service {
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipboardListener;
     private String suppressClipboard;
+    private long suppressClipboardUntil;
     private final android.os.Handler clipboardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pollClipboard = new Runnable() {
         @Override public void run() {
             String text = BridgeRuntime.host().pollClipboard();
             if (text != null) {
+                String current = currentClipboardText();
                 suppressClipboard = text;
-                if (clipboardManager != null) {
+                suppressClipboardUntil = SystemClock.uptimeMillis() + 1000L;
+                if (clipboardManager != null && !text.equals(current)) {
                     clipboardManager.setPrimaryClip(ClipData.newPlainText("Deskflow", text));
                 }
             }
@@ -74,10 +78,11 @@ public final class BridgeForegroundService extends Service {
             CharSequence text = data.getItemAt(0).coerceToText(this);
             if (text == null) return;
             String value = text.toString();
-            if (value.equals(suppressClipboard)) {
-                suppressClipboard = null;
+            if (value.equals(suppressClipboard) &&
+                    SystemClock.uptimeMillis() < suppressClipboardUntil) {
                 return;
             }
+            if (SystemClock.uptimeMillis() >= suppressClipboardUntil) suppressClipboard = null;
             BridgeRuntime.host().setClipboard(value);
         };
         if (clipboardManager != null) {
@@ -112,6 +117,14 @@ public final class BridgeForegroundService extends Service {
         display.getRealMetrics(metrics);
         BridgeRuntime.host().updateDisplay(metrics.widthPixels, metrics.heightPixels,
                 display.getRotation());
+    }
+
+    private String currentClipboardText() {
+        if (clipboardManager == null || !clipboardManager.hasPrimaryClip()) return null;
+        ClipData data = clipboardManager.getPrimaryClip();
+        if (data == null || data.getItemCount() == 0) return null;
+        CharSequence text = data.getItemAt(0).coerceToText(this);
+        return text == null ? null : text.toString();
     }
 
     @Override
