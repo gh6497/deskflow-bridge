@@ -20,6 +20,13 @@ target_compile_definitions(deskflow_bridge_android PRIVATE
     OTG_ANDROID_NO_TLS=1
 )
 
+# Keep every PT_LOAD segment compatible with Android devices using 16 KB
+# memory pages. NDK r28 defaults to this layout, while the explicit linker
+# option protects local and future toolchain changes.
+target_link_options(deskflow_bridge_android PRIVATE
+    "-Wl,-z,max-page-size=16384"
+)
+
 target_include_directories(deskflow_bridge_android PRIVATE
     ../../../../../../src
     ../../../../../../platform/android
