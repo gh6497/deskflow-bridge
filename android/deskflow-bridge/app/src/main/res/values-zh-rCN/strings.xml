@@ -138,6 +138,8 @@
     <string name="local_bridge_invalid_config">请输入服务端地址、屏幕名称和有效的屏幕尺寸。</string>
     <string name="local_bridge_start_failed">手机桥接启动失败，请检查 Shizuku 和 /dev/uhid 访问权限。</string>
     <string name="local_bridge_tls">使用 Deskflow TLS</string>
+    <string name="local_bridge_clipboard">共享文本剪贴板</string>
+    <string name="local_bridge_clipboard_help">开启后，手机复制的文本会发送到 Deskflow，Deskflow 收到的文本会写入手机剪贴板。图片和文件不会同步。</string>
     <string name="local_bridge_fingerprint_hint">服务端 SHA-256 指纹</string>
     <string name="local_bridge_tls_fingerprint_required">启用 TLS 前请输入服务端 SHA-256 指纹。</string>
     <string-array name="local_bridge_mouse_modes">

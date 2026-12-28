@@ -24,11 +24,17 @@ public final class BridgeForegroundService extends Service {
     private DisplayManager.DisplayListener displayListener;
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipboardListener;
+    private boolean clipboardEnabled;
     private String suppressClipboard;
     private long suppressClipboardUntil;
     private final android.os.Handler clipboardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pollClipboard = new Runnable() {
         @Override public void run() {
+            setClipboardEnabled(LocalBridgeSettings.clipboardEnabled(BridgeForegroundService.this));
+            if (!clipboardEnabled) {
+                clipboardHandler.postDelayed(this, 200L);
+                return;
+            }
             String text = BridgeRuntime.host().pollClipboard();
             if (text != null) {
                 String current = currentClipboardText();
@@ -83,10 +89,12 @@ public final class BridgeForegroundService extends Service {
                 return;
             }
             if (SystemClock.uptimeMillis() >= suppressClipboardUntil) suppressClipboard = null;
-            BridgeRuntime.host().setClipboard(value);
+            if (clipboardEnabled) {
+                BridgeRuntime.host().setClipboard(value);
+            }
         };
+        setClipboardEnabled(LocalBridgeSettings.clipboardEnabled(this));
         if (clipboardManager != null) {
-            clipboardManager.addPrimaryClipChangedListener(clipboardListener);
             clipboardHandler.post(pollClipboard);
         }
     }
@@ -125,6 +133,19 @@ public final class BridgeForegroundService extends Service {
         if (data == null || data.getItemCount() == 0) return null;
         CharSequence text = data.getItemAt(0).coerceToText(this);
         return text == null ? null : text.toString();
+    }
+
+    private void setClipboardEnabled(boolean enabled) {
+        if (clipboardEnabled == enabled) return;
+        clipboardEnabled = enabled;
+        if (clipboardManager == null) return;
+        if (enabled) {
+            clipboardManager.addPrimaryClipChangedListener(clipboardListener);
+        } else {
+            clipboardManager.removePrimaryClipChangedListener(clipboardListener);
+            suppressClipboard = null;
+            suppressClipboardUntil = 0;
+        }
     }
 
     @Override

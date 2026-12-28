@@ -62,6 +62,18 @@
             android:minHeight="48dp"
             android:text="@string/local_bridge_tls" />
 
+        <Switch
+            android:id="@+id/local_bridge_clipboard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/local_bridge_clipboard" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_clipboard_help" />
+
 
         <EditText
             android:id="@+id/local_bridge_fingerprint"

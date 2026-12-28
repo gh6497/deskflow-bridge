@@ -139,6 +139,8 @@
     <string name="local_bridge_invalid_config">Enter a server address, screen name and valid screen dimensions.</string>
     <string name="local_bridge_start_failed">The local bridge could not start. Check Shizuku and /dev/uhid access.</string>
     <string name="local_bridge_tls">Use Deskflow TLS</string>
+    <string name="local_bridge_clipboard">Share text clipboard</string>
+    <string name="local_bridge_clipboard_help">When enabled, text copied on the phone is sent to Deskflow and text received from Deskflow is written to the phone clipboard. Images and files are not synchronized.</string>
     <string name="local_bridge_fingerprint_hint">Server SHA-256 fingerprint</string>
     <string name="local_bridge_tls_fingerprint_required">Enter the server SHA-256 fingerprint before enabling TLS.</string>
     <string-array name="local_bridge_mouse_modes">

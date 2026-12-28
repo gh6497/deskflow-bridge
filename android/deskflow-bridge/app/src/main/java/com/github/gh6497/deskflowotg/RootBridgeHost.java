@@ -73,10 +73,10 @@ final class RootBridgeHost implements AndroidBridgeHost {
     @Override
     public boolean start(String host, int port, String name, int width, int height,
                          int mouseMode, int androidApi, double sensitivity,
-                         boolean tls, String fingerprint) {
+                         boolean clipboard, boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi, sensitivity, tls, fingerprint);
+                    mouseMode, androidApi, sensitivity, clipboard, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
@@ -91,6 +91,12 @@ final class RootBridgeHost implements AndroidBridgeHost {
     @Override
     public void updateDisplay(int width, int height, int rotation) {
         try { if (service != null) service.updateDisplay(width, height, rotation); }
+        catch (Exception ignored) { }
+    }
+
+    @Override
+    public void setClipboardEnabled(boolean enabled) {
+        try { if (service != null) service.setClipboardEnabled(enabled); }
         catch (Exception ignored) { }
     }
 
