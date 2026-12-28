@@ -1,275 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/page_background">
+
+    <FrameLayout
+        android:id="@+id/main_content"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <include layout="@layout/page_home" />
+
+        <include
+            layout="@layout/page_settings"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/main_navigation"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:layout_height="64dp"
+        android:orientation="horizontal"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:background="@color/surface"
+        android:elevation="8dp">
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#1565C0"
-            android:textSize="28sp" />
+            android:id="@+id/nav_home"
+            style="@style/DeskflowBridgeNavigationItem"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_home"
+            android:text="@string/nav_home" />
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/local_bridge_title"
-            android:textSize="20sp" />
+            android:id="@+id/nav_files"
+            style="@style/DeskflowBridgeNavigationItem"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_files"
+            android:text="@string/nav_files" />
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_help" />
-
-        <EditText
-            android:id="@+id/local_bridge_host"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_host_hint"
-            android:inputType="textUri" />
-
-        <EditText
-            android:id="@+id/local_bridge_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_name_hint"
-            android:inputType="text" />
-
-        <EditText
-            android:id="@+id/local_bridge_sensitivity"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_sensitivity_hint"
-            android:inputType="numberDecimal" />
-
-        <Spinner
-            android:id="@+id/local_bridge_mouse_mode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Switch
-            android:id="@+id/local_bridge_tls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/local_bridge_tls" />
-
-        <Switch
-            android:id="@+id/local_bridge_clipboard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/local_bridge_clipboard" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_clipboard_help" />
-
-        <Switch
-            android:id="@+id/local_bridge_unlock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/local_bridge_unlock" />
-
-        <EditText
-            android:id="@+id/local_bridge_unlock_pin"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_unlock_pin_hint"
-            android:inputType="number|numberPassword" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_unlock_help" />
-
-
-        <EditText
-            android:id="@+id/local_bridge_fingerprint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/local_bridge_fingerprint_hint"
-            android:inputType="text" />
-
-        <Button
-            android:id="@+id/local_bridge_shizuku"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_shizuku" />
-
-        <Button
-            android:id="@+id/local_bridge_root"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_root" />
-
-        <Button
-            android:id="@+id/local_bridge_start"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_start" />
-
-        <Button
-            android:id="@+id/local_bridge_stop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_stop" />
-
-        <TextView
-            android:id="@+id/local_bridge_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/local_bridge_status_stopped" />
-
-        <TextView
-            android:id="@+id/connection_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/connection_unknown"
-            android:textSize="22sp" />
-
-        <TextView
-            android:id="@+id/connection_transport"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/connection_transport_unknown" />
-
-        <TextView
-            android:id="@+id/bluetooth_link"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:visibility="gone" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/connection_help" />
-
-        <Switch
-            android:id="@+id/connection_notifications_enabled"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="@string/connection_notifications_enabled" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/connection_notification_help" />
-
-        <Button
-            android:id="@+id/connection_notification_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/connection_notification_settings"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/open_bluetooth_diagnostic"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/ble_diagnostic_title" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/setup_description"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/notification_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/wireless_adb_title"
-            android:textSize="18sp" />
-
-        <TextView
-            android:id="@+id/wireless_adb_addresses"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/wireless_adb_addresses_loading"
-            android:textIsSelectable="true" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/wireless_adb_help" />
-
-        <Button
-            android:id="@+id/wireless_adb_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/open_wireless_adb_settings" />
-
-        <Button
-            android:id="@+id/wireless_adb_wifi_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/open_wifi_settings" />
-
-        <Button
-            android:id="@+id/wireless_adb_copy_address"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/copy_wireless_adb_address" />
-
-        <Button
-            android:id="@+id/notification_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="@string/open_notification_access_settings" />
-
-        <Switch
-            android:id="@+id/autoplay_enabled"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/autoplay_enabled" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/autoplay_help" />
-
-        <TextView
-            android:id="@+id/autoplay_target"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/autoplay_select_player"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/autoplay_select_player" />
-
-        <Button
-            android:id="@+id/open_transfers"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/transfer_title" />
+            android:id="@+id/nav_settings"
+            style="@style/DeskflowBridgeNavigationItem"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_settings"
+            android:text="@string/nav_settings" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

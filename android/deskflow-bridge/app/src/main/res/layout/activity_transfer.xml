@@ -10,7 +10,7 @@
         android:id="@+id/transfer_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/transfer_phone_help" />
+        android:text="" />
 
     <Switch
         android:id="@+id/transfer_auto_public"

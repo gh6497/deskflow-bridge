@@ -15,6 +15,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.Context;
 import android.content.ActivityNotFoundException;
+import android.content.res.ColorStateList;
 import android.content.pm.PackageManager;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -33,7 +34,9 @@ import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Switch;
@@ -63,6 +66,7 @@ public final class MainActivity extends Activity {
     private TextView connectionStatus;
     private TextView connectionTransport;
     private TextView bluetoothLink;
+    private View connectionStatusDot;
     private BluetoothLinkStatus bluetooth;
     private TextView autoplayTarget;
     private TextView wirelessAdbAddresses;
@@ -77,6 +81,15 @@ public final class MainActivity extends Activity {
     private Switch localBridgeUnlock;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
+    private TextView settingsLocalBridgeStatus;
+    private TextView localBridgeProfileEditorTitle;
+    private LinearLayout localBridgeProfiles;
+    private final ArrayList<LocalBridgeSettings.Profile> bridgeProfiles = new ArrayList<>();
+    private String selectedBridgeProfileId;
+    private View homePage;
+    private View settingsPage;
+    private TextView navHome;
+    private TextView navSettings;
     private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshConnection = new Runnable() {
@@ -90,6 +103,13 @@ public final class MainActivity extends Activity {
             else if ("disconnecting".equals(state)) text = R.string.connection_disconnecting;
             else if ("disconnected".equals(state)) text = R.string.connection_disconnected;
             connectionStatus.setText(text);
+            int dotColor = "connected".equals(state) ? R.color.status_dot
+                    : "connecting".equals(state) || "disconnecting".equals(state)
+                    ? R.color.status_dot_pending
+                    : "disconnected".equals(state) ? R.color.status_dot_disconnected
+                    : R.color.status_dot_unknown;
+            if (connectionStatusDot != null)
+                connectionStatusDot.setBackgroundTintList(ColorStateList.valueOf(getColor(dotColor)));
             int method = switch (report.transport()) {
                 case "usb" -> R.string.connection_transport_aoa;
                 case "uhid" -> R.string.connection_transport_uhid;
@@ -107,8 +127,9 @@ public final class MainActivity extends Activity {
         @Override
         public void run() {
             if (localBridgeStatus != null) {
-                localBridgeStatus.setText(getString(R.string.local_bridge_status,
-                        bridgeHost.status()));
+                String message = getString(R.string.local_bridge_status, bridgeHost.status());
+                localBridgeStatus.setText(message);
+                if (settingsLocalBridgeStatus != null) settingsLocalBridgeStatus.setText(message);
             }
             handler.postDelayed(this, 500);
         }
@@ -118,10 +139,20 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        homePage = findViewById(R.id.home_page);
+        settingsPage = findViewById(R.id.settings_page);
+        navHome = findViewById(R.id.nav_home);
+        navSettings = findViewById(R.id.nav_settings);
+        findViewById(R.id.nav_files).setOnClickListener(view ->
+                startActivity(new Intent(this, TransferActivity.class)));
+        navHome.setOnClickListener(view -> showPage(false));
+        navSettings.setOnClickListener(view -> showPage(true));
+        showPage(false);
         status = findViewById(R.id.notification_status);
         connectionStatus = findViewById(R.id.connection_status);
         connectionTransport = findViewById(R.id.connection_transport);
         bluetoothLink = findViewById(R.id.bluetooth_link);
+        connectionStatusDot = findViewById(R.id.connection_status_dot);
         bluetooth = BluetoothLinkStatus.get(this);
         autoplayTarget = findViewById(R.id.autoplay_target);
         wirelessAdbAddresses = findViewById(R.id.wireless_adb_addresses);
@@ -135,16 +166,13 @@ public final class MainActivity extends Activity {
         localBridgeUnlock = findViewById(R.id.local_bridge_unlock);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
+        settingsLocalBridgeStatus = findViewById(R.id.settings_local_bridge_status);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
                 getResources().getStringArray(R.array.local_bridge_mouse_modes)));
-        localBridgeHost.setText(getPreferences(MODE_PRIVATE).getString("bridge_host", ""));
-        localBridgeName.setText(getPreferences(MODE_PRIVATE).getString("bridge_name", "android"));
-        localBridgeSensitivity.setText(getPreferences(MODE_PRIVATE)
-                .getString("bridge_sensitivity", "1.0"));
-        localBridgeTls.setChecked(getPreferences(MODE_PRIVATE).getBoolean("bridge_tls", false));
-        localBridgeFingerprint.setText(getPreferences(MODE_PRIVATE)
-                .getString("bridge_fingerprint", ""));
+        localBridgeProfiles = findViewById(R.id.local_bridge_profiles);
+        localBridgeProfileEditorTitle = findViewById(R.id.local_bridge_profile_editor_title);
+        initializeBridgeProfiles();
         localBridgeFingerprint.setEnabled(localBridgeTls.isChecked());
         localBridgeTls.setOnCheckedChangeListener((button, checked) ->
                 localBridgeFingerprint.setEnabled(checked));
@@ -178,8 +206,9 @@ public final class MainActivity extends Activity {
         findViewById(R.id.wireless_adb_wifi_settings).setOnClickListener(view ->
                 startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         findViewById(R.id.wireless_adb_copy_address).setOnClickListener(view -> copyWirelessAdbAddress());
-        findViewById(R.id.open_bluetooth_diagnostic).setOnClickListener(view ->
-                startActivity(new Intent(this, BluetoothDiagnosticActivity.class)));
+        View openBluetooth = findViewById(R.id.open_bluetooth_diagnostic);
+        openBluetooth.setOnClickListener(view -> openBluetoothDiagnostic());
+        findViewById(R.id.home_open_bluetooth).setOnClickListener(view -> openBluetoothDiagnostic());
 
         findViewById(R.id.notification_settings).setOnClickListener(view -> {
             startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
@@ -192,6 +221,8 @@ public final class MainActivity extends Activity {
         findViewById(R.id.autoplay_select_player).setOnClickListener(view -> selectAutoplayPlayer());
         findViewById(R.id.open_transfers).setOnClickListener(view ->
                 startActivity(new Intent(this, TransferActivity.class)));
+        findViewById(R.id.home_open_settings).setOnClickListener(view -> showPage(true));
+        findViewById(R.id.local_bridge_add_profile).setOnClickListener(view -> addBridgeProfile());
         findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
         findViewById(R.id.local_bridge_root).setOnClickListener(view -> requestRoot());
         findViewById(R.id.local_bridge_start).setOnClickListener(view -> startLocalBridge());
@@ -215,6 +246,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        saveCurrentBridgeProfile();
         handler.removeCallbacks(refreshConnection);
         handler.removeCallbacks(refreshLocalBridge);
         super.onPause();
@@ -301,21 +333,14 @@ public final class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        getPreferences(MODE_PRIVATE).edit()
-                .putString("bridge_host", host)
-                .putString("bridge_name", name)
-                .putString("bridge_sensitivity", Double.toString(sensitivity))
-                .putBoolean("bridge_tls", tls)
-                .putString("bridge_fingerprint", fingerprint)
-                .apply();
+        saveCurrentBridgeProfile();
         LocalBridgeSettings.setClipboardEnabled(this, clipboard);
         LocalBridgeSettings.setUnlockSettings(this, unlock, unlockPin);
         Intent service = new Intent(this, BridgeForegroundService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
-        String mode = (String)localBridgeMouseMode.getSelectedItem();
-        int mouseMode = "relative".equals(mode) ? 1 : "absolute-mouse".equals(mode) ? 2 :
-                "absolute-touch".equals(mode) ? 3 : 0;
+        int mode = localBridgeMouseMode.getSelectedItemPosition();
+        int mouseMode = mode == 1 ? 1 : mode == 2 ? 2 : mode == 3 ? 3 : 0;
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
@@ -334,6 +359,147 @@ public final class MainActivity extends Activity {
     private void stopLocalBridge() {
         bridgeHost.stop();
         stopService(new Intent(this, BridgeForegroundService.class));
+    }
+
+    private void initializeBridgeProfiles() {
+        bridgeProfiles.clear();
+        bridgeProfiles.addAll(LocalBridgeSettings.profiles(this));
+        if (bridgeProfiles.isEmpty()) {
+            LocalBridgeSettings.Profile profile = new LocalBridgeSettings.Profile();
+            profile.host = getPreferences(MODE_PRIVATE).getString("bridge_host", "");
+            profile.name = getPreferences(MODE_PRIVATE).getString("bridge_name", "android");
+            profile.sensitivity = getPreferences(MODE_PRIVATE)
+                    .getString("bridge_sensitivity", "1.0");
+            profile.tls = getPreferences(MODE_PRIVATE).getBoolean("bridge_tls", false);
+            profile.fingerprint = getPreferences(MODE_PRIVATE)
+                    .getString("bridge_fingerprint", "");
+            bridgeProfiles.add(profile);
+            LocalBridgeSettings.saveProfiles(this, bridgeProfiles);
+        }
+        selectedBridgeProfileId = LocalBridgeSettings.selectedProfile(this);
+        if (findBridgeProfile(selectedBridgeProfileId) == null)
+            selectedBridgeProfileId = bridgeProfiles.get(0).id;
+        LocalBridgeSettings.setSelectedProfile(this, selectedBridgeProfileId);
+        loadSelectedBridgeProfile();
+        renderBridgeProfiles();
+    }
+
+    private LocalBridgeSettings.Profile findBridgeProfile(String id) {
+        for (LocalBridgeSettings.Profile profile : bridgeProfiles)
+            if (profile.id.equals(id)) return profile;
+        return null;
+    }
+
+    private LocalBridgeSettings.Profile selectedBridgeProfile() {
+        return findBridgeProfile(selectedBridgeProfileId);
+    }
+
+    private void loadSelectedBridgeProfile() {
+        LocalBridgeSettings.Profile profile = selectedBridgeProfile();
+        if (profile == null) return;
+        localBridgeHost.setText(profile.host);
+        localBridgeName.setText(profile.name);
+        localBridgeSensitivity.setText(profile.sensitivity);
+        localBridgeMouseMode.setSelection(Math.max(0, Math.min(3, profile.mouseMode)));
+        localBridgeTls.setChecked(profile.tls);
+        localBridgeFingerprint.setText(profile.fingerprint);
+        localBridgeFingerprint.setEnabled(profile.tls);
+        String title = profile.name.trim().isEmpty()
+                ? getString(R.string.local_bridge_profile_unnamed) : profile.name.trim();
+        localBridgeProfileEditorTitle.setText(getString(R.string.local_bridge_profile_editing, title));
+    }
+
+    private void saveCurrentBridgeProfile() {
+        LocalBridgeSettings.Profile profile = selectedBridgeProfile();
+        if (profile == null || localBridgeHost == null) return;
+        profile.host = localBridgeHost.getText().toString().trim();
+        profile.name = localBridgeName.getText().toString().trim();
+        profile.sensitivity = localBridgeSensitivity.getText().toString().trim();
+        profile.mouseMode = localBridgeMouseMode.getSelectedItemPosition();
+        profile.tls = localBridgeTls.isChecked();
+        profile.fingerprint = localBridgeFingerprint.getText().toString().trim();
+        LocalBridgeSettings.saveProfiles(this, bridgeProfiles);
+        LocalBridgeSettings.setSelectedProfile(this, selectedBridgeProfileId);
+    }
+
+    private void renderBridgeProfiles() {
+        if (localBridgeProfiles == null) return;
+        localBridgeProfiles.removeAllViews();
+        for (LocalBridgeSettings.Profile profile : bridgeProfiles) {
+            View row = getLayoutInflater().inflate(R.layout.item_bridge_profile,
+                    localBridgeProfiles, false);
+            row.setActivated(profile.id.equals(selectedBridgeProfileId));
+            TextView title = row.findViewById(R.id.profile_title);
+            TextView subtitle = row.findViewById(R.id.profile_subtitle);
+            String name = profile.name.trim().isEmpty()
+                    ? getString(R.string.local_bridge_profile_unnamed) : profile.name.trim();
+            String host = profile.host.trim().isEmpty()
+                    ? getString(R.string.local_bridge_profile_no_host) : profile.host.trim();
+            title.setText(name);
+            subtitle.setText(profile.tls ? host + " · "
+                    + getString(R.string.local_bridge_profile_tls) : host);
+            row.setOnClickListener(view -> selectBridgeProfile(profile.id));
+            Button delete = row.findViewById(R.id.profile_delete);
+            delete.setEnabled(bridgeProfiles.size() > 1);
+            delete.setOnClickListener(view -> confirmDeleteBridgeProfile(profile));
+            localBridgeProfiles.addView(row);
+        }
+    }
+
+    private void selectBridgeProfile(String id) {
+        if (id.equals(selectedBridgeProfileId)) return;
+        saveCurrentBridgeProfile();
+        selectedBridgeProfileId = id;
+        LocalBridgeSettings.setSelectedProfile(this, id);
+        loadSelectedBridgeProfile();
+        renderBridgeProfiles();
+    }
+
+    private void addBridgeProfile() {
+        saveCurrentBridgeProfile();
+        LocalBridgeSettings.Profile profile = new LocalBridgeSettings.Profile();
+        bridgeProfiles.add(profile);
+        selectedBridgeProfileId = profile.id;
+        LocalBridgeSettings.saveProfiles(this, bridgeProfiles);
+        LocalBridgeSettings.setSelectedProfile(this, selectedBridgeProfileId);
+        loadSelectedBridgeProfile();
+        renderBridgeProfiles();
+        localBridgeHost.requestFocus();
+    }
+
+    private void confirmDeleteBridgeProfile(LocalBridgeSettings.Profile profile) {
+        if (bridgeProfiles.size() <= 1) {
+            Toast.makeText(this, R.string.local_bridge_profile_keep_one,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String name = profile.name.trim().isEmpty()
+                ? getString(R.string.local_bridge_profile_unnamed) : profile.name.trim();
+        new AlertDialog.Builder(this)
+                .setMessage(getString(R.string.local_bridge_profile_delete_confirm, name))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    bridgeProfiles.remove(profile);
+                    if (profile.id.equals(selectedBridgeProfileId))
+                        selectedBridgeProfileId = bridgeProfiles.get(0).id;
+                    LocalBridgeSettings.saveProfiles(this, bridgeProfiles);
+                    LocalBridgeSettings.setSelectedProfile(this, selectedBridgeProfileId);
+                    loadSelectedBridgeProfile();
+                    renderBridgeProfiles();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void openBluetoothDiagnostic() {
+        startActivity(new Intent(this, BluetoothDiagnosticActivity.class));
+    }
+
+    private void showPage(boolean settings) {
+        if (homePage == null || settingsPage == null) return;
+        homePage.setVisibility(settings ? View.GONE : View.VISIBLE);
+        settingsPage.setVisibility(settings ? View.VISIBLE : View.GONE);
+        if (navHome != null) navHome.setSelected(!settings);
+        if (navSettings != null) navSettings.setSelected(settings);
     }
 
     private static double parseSensitivity(String value) {

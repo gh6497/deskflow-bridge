@@ -329,7 +329,7 @@ Keyboard/mouse, text clipboard and audio forwarding do not themselves need the c
 3. Click **Open phone setup** and open the companion on the phone. For media pause/autoplay, manually allow notification access as prompted. File sharing alone does not need it.
 4. If the phone restricts auto-start, background activity or battery use, allow the companion to run in the background without battery restrictions. Open it once after installation or an update.
 
-To get phone notifications, turn on **Notify when Deskflow connects or disconnects** on the companion home screen (off by default) and allow Android notifications for the app. It does not need the notification access used for media controls. When the desktop GUI reports changes over authorized ADB, the phone alerts once on connection and once on disconnection. With the updated desktop and companion apps, the phone can alert on unplug for a confirmed wired session, even after ADB goes offline. Plugging or unplugging USB without a Deskflow session does not trigger an alert.
+To get phone notifications, open the companion's **Settings → Media and notifications**, turn on **Notify when Deskflow connects or disconnects** (off by default) and allow Android notifications for the app. It does not need the notification access used for media controls. When the desktop GUI reports changes over authorized ADB, the phone alerts once on connection and once on disconnection. With the updated desktop and companion apps, the phone can alert on unplug for a confirmed wired session, even after ADB goes offline. Plugging or unplugging USB without a Deskflow session does not trigger an alert.
 
 The companion can request that playing media pause when a USB data connection disconnects. Brief disconnections can trigger it too, and it is not limited to Deskflow USB sessions. Autoplay is a separate phone-side option, off by default, requiring a selected player. Whether media actions take effect depends on the player and system.
 
@@ -339,9 +339,9 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 
 1. Keep Deskflow Server running on the computer and add the phone's screen name to its layout.
 2. Install and open the current companion APK. Start Shizuku through Wireless debugging.
-3. On the companion home screen, enter the computer's reachable IP address and the exact Deskflow screen name. Choose a mouse mode, pointer multiplier, whether to enable **Share text clipboard** and whether to enable automatic numeric PIN unlock, then enter the PIN if needed. Tap **Grant or start Shizuku** or **Use root service** and approve the selected permission. The phone reads its display size automatically.
-4. Tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
-5. Stop the bridge from the same screen before changing its target or pointer multiplier.
+3. On the companion's **Settings** tab, add or select a saved server configuration. Enter the computer's reachable IP address and the exact Deskflow screen name. Choose a pointer mode, pointer multiplier, whether to enable **Share text clipboard** and whether to enable automatic numeric PIN unlock, then enter the PIN if needed. Tap **Grant or start Shizuku** or **Use root service** and approve the selected permission. The phone reads its display size automatically and keeps multiple server configurations.
+4. Tap **Start local bridge** in Settings. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
+5. Stop the bridge from Settings before changing its target or pointer multiplier.
 
 Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerprint when the Deskflow server requires TLS. The Android path pins that fingerprint with the system `SSLSocket` implementation. Client certificates are not exposed in the phone UI yet. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
 

@@ -53,7 +53,7 @@ https://github.com/user-attachments/assets/81770cd8-706e-4a28-956f-393e6d192490
 
 ADB 只在 ADB＋UHID 以及音频、剪贴板、旋转跟随、文件分享等附加功能中需要。AOA HID 可以完全不开 USB 调试使用。
 
-伴侣应用也可以在手机上独立运行桥接。打开 App 首页，填写 Deskflow 服务端地址、屏幕名称和屏幕尺寸，选择是否共享文本剪贴板以及是否尝试自动输入数字 PIN 解锁，启动 Shizuku 并批准权限后启动手机桥接。文本剪贴板默认开启，PIN 解锁默认关闭，使用手机本地锁定状态检查和 UHID 键盘通道。电脑仍运行 Deskflow Server，手机通过 TCP 直接连接服务端，键鼠输入路径不使用 ADB。详见 [Android 伴侣应用](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge)。
+伴侣应用也可以在手机上独立运行桥接。打开 App 的「设置」页，新增或选择一条已保存的服务器配置，填写 Deskflow 服务端地址和屏幕名称，选择是否共享文本剪贴板以及是否尝试自动输入数字 PIN 解锁，启动 Shizuku 并批准权限后启动手机桥接。手机可以保留多条服务器配置。文本剪贴板默认开启，PIN 解锁默认关闭，使用手机本地锁定状态检查和 UHID 键盘通道。电脑仍运行 Deskflow Server，手机通过 TCP 直接连接服务端，键鼠输入路径不使用 ADB。详见 [Android 伴侣应用](docs/ANDROID_COMPANION.md#phone-native-uhid-bridge)。
 
 ## 可选功能
 

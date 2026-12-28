@@ -8,7 +8,7 @@
 
 The current companion also includes an experimental phone-native bridge. It runs the shared Deskflow protocol and HID report engine inside a Shizuku UserService or a libsu RootService, then opens the phone's local `/dev/uhid` device. The normal APK owns configuration, the foreground notification and the AIDL control connection. Both privileged hosts use the same native engine and release the UHID file descriptor when they are stopped or die.
 
-On the companion home screen, enter the computer's reachable address and the Deskflow screen name. Choose the pointer multiplier, whether to share text clipboard content and whether to try automatic numeric PIN unlock, start Shizuku through Wireless debugging or tap **Use root service** and approve root, then tap **Start local bridge**. Text clipboard sharing is enabled by default. PIN unlock is off by default and keeps the PIN in the phone app's private settings. The phone reads its display size automatically and always follows rotation. The computer must still run Deskflow Server and contain the same screen name in its layout. The phone connects directly over TCP, so ADB is not part of the keyboard and mouse path.
+On the companion's **Settings** tab, add or select a saved server configuration, then enter the computer's reachable address and the Deskflow screen name. The phone keeps multiple server configurations. Choose the pointer multiplier, whether to share text clipboard content and whether to try automatic numeric PIN unlock, start Shizuku through Wireless debugging or tap **Use root service** and approve root, then tap **Start local bridge**. The **Home** tab shows the current Deskflow and local bridge status. The **Files** tab opens the private transfer inbox. Text clipboard sharing is enabled by default. PIN unlock is off by default and keeps the PIN in the phone app's private settings. The phone reads its display size automatically and always follows rotation. The computer must still run Deskflow Server and contain the same screen name in its layout. The phone connects directly over TCP, so ADB is not part of the keyboard and mouse path.
 
 The local Android build supports keyboard, relative or absolute pointer reports, buttons, scrolling, the Home/Back mappings, a foreground lifecycle notification, server TLS with a pinned SHA-256 fingerprint, optional display rotation following, optional bidirectional plain-text clipboard synchronization and optional numeric PIN unlock. Relative UHID reports use Android's pointer speed and the created device's `XScale` for open-loop compensation, with edge anchoring and an entry warp. When PIN unlock is enabled, the foreground service checks `KeyguardManager.isDeviceLocked()` after Deskflow enters the phone. It sends the existing UHID wake, Space, numeric PIN and Enter sequence only when Android reports the device as locked. Client certificates are not part of the Android UI yet. A ROM that denies shell access to `/dev/uhid` cannot use the native path. Accessibility injection is not part of this bridge mode.
 
@@ -25,8 +25,8 @@ The local Android build supports keyboard, relative or absolute pointer reports,
 
 ## Deskflow 实际连接状态（0.1.4）
 
-同时更新桌面 GUI 和 APK，安装后在手机上打开一次。首页显示「正在连接 / 已连接 /
-正在断开 / 已断开 / 状态未知」，中英文跟随系统；无需通知使用权即可查看状态。
+同时更新桌面 GUI 和 APK，安装后在手机上打开一次。手机「首页」显示「正在连接 / 已连接 /
+正在断开 / 已断开 / 状态未知」，中英文跟随系统；无需通知使用权即可查看状态。详细桥接参数、媒体行为、权限和连接工具位于「设置」页，「文件」页用于查看待处理文件。
 只有桥接进程发出完整握手后的 `connected` 事件，GUI 才上报已连接；USB 插线不算连接。
 
 桌面 GUI 通过现有已授权 ADB 显式广播同步，活动会话每 5 秒续报。手机前台每秒刷新，
@@ -47,7 +47,7 @@ BLE 必须配置显式 ADB 目标，不能以 BLE MAC 代替。Windows USB 驱�
 
 ### 连接与断开通知
 
-更新手机伴侣后，在首页开启 **「Deskflow 连接或断开时通知」**（默认关闭，保留原连接提醒开关的设置）。Android 13 及以上需要允许
+更新手机伴侣后，在「设置 → 媒体与通知」中开启 **「Deskflow 连接或断开时通知」**（默认关闭，保留原连接提醒开关的设置）。Android 13 及以上需要允许
 应用发送通知；若拒绝授权或关闭了通知渠道，可通过「打开系统通知设置」调整。这与媒体暂停/自动播放
 所用的「通知使用权」无关。点击通知可返回伴侣首页。
 
@@ -68,7 +68,7 @@ BLE 必须配置显式 ADB 目标，不能以 BLE MAC 代替。Windows USB 驱�
 Windows 的 AOA HID 通常使用 WinUSB，而同一 USB 接口不能同时作为 USB ADB 使用。桌面 GUI 的
 「无线 ADB 配置助手」和伴侣 App 共同提供不更换 ADB USB 驱动的配置流程：
 
-1. 在手机伴侣 App 首页点击「打开无线调试」，或手动进入开发者选项中的无线调试页面。
+1. 在手机伴侣 App「设置 → 连接工具」中点击「打开无线调试」，或手动进入开发者选项中的无线调试页面。
 2. 在系统页面选择「使用配对码配对」。桌面向导点击「刷新服务」，从 mDNS 列出配对地址；
    如果网络不支持 mDNS，也可以手动填写手机显示的地址。
 3. 将系统显示的一次性六位配对码输入桌面向导，执行 `adb pair`。
@@ -87,7 +87,7 @@ ADB 目标，不自动选择其他手机。手机和电脑必须在同一局域�
 
 ## 蓝牙连接与诊断
 
-伴侣 App 首页的「蓝牙连接」可扫描电脑的 BLE 广播、建立 LE 链路和请求配对。蓝牙操作在手机本地运行，无需 ADB 或通知使用权。
+伴侣 App 首页可以进入「蓝牙连接」，也可以在「设置 → 连接工具」中打开该页面。它可扫描电脑的 BLE 广播、建立 LE 链路和请求配对。蓝牙操作在手机本地运行，无需 ADB 或通知使用权。
 
 - 「扫描 BLE 设备」最多扫描 12 秒，列出电脑当前的蓝牙名称、广播了 HID 服务的设备，以及与输入地址匹配的广播。结果显示地址、信号和广播是否可连接。广播条数包含同一设备的重复广播。
 - 「测试 LE 连接」可以按公开蓝牙地址直接尝试连接。成功后关闭测试使用的 GATT 客户端。超时可能是地址错误或电脑没有发出可连接的广播。
@@ -112,7 +112,7 @@ ADB 目标，不自动选择其他手机。手机和电脑必须在同一局域�
 
 ## 连接后自动恢复播放器（0.1.5）
 
-同时更新桌面 GUI 和 APK（版本码 6）。手机首页新增「连接后自动恢复所选播放器」，
+同时更新桌面 GUI 和 APK（版本码 6）。手机「设置 → 媒体与通知」新增「连接后自动恢复所选播放器」，
 **默认关闭**。先打开音乐播放器播放一次，在伴侣应用中点击「从活动媒体会话选择播放器」，
 选定应用后开启开关；可先手动暂停音乐，再连接 Deskflow 验证。选择、开启开关本身不触发播放。
 列表只来自通知使用权允许访问的活动媒体会话，不扫描全部已安装应用。
@@ -145,7 +145,7 @@ ADB 目标，不自动选择其他手机。手机和电脑必须在同一局域�
 
 ## 分享至电脑与图片 / 文件传输（0.1.6）
 
-手机新增系统分享菜单「分享至电脑」与 App 内「文件与分享」，桌面连接按钮旁新增独立的
+手机新增系统分享菜单「分享至电脑」与 App「文件」页中的「文件与分享」，桌面连接按钮旁新增独立的
 「文件与分享」窗口。复用已在线授权的精确 ADB 目标，支持文本分享为 UTF-8 文件、图片和
 多文件双向传输；不依赖通知使用权、不改变 Deskflow 文本剪贴板或 HID 会话。
 手机分享后在桌面刷新并选择接收；桌面可点击选择文件，也可把本地普通文件拖入「文件与分享」窗口。
