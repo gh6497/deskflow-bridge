@@ -20,6 +20,8 @@ LAYOUTS = {
         "local_bridge_mouse_mode": "Spinner",
         "local_bridge_tls": "Switch",
         "local_bridge_clipboard": "Switch",
+        "local_bridge_unlock": "Switch",
+        "local_bridge_unlock_pin": "EditText",
         "local_bridge_fingerprint": "EditText",
         "local_bridge_shizuku": "Button",
         "local_bridge_root": "Button",
@@ -135,6 +137,7 @@ class AndroidLayoutsTest(unittest.TestCase):
         self.assertEqual(self.view("activity_main", "connection_status").get(ANDROID + "text"),
                          "@string/connection_unknown")
         self.assertNotEqual(self.view("activity_main", "autoplay_enabled").get(ANDROID + "checked"), "true")
+        self.assertNotEqual(self.view("activity_main", "local_bridge_unlock").get(ANDROID + "checked"), "true")
         self.assertEqual(self.view("item_transfer", "transfer_save").get(ANDROID + "visibility"), "gone")
         progress = self.view("activity_share", "share_progress")
         self.assertEqual(progress.get("style"), "?android:attr/progressBarStyleHorizontal")

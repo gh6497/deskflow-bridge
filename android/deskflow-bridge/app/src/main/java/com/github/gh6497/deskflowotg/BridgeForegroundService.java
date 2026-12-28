@@ -5,6 +5,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.app.KeyguardManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -22,6 +23,7 @@ public final class BridgeForegroundService extends Service {
     private static final int NOTIFICATION_ID = 24800;
     private DisplayManager displayManager;
     private DisplayManager.DisplayListener displayListener;
+    private KeyguardManager keyguardManager;
     private ClipboardManager clipboardManager;
     private ClipboardManager.OnPrimaryClipChangedListener clipboardListener;
     private boolean clipboardEnabled;
@@ -31,6 +33,18 @@ public final class BridgeForegroundService extends Service {
     private final Runnable pollClipboard = new Runnable() {
         @Override public void run() {
             setClipboardEnabled(LocalBridgeSettings.clipboardEnabled(BridgeForegroundService.this));
+            if (BridgeRuntime.host().takeUnlockRequest()) {
+                boolean valid = keyguardManager != null;
+                boolean locked = false;
+                if (valid) {
+                    try {
+                        locked = keyguardManager.isDeviceLocked();
+                    } catch (RuntimeException exception) {
+                        valid = false;
+                    }
+                }
+                BridgeRuntime.host().setUnlockState(valid, locked);
+            }
             if (!clipboardEnabled) {
                 clipboardHandler.postDelayed(this, 200L);
                 return;
@@ -76,6 +90,7 @@ public final class BridgeForegroundService extends Service {
             displayManager.registerDisplayListener(displayListener, null);
             updateDisplay();
         }
+        keyguardManager = getSystemService(KeyguardManager.class);
         clipboardManager = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
         clipboardListener = () -> {
             if (clipboardManager == null || !clipboardManager.hasPrimaryClip()) return;

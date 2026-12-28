@@ -73,10 +73,10 @@ final class RootBridgeHost implements AndroidBridgeHost {
     @Override
     public boolean start(String host, int port, String name, int width, int height,
                          int mouseMode, int androidApi, double sensitivity,
-                         boolean clipboard, boolean tls, String fingerprint) {
+                         boolean clipboard, String unlockPin, boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi, sensitivity, clipboard, tls, fingerprint);
+                    mouseMode, androidApi, sensitivity, clipboard, unlockPin, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
@@ -97,6 +97,18 @@ final class RootBridgeHost implements AndroidBridgeHost {
     @Override
     public void setClipboardEnabled(boolean enabled) {
         try { if (service != null) service.setClipboardEnabled(enabled); }
+        catch (Exception ignored) { }
+    }
+
+    @Override
+    public boolean takeUnlockRequest() {
+        try { return service != null && service.takeUnlockRequest(); }
+        catch (Exception ignored) { return false; }
+    }
+
+    @Override
+    public void setUnlockState(boolean valid, boolean locked) {
+        try { if (service != null) service.setUnlockState(valid, locked); }
         catch (Exception ignored) { }
     }
 

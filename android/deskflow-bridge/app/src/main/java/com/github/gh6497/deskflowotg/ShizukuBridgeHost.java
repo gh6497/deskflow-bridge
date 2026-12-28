@@ -9,7 +9,7 @@ import rikka.shizuku.Shizuku;
 
 /** Binds the normal APK to the privileged native bridge process. */
 final class ShizukuBridgeHost implements AndroidBridgeHost {
-    private static final int SERVICE_VERSION = 2;
+    private static final int SERVICE_VERSION = 3;
     private IAndroidBridgeService service;
     private ServiceConnection connection;
     private final Binder clientToken = new Binder();
@@ -78,10 +78,10 @@ final class ShizukuBridgeHost implements AndroidBridgeHost {
     @Override
     public boolean start(String host, int port, String name, int width, int height,
                   int mouseMode, int androidApi, double sensitivity, boolean clipboard,
-                  boolean tls, String fingerprint) {
+                  String unlockPin, boolean tls, String fingerprint) {
         try {
             return service != null && service.start(host, port, name, width, height,
-                    mouseMode, androidApi, sensitivity, clipboard, tls, fingerprint);
+                    mouseMode, androidApi, sensitivity, clipboard, unlockPin, tls, fingerprint);
         } catch (Exception exception) {
             return false;
         }
@@ -99,6 +99,23 @@ final class ShizukuBridgeHost implements AndroidBridgeHost {
     public void setClipboardEnabled(boolean enabled) {
         try {
             if (service != null) service.setClipboardEnabled(enabled);
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public boolean takeUnlockRequest() {
+        try {
+            return service != null && service.takeUnlockRequest();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @Override
+    public void setUnlockState(boolean valid, boolean locked) {
+        try {
+            if (service != null) service.setUnlockState(valid, locked);
         } catch (Exception ignored) {
         }
     }

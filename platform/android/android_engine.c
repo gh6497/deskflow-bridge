@@ -34,11 +34,16 @@ struct otg_android_engine {
     enum otg_mouse_mode mouse_mode;
     int android_api;
     double sensitivity;
+    char *unlock_pin;
     struct otg_bridge bridge;
     struct otg_android_uhid uhid;
     int transport_fd;
     bool clipboard_enabled;
     bool clipboard_applied;
+    bool unlock_query_pending;
+    bool unlock_state_pending;
+    bool unlock_state_valid;
+    bool unlock_state_locked;
     bool display_pending;
     int32_t pending_width, pending_height;
     int pending_rotation;
@@ -73,8 +78,14 @@ static void cb_enter(void *ud, int16_t x, int16_t y, uint32_t seq, uint16_t mask
 {
     struct otg_android_engine *engine = ud;
     (void)seq;
-    if (otg_android_uhid_wake(&engine->uhid))
+    if (otg_android_uhid_wake(&engine->uhid)) {
         otg_bridge_enter(&engine->bridge, x, y, mask);
+        if (engine->unlock_pin && engine->unlock_pin[0]) {
+            pthread_mutex_lock(&engine->lock);
+            engine->unlock_query_pending = true;
+            pthread_mutex_unlock(&engine->lock);
+        }
+    }
 }
 
 static void cb_leave(void *ud)
@@ -155,6 +166,18 @@ static int cb_idle(void *ud)
 static int cb_tick(void *ud)
 {
     struct otg_android_engine *engine = ud;
+    bool unlock_state_pending;
+    bool unlock_state_valid;
+    bool unlock_state_locked;
+    pthread_mutex_lock(&engine->lock);
+    unlock_state_pending = engine->unlock_state_pending;
+    unlock_state_valid = engine->unlock_state_valid;
+    unlock_state_locked = engine->unlock_state_locked;
+    engine->unlock_state_pending = false;
+    pthread_mutex_unlock(&engine->lock);
+    if (unlock_state_pending)
+        otg_bridge_unlock_adb_state(&engine->bridge, unlock_state_valid,
+                                    unlock_state_locked);
     otg_bridge_unlock_tick(&engine->bridge);
     bool clipboard_enabled;
     bool clipboard_changed = false;
@@ -248,6 +271,15 @@ static void *engine_thread(void *arg)
         set_status(engine, "invalid-sensitivity");
         return NULL;
     }
+    if (engine->unlock_pin[0]) {
+        if (!otg_bridge_set_unlock_pin(&engine->bridge, engine->unlock_pin)) {
+            otg_android_uhid_close(&engine->uhid);
+            set_status(engine, "invalid-unlock-pin");
+            return NULL;
+        }
+        otg_bridge_set_unlock_adb_gated(&engine->bridge, true);
+        otg_bridge_set_unlock_with_space(&engine->bridge, true);
+    }
     otg_bridge_set_middle_button_action(&engine->bridge, OTG_MIDDLE_BUTTON_HOME);
     otg_bridge_set_right_button_action(&engine->bridge, OTG_RIGHT_BUTTON_BACK);
     otg_bridge_set_side_button_action(&engine->bridge, 4, OTG_SIDE_BUTTON_SWIPE_UP);
@@ -323,6 +355,8 @@ static void *engine_thread(void *arg)
     engine->last_phone_clipboard = NULL;
     free(engine->pending_clipboard_in);
     engine->pending_clipboard_in = NULL;
+    engine->unlock_query_pending = false;
+    engine->unlock_state_pending = false;
     pthread_mutex_unlock(&engine->lock);
     set_status(engine, "stopped");
     return NULL;
@@ -331,7 +365,8 @@ static void *engine_thread(void *arg)
 struct otg_android_engine *otg_android_engine_start(
     const char *host, uint16_t port, const char *name,
     int32_t width, int32_t height, int mouse_mode, int android_api,
-    int transport_fd, double sensitivity, bool clipboard_enabled)
+    int transport_fd, double sensitivity, bool clipboard_enabled,
+    const char *unlock_pin)
 {
     if (!host || !*host || !name || !*name || width < 1 || height < 1 ||
         width > INT16_MAX || height > INT16_MAX || mouse_mode < OTG_MOUSE_ABSOLUTE ||
@@ -351,13 +386,15 @@ struct otg_android_engine *otg_android_engine_start(
     engine->transport_fd = transport_fd;
     engine->sensitivity = sensitivity;
     engine->clipboard_enabled = clipboard_enabled;
+    engine->unlock_pin = strdup(unlock_pin ? unlock_pin : "");
     pthread_mutex_init(&engine->lock, NULL);
     set_status(engine, "starting");
-    if (!engine->host || !engine->name ||
+    if (!engine->host || !engine->name || !engine->unlock_pin ||
         pthread_create(&engine->thread, NULL, engine_thread, engine) != 0) {
         if (engine->transport_fd >= 0) close(engine->transport_fd);
         free(engine->host);
         free(engine->name);
+        free(engine->unlock_pin);
         pthread_mutex_destroy(&engine->lock);
         free(engine);
         return NULL;
@@ -382,6 +419,27 @@ void otg_android_engine_set_clipboard_enabled(struct otg_android_engine *engine,
         free(engine->pending_clipboard_in);
         engine->pending_clipboard_in = NULL;
     }
+    pthread_mutex_unlock(&engine->lock);
+}
+
+bool otg_android_engine_take_unlock_request(struct otg_android_engine *engine)
+{
+    if (!engine) return false;
+    pthread_mutex_lock(&engine->lock);
+    const bool pending = engine->unlock_query_pending;
+    engine->unlock_query_pending = false;
+    pthread_mutex_unlock(&engine->lock);
+    return pending;
+}
+
+void otg_android_engine_set_unlock_state(struct otg_android_engine *engine,
+                                         bool valid, bool locked)
+{
+    if (!engine) return;
+    pthread_mutex_lock(&engine->lock);
+    engine->unlock_state_valid = valid;
+    engine->unlock_state_locked = locked;
+    engine->unlock_state_pending = true;
     pthread_mutex_unlock(&engine->lock);
 }
 
@@ -456,6 +514,7 @@ void otg_android_engine_stop(struct otg_android_engine *engine)
     if (engine->thread_started) pthread_join(engine->thread, NULL);
     free(engine->host);
     free(engine->name);
+    free(engine->unlock_pin);
     pthread_mutex_destroy(&engine->lock);
     free(engine);
 }

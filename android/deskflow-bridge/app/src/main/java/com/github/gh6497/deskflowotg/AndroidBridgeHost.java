@@ -7,10 +7,12 @@ interface AndroidBridgeHost {
     boolean isBound();
     boolean start(String host, int port, String name, int width, int height,
                   int mouseMode, int androidApi, double sensitivity,
-                  boolean clipboard, boolean tls, String fingerprint);
+                  boolean clipboard, String unlockPin, boolean tls, String fingerprint);
     void stop();
     void updateDisplay(int width, int height, int rotation);
     void setClipboardEnabled(boolean enabled);
+    boolean takeUnlockRequest();
+    void setUnlockState(boolean valid, boolean locked);
     void setClipboard(String text);
     String pollClipboard();
     String status();

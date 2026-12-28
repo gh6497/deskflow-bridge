@@ -70,8 +70,10 @@ public final class MainActivity extends Activity {
     private EditText localBridgeName;
     private EditText localBridgeSensitivity;
     private EditText localBridgeFingerprint;
+    private EditText localBridgeUnlockPin;
     private Switch localBridgeTls;
     private Switch localBridgeClipboard;
+    private Switch localBridgeUnlock;
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
     private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
@@ -126,8 +128,10 @@ public final class MainActivity extends Activity {
         localBridgeName = findViewById(R.id.local_bridge_name);
         localBridgeSensitivity = findViewById(R.id.local_bridge_sensitivity);
         localBridgeFingerprint = findViewById(R.id.local_bridge_fingerprint);
+        localBridgeUnlockPin = findViewById(R.id.local_bridge_unlock_pin);
         localBridgeTls = findViewById(R.id.local_bridge_tls);
         localBridgeClipboard = findViewById(R.id.local_bridge_clipboard);
+        localBridgeUnlock = findViewById(R.id.local_bridge_unlock);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
@@ -148,6 +152,8 @@ public final class MainActivity extends Activity {
             LocalBridgeSettings.setClipboardEnabled(this, checked);
             bridgeHost.setClipboardEnabled(checked);
         });
+        localBridgeUnlock.setChecked(LocalBridgeSettings.unlockEnabled(this));
+        localBridgeUnlockPin.setText(LocalBridgeSettings.unlockPin(this));
 
         Switch connectionNotifications = findViewById(R.id.connection_notifications_enabled);
         connectionNotifications.setChecked(ConnectionNotifications.enabled(this));
@@ -275,6 +281,8 @@ public final class MainActivity extends Activity {
         String name = localBridgeName.getText().toString().trim();
         double sensitivity = parseSensitivity(localBridgeSensitivity.getText().toString());
         boolean clipboard = localBridgeClipboard.isChecked();
+        boolean unlock = localBridgeUnlock.isChecked();
+        String unlockPin = localBridgeUnlockPin.getText().toString().trim();
         boolean tls = localBridgeTls.isChecked();
         String fingerprint = localBridgeFingerprint.getText().toString().trim();
         if (host.isEmpty() || name.isEmpty() || sensitivity <= 0) {
@@ -287,6 +295,11 @@ public final class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
+        if (unlock && !validUnlockPin(unlockPin)) {
+            Toast.makeText(this, R.string.local_bridge_unlock_invalid,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         getPreferences(MODE_PRIVATE).edit()
                 .putString("bridge_host", host)
                 .putString("bridge_name", name)
@@ -295,6 +308,7 @@ public final class MainActivity extends Activity {
                 .putString("bridge_fingerprint", fingerprint)
                 .apply();
         LocalBridgeSettings.setClipboardEnabled(this, clipboard);
+        LocalBridgeSettings.setUnlockSettings(this, unlock, unlockPin);
         Intent service = new Intent(this, BridgeForegroundService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
@@ -304,7 +318,8 @@ public final class MainActivity extends Activity {
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
-                mouseMode, Build.VERSION.SDK_INT, sensitivity, clipboard, tls, fingerprint)) {
+                mouseMode, Build.VERSION.SDK_INT, sensitivity, clipboard,
+                unlock ? unlockPin : "", tls, fingerprint)) {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();
@@ -326,6 +341,11 @@ public final class MainActivity extends Activity {
         } catch (NumberFormatException ignored) {
             return 0.0;
         }
+    }
+
+    private static boolean validUnlockPin(String value) {
+        return value.length() >= 4 && value.length() <= 32 &&
+                value.matches("[0-9]+");
     }
 
     private void openConnectionNotificationSettings() {
