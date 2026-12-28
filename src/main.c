@@ -841,6 +841,21 @@ static int display_poll(app_state *s)
 {
     struct otg_display_size size;
     if (otg_display_monitor_poll(s->display, &size)) {
+        if (s->bridge.relative_compensation) {
+            const struct otg_relative_pointer_config pointer_config = {
+                .enabled = true,
+                .pointer_speed = size.pointer_speed,
+                .cursor_scale = size.cursor_scale,
+                .legacy_acceleration = size.android_api > 0 && size.android_api < 36,
+            };
+            if (s->bridge.relative_pointer.config.pointer_speed != pointer_config.pointer_speed ||
+                s->bridge.relative_pointer.config.cursor_scale != pointer_config.cursor_scale ||
+                s->bridge.relative_pointer.config.legacy_acceleration != pointer_config.legacy_acceleration) {
+                (void)otg_bridge_set_relative_pointer_config(&s->bridge, &pointer_config);
+                fprintf(stderr, "INFO: relative pointer parameters speed=%d XScale=%.3f\n",
+                        size.pointer_speed, size.cursor_scale);
+            }
+        }
         otg_bridge_set_touch_rotation(&s->bridge, (uint8_t)size.rotation);
         s->display_size = size;
         s->display_pending = !s->display_touch_only;
@@ -1665,6 +1680,15 @@ int main(int argc, char **argv)
             scrcpy_session_stop(&state.scrcpy);
             return 1;
         }
+        if (opts.mouse_mode == OTG_MOUSE_RELATIVE) {
+            const struct otg_relative_pointer_config pointer_config = {
+                .enabled = true,
+                .pointer_speed = 0,
+                .cursor_scale = 1.0,
+                .legacy_acceleration = opts.android_api > 0 && opts.android_api < 36,
+            };
+            (void)otg_bridge_set_relative_pointer_config(&state.bridge, &pointer_config);
+        }
         otg_bridge_set_middle_button_action(&state.bridge, opts.middle_button_action);
         otg_bridge_set_right_button_action(&state.bridge, opts.right_button_action);
         otg_bridge_set_side_button_action(&state.bridge, 4, opts.side_button_1_action);
@@ -1766,7 +1790,8 @@ int main(int argc, char **argv)
     const bool experimental_pointer = opts.mouse_mode == OTG_MOUSE_ABSOLUTE_MOUSE || touch_rotation;
     const char *adb_pointer_target = opts.adb_serial && *opts.adb_serial ? opts.adb_serial :
         (strcmp(opts.transport, "usb") == 0 ? opts.serial : NULL);
-    const bool adb_pointer_monitor = experimental_pointer && adb_pointer_target && *adb_pointer_target;
+    const bool adb_pointer_monitor = (experimental_pointer ||
+        (uhid && opts.mouse_mode == OTG_MOUSE_RELATIVE)) && adb_pointer_target && *adb_pointer_target;
     const int base_tick_interval = state.transport_owner || uhid ? 1 :
                                     opts.clipboard || adb_pointer_monitor ? 5 : opts.audio ? 50 :
                                    opts.unlock_adb_gate ? 5 : 0;

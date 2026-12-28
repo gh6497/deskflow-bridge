@@ -6,7 +6,8 @@ interface AndroidBridgeHost {
     boolean bind(Runnable connected, Runnable disconnected);
     boolean isBound();
     boolean start(String host, int port, String name, int width, int height,
-                  int mouseMode, int androidApi, double sensitivity,
+                   int mouseMode, int androidApi, double sensitivity, int pointerSpeed,
+                   double cursorScale,
                   boolean clipboard, String unlockPin, boolean tls, String fingerprint);
     void stop();
     void updateDisplay(int width, int height, int rotation);

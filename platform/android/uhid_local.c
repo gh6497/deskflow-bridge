@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -337,6 +338,7 @@ static const struct otg_hid_transport_ops OPS = {
     .close = close_transport,
     .identity = identity,
     .end_pointer = end_pointer,
+    .wide_relative = true,
 };
 
 bool otg_android_uhid_open(struct otg_android_uhid *hid,
@@ -373,6 +375,32 @@ bool otg_android_uhid_wake(struct otg_android_uhid *hid)
     const uint8_t released = 0;
     return send_input(hid, OTG_ANDROID_UHID_ID_WAKE, &pressed, 1) &&
            send_input(hid, OTG_ANDROID_UHID_ID_WAKE, &released, 1);
+}
+
+double otg_android_uhid_cursor_scale(const struct otg_android_uhid *hid)
+{
+    (void)hid;
+    FILE *input = popen("dumpsys input", "r");
+    if (!input) return 1.0;
+    char line[512];
+    bool pointer_device = false;
+    double scale = 1.0;
+    while (fgets(line, sizeof(line), input)) {
+        if (!strncmp(line, "  Device ", 9) || !strncmp(line, "Device ", 7))
+            pointer_device = strstr(line, ": Deskflow UHID pointer") != NULL;
+        if (!pointer_device) continue;
+        const char *field = strstr(line, "XScale:");
+        if (field) {
+            char *end = NULL;
+            const double parsed = strtod(field + 7, &end);
+            if (end != field + 7 && parsed > 0.0) {
+                scale = parsed;
+                break;
+            }
+        }
+    }
+    (void)pclose(input);
+    return scale;
 }
 
 const struct otg_hid_transport_ops *otg_android_uhid_ops(void)

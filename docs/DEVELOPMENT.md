@@ -78,7 +78,7 @@ The handshake exchanges the protocol hello, screen information, and screen optio
 - **ADB + UHID** creates virtual HID devices through the Android shell and shares the ADB/scrcpy session with optional audio and clipboard features.
 - **BLE HID** exposes the keyboard and pointer through the platform Bluetooth HID interface. Linux has the persistent service/session lifecycle; Windows has a separate experimental native backend.
 
-The default pointer is an absolute HID digitizer report. It carries the current coordinate together with button and range state, avoiding the accumulated drift of Android's accelerated relative mouse path. Relative mode remains available for compatibility and is not guaranteed to track the Deskflow boundary exactly.
+The default pointer is an absolute HID digitizer report. It carries the current coordinate together with button and range state, avoiding the accumulated drift of Android's accelerated relative mouse path. ADB + UHID and the phone-native companion UHID path use the shared C relative-pointer model, Android pointer speed, UHID `XScale`, entry warp and edge anchoring when relative mode is selected. The model has no physical pointer feedback, so ROM-specific differences can still affect tracking. AOA and BLE retain their existing relative compatibility behavior.
 
 ### Input state
 

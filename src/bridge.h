@@ -16,6 +16,7 @@
 
 #include "android_compat.h"
 #include "hid_report_ids.h"
+#include "relative_pointer.h"
 
 #ifndef OTG_NO_AOA
 #include "aoa_hid.h"
@@ -47,6 +48,8 @@ struct otg_hid_transport_ops {
     const char *(*identity)(void *ctx);
     /* Optional: end the screen visit after sending the final pointer report. */
     bool (*end_pointer)(void *ctx);
+    /* UHID can use 16-bit relative X/Y reports. AOA and BLE keep 8-bit reports. */
+    bool wide_relative;
 };
 
 enum otg_mouse_mode {
@@ -55,6 +58,8 @@ enum otg_mouse_mode {
     OTG_MOUSE_ABSOLUTE_MOUSE,
     OTG_MOUSE_ABSOLUTE_TOUCH,
 };
+
+#define OTG_WIDE_MOUSE_REPORT_SIZE 7
 
 enum otg_relative_edge_flag {
     OTG_RELATIVE_EDGE_MIN_X = 1u << 0,
@@ -124,6 +129,8 @@ struct otg_bridge {
     bool have_server_pos;
     /* Edges already anchored by an outward relative report. */
     uint8_t relative_edge_flags;
+    bool relative_compensation;
+    struct otg_relative_pointer relative_pointer;
     /*
      * True between "enter" and "leave", i.e. while the phone is the screen
      * the server is sending mouse events for.  Motion received outside that
@@ -213,6 +220,9 @@ void otg_bridge_set_side_button_action(struct otg_bridge *b, uint8_t button,
 void otg_bridge_set_side_swipe_distance(struct otg_bridge *b, uint8_t percent);
 /* Configure absolute-mode motion scaling. Must be set while the bridge is idle. */
 bool otg_bridge_set_sensitivity(struct otg_bridge *b, double multiplier);
+/* Configure Android relative-pointer compensation. Must be set while idle. */
+bool otg_bridge_set_relative_pointer_config(
+    struct otg_bridge *b, const struct otg_relative_pointer_config *config);
 /* Apply a resolved Android compatibility profile. HID descriptors must already
  * match this profile for USB/UHID. BLE descriptors contain both hover tools,
  * so the profile can also change while the provider is parked. */

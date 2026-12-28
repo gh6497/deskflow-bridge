@@ -32,6 +32,10 @@ static void check_parse(void)
     CHECK(otg_display_parse("OTG_SDK:35\nPhysical size: 2400x1080\n  Viewport EXTERNAL: displayId=2, orientation=3\n"
                             "  Viewport INTERNAL: displayId=0, orientation=0\n", &s));
     CHECK(s.width == 2400 && s.rotation == 0 && s.android_api == 35);
+    CHECK(otg_display_parse("OTG_SDK:35\nOTG_POINTER_SPEED:-3\nPhysical size: 1080x2400\n"
+                            "SurfaceOrientation: 0\nDevice 4: Deskflow UHID pointer\n"
+                            "  XScale: 1.75\n", &s));
+    CHECK(s.pointer_speed == -3 && s.cursor_scale > 1.749 && s.cursor_scale < 1.751);
     CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nViewport EXTERNAL: displayId=1, orientation=1\n", &s));
     CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 1080x2400\nSurfaceOrientation: 4\n", &s));
     CHECK(!otg_display_parse("OTG_SDK:29\nPhysical size: 0x2400\nSurfaceOrientation: 0\n", &s));
@@ -87,7 +91,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 5 && !strcmp(argv[1], "-s")) {
-        if (strcmp(argv[3], "shell") || strcmp(argv[4], "echo OTG_SDK:$(getprop ro.build.version.sdk); wm size; dumpsys input; dumpsys window policy")) return 5;
+        if (strcmp(argv[3], "shell") || strcmp(argv[4], "echo OTG_SDK:$(getprop ro.build.version.sdk); echo OTG_POINTER_SPEED:$(settings get system pointer_speed); wm size; dumpsys input; dumpsys window policy")) return 5;
         if (!strcmp(argv[2], "slow")) { for (int i = 0; i < 10000; ++i) delay(); return 0; }
         if (!strcmp(argv[2], "fail")) { puts("OTG_SDK:29\nPhysical size: 1080x2400\nSurfaceOrientation: 1"); return 1; }
         if (!strcmp(argv[2], "overflow")) { for (int i = 0; i < OUTPUT_MAX + 1024; ++i) putchar('x'); return 0; }

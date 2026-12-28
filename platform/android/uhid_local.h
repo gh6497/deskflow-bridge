@@ -26,6 +26,7 @@ bool otg_android_uhid_open(struct otg_android_uhid *hid,
                            const char *path);
 void otg_android_uhid_close(struct otg_android_uhid *hid);
 bool otg_android_uhid_wake(struct otg_android_uhid *hid);
+double otg_android_uhid_cursor_scale(const struct otg_android_uhid *hid);
 const struct otg_hid_transport_ops *otg_android_uhid_ops(void);
 
 #endif

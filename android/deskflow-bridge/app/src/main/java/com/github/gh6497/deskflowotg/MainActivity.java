@@ -24,6 +24,7 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -318,7 +319,8 @@ public final class MainActivity extends Activity {
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
-                mouseMode, Build.VERSION.SDK_INT, sensitivity, clipboard,
+                mouseMode, Build.VERSION.SDK_INT, sensitivity, readPointerSpeed(), 1.0,
+                clipboard,
                 unlock ? unlockPin : "", tls, fingerprint)) {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
@@ -340,6 +342,14 @@ public final class MainActivity extends Activity {
             return parsed >= 1.0 && parsed <= 10.0 ? parsed : 0.0;
         } catch (NumberFormatException ignored) {
             return 0.0;
+        }
+    }
+
+    private int readPointerSpeed() {
+        try {
+            return Settings.System.getInt(getContentResolver(), "pointer_speed", 0);
+        } catch (RuntimeException ignored) {
+            return 0;
         }
     }
 

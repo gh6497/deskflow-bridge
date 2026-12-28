@@ -11,7 +11,8 @@ final class AndroidBridgeNative {
 
     static native int openTls(String host, int port, String fingerprint);
     static native long start(String host, int port, String name, int width, int height,
-                             int mouseMode, int androidApi, double sensitivity,
+                             int mouseMode, int androidApi, double sensitivity, int pointerSpeed,
+                             double cursorScale,
                              boolean clipboard, String unlockPin, int transportFd);
     static native void updateDisplay(long handle, int width, int height, int rotation);
     static native void setClipboardEnabled(long handle, boolean enabled);
