@@ -12,7 +12,7 @@
 #define OTG_ANDROID_UHID_ID_WAKE 3
 
 struct otg_android_uhid {
-    int fd;
+    int fds[OTG_HID_ID_WHEEL + 1];
     uint32_t registered;
     enum otg_mouse_mode mouse_mode;
     uint8_t deferred_mouse_desc[4096];
