@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#245A83</color>
+    <color name="icon_background">#FFFFFF</color>
+    <color name="android_robot">#A4C639</color>
     <color name="page_background">#F5F7FB</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_subtle">#F8FAFC</color>
