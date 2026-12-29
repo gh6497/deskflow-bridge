@@ -96,11 +96,7 @@ public final class MainActivity extends Activity {
     private Switch localBridgeClipboard;
     private Switch localBridgeUnlock;
     private Spinner localBridgeMouseMode;
-    private Button localBridgeStart;
-    private Button localBridgeStop;
-    private Button localBridgeReconnect;
     private TextView localBridgeProfileEditorTitle;
-    private TextView localBridgeStatus;
     private TextView mediaAccessStatus;
     private View localBridgeAdvancedContent;
     private TextView localBridgeAdvancedToggle;
@@ -116,6 +112,10 @@ public final class MainActivity extends Activity {
     private TextView navHome;
     private TextView navFiles;
     private TextView navSettings;
+    private TextView homeBridgeProfile;
+    private TextView homeBridgeStatus;
+    private Button homeBridgeAction;
+    private Button homeBridgeEdit;
     private int visiblePage = PAGE_HOME;
     private TextView transferStatus;
     private TextView transferDestination;
@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
     private final Runnable refreshLocalBridge = new Runnable() {
         @Override
         public void run() {
-            updateLocalBridgeButtons(bridgeHost.status());
+            updateLocalBridgeOverview(bridgeHost.status());
             handler.postDelayed(this, 500);
         }
     };
@@ -184,6 +184,10 @@ public final class MainActivity extends Activity {
         navHome = findViewById(R.id.nav_home);
         navFiles = findViewById(R.id.nav_files);
         navSettings = findViewById(R.id.nav_settings);
+        homeBridgeProfile = findViewById(R.id.home_bridge_profile);
+        homeBridgeStatus = findViewById(R.id.home_bridge_status);
+        homeBridgeAction = findViewById(R.id.home_bridge_action);
+        homeBridgeEdit = findViewById(R.id.home_bridge_edit);
         navFiles.setOnClickListener(view -> showFilesPage());
         navHome.setOnClickListener(view -> showPage(false));
         navSettings.setOnClickListener(view -> showPage(true));
@@ -214,10 +218,6 @@ public final class MainActivity extends Activity {
         localBridgeClipboard = findViewById(R.id.local_bridge_clipboard);
         localBridgeUnlock = findViewById(R.id.local_bridge_unlock);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
-        localBridgeStart = findViewById(R.id.local_bridge_start);
-        localBridgeStop = findViewById(R.id.local_bridge_stop);
-        localBridgeReconnect = findViewById(R.id.local_bridge_reconnect);
-        localBridgeStatus = findViewById(R.id.local_bridge_status);
         mediaAccessStatus = findViewById(R.id.media_access_status);
         localBridgeAdvancedContent = findViewById(R.id.local_bridge_advanced_content);
         localBridgeAdvancedToggle = findViewById(R.id.local_bridge_advanced_toggle);
@@ -281,14 +281,11 @@ public final class MainActivity extends Activity {
         updateAutoplayTarget();
         findViewById(R.id.autoplay_select_player).setOnClickListener(view -> selectAutoplayPlayer());
         findViewById(R.id.open_transfers).setOnClickListener(view -> showFilesPage());
-        findViewById(R.id.home_open_settings).setOnClickListener(
-                view -> showSettingsSection(PAGE_BRIDGE_SETTINGS));
+        homeBridgeAction.setOnClickListener(view -> onHomeBridgeAction());
+        homeBridgeEdit.setOnClickListener(view -> showSettingsSection(PAGE_BRIDGE_SETTINGS));
         findViewById(R.id.local_bridge_add_profile).setOnClickListener(view -> addBridgeProfile());
         findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
         findViewById(R.id.local_bridge_root).setOnClickListener(view -> requestRoot());
-        localBridgeStart.setOnClickListener(view -> startLocalBridge());
-        localBridgeStop.setOnClickListener(view -> stopLocalBridge());
-        localBridgeReconnect.setOnClickListener(view -> reconnectLocalBridge());
     }
 
     @Override
@@ -419,7 +416,7 @@ public final class MainActivity extends Activity {
         int mouseMode = mode == 1 ? 1 : mode == 2 ? 2 : mode == 3 ? 3 : 0;
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        updateLocalBridgeButtons("connecting");
+        updateLocalBridgeOverview("connecting");
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
                 mouseMode, Build.VERSION.SDK_INT, sensitivity, readPointerSpeed(), 1.0,
                 clipboard,
@@ -427,7 +424,7 @@ public final class MainActivity extends Activity {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();
-            updateLocalBridgeButtons(bridgeHost.status());
+            updateLocalBridgeOverview(bridgeHost.status());
             return;
         }
         bridgeHost.updateDisplay(metrics.widthPixels, metrics.heightPixels,
@@ -437,7 +434,7 @@ public final class MainActivity extends Activity {
     private void stopLocalBridge() {
         bridgeHost.stop();
         stopService(new Intent(this, BridgeForegroundService.class));
-        updateLocalBridgeButtons(bridgeHost.status());
+        updateLocalBridgeOverview(bridgeHost.status());
     }
 
     private void reconnectLocalBridge() {
@@ -454,13 +451,52 @@ public final class MainActivity extends Activity {
                 !"disconnected".equals(state);
     }
 
-    private void updateLocalBridgeButtons(String state) {
-        if (localBridgeStart == null || localBridgeStop == null || localBridgeReconnect == null) return;
+    private void updateLocalBridgeOverview(String state) {
+        if (homeBridgeAction == null || homeBridgeProfile == null
+                || homeBridgeStatus == null || homeBridgeEdit == null) return;
+        LocalBridgeSettings.Profile profile = selectedBridgeProfile();
+        boolean configured = hasUsableBridgeConfiguration(profile);
+        if (configured) {
+            String name = profile.name.trim();
+            String host = profile.host.trim();
+            homeBridgeProfile.setText(getString(R.string.home_bridge_profile, name, host));
+            homeBridgeEdit.setVisibility(View.VISIBLE);
+        } else {
+            homeBridgeProfile.setText(R.string.home_bridge_not_configured);
+            homeBridgeEdit.setVisibility(View.GONE);
+        }
+        homeBridgeStatus.setText(getString(R.string.home_bridge_status,
+                getString(localBridgeStatusText(state))));
         boolean active = isLocalBridgeActive(state);
-        localBridgeStart.setEnabled(!active);
-        localBridgeStop.setEnabled(active);
-        localBridgeReconnect.setEnabled(bridgeHost.isBound());
-        if (localBridgeStatus != null) localBridgeStatus.setText(localBridgeStatusText(state));
+        if (!configured) {
+            homeBridgeAction.setText(R.string.home_configure_bridge);
+            homeBridgeAction.setEnabled(true);
+        } else if (active) {
+            homeBridgeAction.setText(R.string.local_bridge_stop);
+            homeBridgeAction.setEnabled(true);
+        } else {
+            homeBridgeAction.setText(R.string.home_connect_bridge);
+            homeBridgeAction.setEnabled(true);
+        }
+    }
+
+    private void onHomeBridgeAction() {
+        saveCurrentBridgeProfile();
+        LocalBridgeSettings.Profile profile = selectedBridgeProfile();
+        if (!hasUsableBridgeConfiguration(profile)) {
+            showSettingsSection(PAGE_BRIDGE_SETTINGS);
+            return;
+        }
+        if (isLocalBridgeActive(bridgeHost.status())) stopLocalBridge();
+        else startLocalBridge();
+    }
+
+    private boolean hasUsableBridgeConfiguration(LocalBridgeSettings.Profile profile) {
+        if (profile == null || profile.host.trim().isEmpty() || profile.name.trim().isEmpty()
+                || parseSensitivity(profile.sensitivity) <= 0) return false;
+        if (profile.tls && profile.fingerprint.trim().isEmpty()) return false;
+        return !LocalBridgeSettings.unlockEnabled(this)
+                || validUnlockPin(LocalBridgeSettings.unlockPin(this));
     }
 
     private int localBridgeStatusText(String state) {
@@ -624,6 +660,11 @@ public final class MainActivity extends Activity {
     private void showPageInternal(int page) {
         if (homePage == null || settingsPage == null || bridgeSettingsPage == null
                 || mediaSettingsPage == null || toolsSettingsPage == null || filesPage == null) return;
+        if (visiblePage == PAGE_BRIDGE_SETTINGS && page != PAGE_BRIDGE_SETTINGS
+                && localBridgeHost != null) {
+            saveCurrentBridgeProfile();
+            renderBridgeProfiles();
+        }
         homePage.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
         settingsPage.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         bridgeSettingsPage.setVisibility(page == PAGE_BRIDGE_SETTINGS ? View.VISIBLE : View.GONE);
