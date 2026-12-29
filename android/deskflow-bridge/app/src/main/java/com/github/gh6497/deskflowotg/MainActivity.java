@@ -82,6 +82,9 @@ public final class MainActivity extends Activity {
     private Spinner localBridgeMouseMode;
     private TextView localBridgeStatus;
     private TextView settingsLocalBridgeStatus;
+    private Button localBridgeStart;
+    private Button localBridgeStop;
+    private Button localBridgeReconnect;
     private TextView localBridgeProfileEditorTitle;
     private LinearLayout localBridgeProfiles;
     private final ArrayList<LocalBridgeSettings.Profile> bridgeProfiles = new ArrayList<>();
@@ -127,9 +130,11 @@ public final class MainActivity extends Activity {
         @Override
         public void run() {
             if (localBridgeStatus != null) {
-                String message = getString(R.string.local_bridge_status, bridgeHost.status());
+                String bridgeState = bridgeHost.status();
+                String message = getString(R.string.local_bridge_status, bridgeState);
                 localBridgeStatus.setText(message);
                 if (settingsLocalBridgeStatus != null) settingsLocalBridgeStatus.setText(message);
+                updateLocalBridgeButtons(bridgeState);
             }
             handler.postDelayed(this, 500);
         }
@@ -167,6 +172,9 @@ public final class MainActivity extends Activity {
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
         localBridgeStatus = findViewById(R.id.local_bridge_status);
         settingsLocalBridgeStatus = findViewById(R.id.settings_local_bridge_status);
+        localBridgeStart = findViewById(R.id.local_bridge_start);
+        localBridgeStop = findViewById(R.id.local_bridge_stop);
+        localBridgeReconnect = findViewById(R.id.local_bridge_reconnect);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
                 getResources().getStringArray(R.array.local_bridge_mouse_modes)));
@@ -225,8 +233,9 @@ public final class MainActivity extends Activity {
         findViewById(R.id.local_bridge_add_profile).setOnClickListener(view -> addBridgeProfile());
         findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
         findViewById(R.id.local_bridge_root).setOnClickListener(view -> requestRoot());
-        findViewById(R.id.local_bridge_start).setOnClickListener(view -> startLocalBridge());
-        findViewById(R.id.local_bridge_stop).setOnClickListener(view -> stopLocalBridge());
+        localBridgeStart.setOnClickListener(view -> startLocalBridge());
+        localBridgeStop.setOnClickListener(view -> stopLocalBridge());
+        localBridgeReconnect.setOnClickListener(view -> reconnectLocalBridge());
     }
 
     @Override
@@ -306,6 +315,11 @@ public final class MainActivity extends Activity {
     }
 
     private void startLocalBridge() {
+        startLocalBridge(false);
+    }
+
+    private void startLocalBridge(boolean reconnect) {
+        if (!reconnect && isLocalBridgeActive(bridgeHost.status())) return;
         if (!bridgeHost.isBound()) {
             requestShizuku();
             return;
@@ -333,6 +347,7 @@ public final class MainActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
+        if (reconnect && isLocalBridgeActive(bridgeHost.status())) bridgeHost.stop();
         saveCurrentBridgeProfile();
         LocalBridgeSettings.setClipboardEnabled(this, clipboard);
         LocalBridgeSettings.setUnlockSettings(this, unlock, unlockPin);
@@ -343,6 +358,7 @@ public final class MainActivity extends Activity {
         int mouseMode = mode == 1 ? 1 : mode == 2 ? 2 : mode == 3 ? 3 : 0;
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        updateLocalBridgeButtons("connecting");
         if (!bridgeHost.start(host, 24800, name, metrics.widthPixels, metrics.heightPixels,
                 mouseMode, Build.VERSION.SDK_INT, sensitivity, readPointerSpeed(), 1.0,
                 clipboard,
@@ -350,6 +366,7 @@ public final class MainActivity extends Activity {
             stopService(service);
             Toast.makeText(this, R.string.local_bridge_start_failed,
                     Toast.LENGTH_LONG).show();
+            updateLocalBridgeButtons(bridgeHost.status());
             return;
         }
         bridgeHost.updateDisplay(metrics.widthPixels, metrics.heightPixels,
@@ -359,6 +376,29 @@ public final class MainActivity extends Activity {
     private void stopLocalBridge() {
         bridgeHost.stop();
         stopService(new Intent(this, BridgeForegroundService.class));
+        updateLocalBridgeButtons(bridgeHost.status());
+    }
+
+    private void reconnectLocalBridge() {
+        if (!bridgeHost.isBound()) {
+            requestShizuku();
+            return;
+        }
+        startLocalBridge(true);
+    }
+
+    static boolean isLocalBridgeActive(String state) {
+        return state != null && !state.isEmpty() &&
+                !"stopped".equals(state) && !"unbound".equals(state) &&
+                !"disconnected".equals(state);
+    }
+
+    private void updateLocalBridgeButtons(String state) {
+        if (localBridgeStart == null || localBridgeStop == null || localBridgeReconnect == null) return;
+        boolean active = isLocalBridgeActive(state);
+        localBridgeStart.setEnabled(!active);
+        localBridgeStop.setEnabled(active);
+        localBridgeReconnect.setEnabled(bridgeHost.isBound());
     }
 
     private void initializeBridgeProfiles() {

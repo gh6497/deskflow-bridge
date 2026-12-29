@@ -28,6 +28,7 @@
     <string name="local_bridge_profile_delete">删除</string>
     <string name="local_bridge_profile_delete_confirm">删除服务器配置“%1$s”吗？</string>
     <string name="local_bridge_profile_keep_one">至少保留一条服务器配置。</string>
+    <string name="local_bridge_change_help">运行中可以立即修改“共享文本剪贴板”，手机屏幕旋转也会自动同步。以下修改需要重新连接后生效：服务端地址、屏幕名称、指针倍率、指针模式、TLS 和指纹、自动解锁及 PIN、权限服务。修改完成后点击“重新连接”。</string>
     <string name="setup_description">收到 USB 断开事件时立即请求暂停所有正在播放或缓冲的媒体会话。\n\n首次使用需要启用通知使用权。即使通知监听服务暂时未绑定，清单 Receiver 也会接收 USB 事件；但 ROM 仍需允许应用运行，不能将应用强制停止。本应用在后台监听 USB 连接状态及配件拔出事件，不读取通知内容。不增加等待时间；USB 重新枚举的短暂断开也可能暂停播放。仅重新插入 USB 不会恢复播放，可选的自动播放需要真实 Deskflow 连接。已暂停的播放器保持不动，单个播放器失败不影响其他会话。适用于所有 USB 数据连接，不仅限于 Deskflow 会话。</string>
     <string name="status_access_enabled">状态：已启用媒体控制权限，收到 USB 断开事件即请求暂停</string>
     <string name="status_access_required">状态：请先启用通知使用权</string>
@@ -151,6 +152,7 @@
     <string name="local_bridge_shizuku">授权或启动 Shizuku</string>
     <string name="local_bridge_start">启动手机桥接</string>
     <string name="local_bridge_stop">停止手机桥接</string>
+    <string name="local_bridge_reconnect">重新连接手机桥接</string>
     <string name="local_bridge_status_stopped">手机桥接：已停止</string>
     <string name="local_bridge_status">手机桥接：%1$s</string>
     <string name="local_bridge_running">Deskflow 键盘和指针桥接正在运行</string>

@@ -62,6 +62,15 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/local_bridge_change_help"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/local_bridge_change_help"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
             <EditText
                 android:id="@+id/local_bridge_host"
                 android:layout_width="match_parent"
@@ -186,6 +195,14 @@
                     android:layout_weight="1"
                     android:text="@string/local_bridge_stop" />
             </LinearLayout>
+
+            <Button
+                android:id="@+id/local_bridge_reconnect"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/local_bridge_reconnect" />
 
             <TextView
                 android:id="@+id/settings_local_bridge_status"
