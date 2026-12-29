@@ -1,96 +1,175 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ble_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingStart="20dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="24dp">
+
+        <Button
+            android:id="@+id/ble_close"
+            style="@style/Widget.DeskflowBridge.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp"
+            android:text="@string/settings_back" />
 
         <TextView
+            style="@style/BridgePageTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/ble_diagnostic_title"
-            android:textSize="26sp" />
+            android:text="@string/ble_diagnostic_title" />
 
         <TextView
-            android:id="@+id/ble_local_status"
+            style="@style/BridgePageSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/ble_local_unselected" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:text="@string/ble_diagnostic_help" />
 
-        <Button
-            android:id="@+id/ble_scan"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/ble_scan" />
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_notice">
 
-        <TextView
-            android:id="@+id/ble_scan_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:accessibilityLiveRegion="polite"
-            android:text="@string/ble_scan_idle" />
+            <TextView
+                style="@style/BridgeSectionLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ble_current_link_title" />
+
+            <TextView
+                android:id="@+id/ble_local_status"
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="@string/ble_local_unselected" />
+        </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/ble_scan_results"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:labelFor="@+id/ble_address"
-            android:text="@string/ble_address_label" />
+            <TextView
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ble_scan_section" />
 
-        <EditText
-            android:id="@+id/ble_address"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/ble_address_hint"
-            android:importantForAutofill="no"
-            android:inputType="textVisiblePassword|textNoSuggestions"
-            android:maxLength="32"
-            android:saveEnabled="false"
-            android:singleLine="true" />
+            <Button
+                android:id="@+id/ble_scan"
+                style="@style/Widget.DeskflowBridge.PrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/ble_scan" />
 
-        <Button
-            android:id="@+id/ble_connect"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/ble_connect" />
+            <TextView
+                android:id="@+id/ble_scan_status"
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/ble_scan_idle" />
 
-        <Button
-            android:id="@+id/ble_test_link"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/ble_test_link" />
+            <LinearLayout
+                android:id="@+id/ble_scan_results"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+        </LinearLayout>
 
-        <TextView
-            android:id="@+id/ble_link_status"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:accessibilityLiveRegion="polite"
-            android:text="@string/ble_link_idle" />
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
 
-        <Button
-            android:id="@+id/ble_open_settings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/ble_open_settings" />
+            <TextView
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ble_manual_section" />
+
+            <TextView
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/ble_manual_help" />
+
+            <TextView
+                style="@style/BridgeFieldLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/ble_address_label" />
+
+            <EditText
+                android:id="@+id/ble_address"
+                style="@style/Widget.DeskflowBridge.TextField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/ble_address_hint"
+                android:importantForAutofill="no"
+                android:inputType="textVisiblePassword|textNoSuggestions"
+                android:maxLength="32"
+                android:saveEnabled="false"
+                android:singleLine="true" />
+
+            <Button
+                android:id="@+id/ble_connect"
+                style="@style/Widget.DeskflowBridge.PrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/ble_connect" />
+
+            <Button
+                android:id="@+id/ble_test_link"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/ble_test_link" />
+
+            <TextView
+                android:id="@+id/ble_link_status"
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/ble_link_idle" />
+
+            <Button
+                android:id="@+id/ble_open_settings"
+                style="@style/Widget.DeskflowBridge.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/ble_open_settings" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

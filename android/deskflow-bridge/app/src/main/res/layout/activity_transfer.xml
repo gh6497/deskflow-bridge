@@ -1,44 +1,147 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/transfer_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="64dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="8dp">
+
+        <Button
+            android:id="@+id/transfer_close"
+            style="@style/Widget.DeskflowBridge.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp"
+            android:text="@string/settings_back" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/BridgeToolbarTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/transfer_title" />
+
+            <TextView
+                style="@style/BridgeToolbarSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/transfer_subtitle" />
+        </LinearLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/transfer_status"
+        style="@style/BridgeBodyText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="" />
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="20dp"
+        android:padding="12dp"
+        android:background="@drawable/bg_notice"
+        android:visibility="gone" />
 
-    <Switch
-        android:id="@+id/transfer_auto_public"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/transfer_auto_public" />
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="20dp"
+        android:padding="16dp"
+        android:orientation="vertical"
+        android:background="@drawable/bg_card">
+
+        <TextView
+            style="@style/BridgeCardTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/transfer_receive_settings" />
+
+        <TextView
+            style="@style/BridgeBodyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/transfer_phone_help" />
+
+        <Switch
+            android:id="@+id/transfer_auto_public"
+            style="@style/BridgeSettingsSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/transfer_auto_public" />
+
+        <TextView
+            android:id="@+id/transfer_destination"
+            style="@style/BridgeSettingsRowSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/transfer_destination_private" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/transfer_choose_folder"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:text="@string/transfer_choose_folder" />
+
+            <Button
+                android:id="@+id/transfer_refresh"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:text="@string/transfer_refresh" />
+        </LinearLayout>
+    </LinearLayout>
 
     <TextView
-        android:id="@+id/transfer_destination"
+        style="@style/BridgeSectionTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/transfer_destination_private" />
-
-    <Button
-        android:id="@+id/transfer_choose_folder"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/transfer_choose_folder" />
-
-    <Button
-        android:id="@+id/transfer_refresh"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/transfer_refresh" />
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="20dp"
+        android:text="@string/transfer_items_title" />
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="20dp">
 
         <LinearLayout
             android:id="@+id/transfer_rows"

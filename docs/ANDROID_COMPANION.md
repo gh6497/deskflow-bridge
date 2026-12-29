@@ -8,7 +8,7 @@
 
 The current companion also includes an experimental phone-native bridge. It runs the shared Deskflow protocol and HID report engine inside a Shizuku UserService or a libsu RootService, then opens the phone's local `/dev/uhid` device. The normal APK owns configuration, the foreground notification and the AIDL control connection. Both privileged hosts use the same native engine and release the UHID file descriptor when they are stopped or die.
 
-On the companion's **Settings** tab, add or select a saved server configuration, then enter the computer's reachable address and the Deskflow screen name. The phone keeps multiple server configurations. Choose the pointer multiplier, whether to share text clipboard content and whether to try automatic numeric PIN unlock, start Shizuku through Wireless debugging or tap **Use root service** and approve root, then tap **Start local bridge**. The **Home** tab shows one combined connection status and the active connection method. The phone-native bridge takes precedence while it is running, otherwise the status reported by the desktop GUI is shown. The **Files** tab opens the private transfer inbox. Text clipboard sharing is enabled by default. PIN unlock is off by default and keeps the PIN in the phone app's private settings. The phone reads its display size automatically and always follows rotation. The computer must still run Deskflow Server and contain the same screen name in its layout. The phone connects directly over TCP, so ADB is not part of the keyboard and mouse path.
+On the companion's **Settings** tab, open **Deskflow bridge**, then add or select a saved server configuration and enter the computer's reachable address and the Deskflow screen name. The phone keeps multiple server configurations. Choose the pointer multiplier and permission service, then open **Advanced options** only when you need TLS, text clipboard sharing or automatic numeric PIN unlock. Tap **Start local bridge** after approving Shizuku or root. The **Overview** tab shows one combined connection status and the active connection method. The phone-native bridge takes precedence while it is running, otherwise the status reported by the desktop GUI is shown. The **Files** tab opens the private transfer inbox. Text clipboard sharing is enabled by default. PIN unlock is off by default and keeps the PIN in the phone app's private settings. The phone reads its display size automatically and always follows rotation. The computer must still run Deskflow Server and contain the same screen name in its layout. The phone connects directly over TCP, so ADB is not part of the keyboard and mouse path.
 
 While the bridge is running, clipboard sharing can be changed immediately and screen rotation is synchronized automatically. Server address, screen name, pointer multiplier, pointer mode, TLS or fingerprint, automatic unlock or PIN, and the permission service are applied after reconnecting. Edit the settings and tap **Reconnect local bridge**. The same button starts the bridge again after a manual stop.
 
@@ -27,8 +27,8 @@ The local Android build supports keyboard, relative or absolute pointer reports,
 
 ## Deskflow 实际连接状态（0.1.4）
 
-同时更新桌面 GUI 和 APK，安装后在手机上打开一次。手机「首页」显示「正在连接 / 已连接 /
-正在断开 / 已断开 / 状态未知」，中英文跟随系统；无需通知使用权即可查看状态。详细桥接参数、媒体行为、权限和连接工具位于「设置」页，「文件」页用于查看待处理文件。
+同时更新桌面 GUI 和 APK，安装后在手机上打开一次。手机「概览」显示「正在连接 / 已连接 /
+正在断开 / 已断开 / 状态未知」，中英文跟随系统；无需通知使用权即可查看状态。详细桥接参数、媒体行为、权限和连接工具位于「设置」页的分类页面，「文件」页用于查看待处理文件。
 只有桥接进程发出完整握手后的 `connected` 事件，GUI 才上报已连接；USB 插线不算连接。
 
 桌面 GUI 通过现有已授权 ADB 显式广播同步，活动会话每 5 秒续报。手机前台每秒刷新，

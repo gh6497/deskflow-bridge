@@ -24,6 +24,7 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.os.Bundle;
@@ -42,6 +43,10 @@ import android.widget.TextView;
 import android.widget.Switch;
 import android.widget.Toast;
 import rikka.shizuku.Shizuku;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
@@ -50,6 +55,8 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Setup and leased Deskflow connection-status screen.
@@ -61,7 +68,16 @@ import java.util.Set;
  * player resume on a fresh Deskflow connection event.
  */
 public final class MainActivity extends Activity {
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_SETTINGS = 1;
+    private static final int PAGE_BRIDGE_SETTINGS = 2;
+    private static final int PAGE_MEDIA_SETTINGS = 3;
+    private static final int PAGE_TOOLS_SETTINGS = 4;
+    private static final int PAGE_FILES = 5;
+
     private static final int REQUEST_CONNECTION_NOTIFICATIONS = 1;
+    private static final int REQUEST_TRANSFER_SAVE = 2;
+    private static final int REQUEST_TRANSFER_FOLDER = 3;
     private TextView status;
     private TextView connectionStatus;
     private TextView connectionTransport;
@@ -84,13 +100,31 @@ public final class MainActivity extends Activity {
     private Button localBridgeStop;
     private Button localBridgeReconnect;
     private TextView localBridgeProfileEditorTitle;
+    private TextView localBridgeStatus;
+    private TextView mediaAccessStatus;
+    private View localBridgeAdvancedContent;
+    private TextView localBridgeAdvancedToggle;
     private LinearLayout localBridgeProfiles;
     private final ArrayList<LocalBridgeSettings.Profile> bridgeProfiles = new ArrayList<>();
     private String selectedBridgeProfileId;
     private View homePage;
     private View settingsPage;
+    private View bridgeSettingsPage;
+    private View mediaSettingsPage;
+    private View toolsSettingsPage;
+    private View filesPage;
     private TextView navHome;
+    private TextView navFiles;
     private TextView navSettings;
+    private int visiblePage = PAGE_HOME;
+    private TextView transferStatus;
+    private TextView transferDestination;
+    private LinearLayout transferRows;
+    private Switch transferAutoPublic;
+    private String transferSavingId;
+    private boolean transferBusy;
+    private boolean enablePublicAfterFolder;
+    private final ExecutorService transferWorker = Executors.newSingleThreadExecutor();
     private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshConnection = new Runnable() {
@@ -140,14 +174,28 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        SystemBars.apply(findViewById(R.id.main_root));
         homePage = findViewById(R.id.home_page);
         settingsPage = findViewById(R.id.settings_page);
+        bridgeSettingsPage = findViewById(R.id.bridge_settings_page);
+        mediaSettingsPage = findViewById(R.id.media_settings_page);
+        toolsSettingsPage = findViewById(R.id.tools_settings_page);
+        filesPage = findViewById(R.id.files_page);
         navHome = findViewById(R.id.nav_home);
+        navFiles = findViewById(R.id.nav_files);
         navSettings = findViewById(R.id.nav_settings);
-        findViewById(R.id.nav_files).setOnClickListener(view ->
-                startActivity(new Intent(this, TransferActivity.class)));
+        navFiles.setOnClickListener(view -> showFilesPage());
         navHome.setOnClickListener(view -> showPage(false));
         navSettings.setOnClickListener(view -> showPage(true));
+        findViewById(R.id.settings_bridge_entry).setOnClickListener(
+                view -> showSettingsSection(PAGE_BRIDGE_SETTINGS));
+        findViewById(R.id.settings_media_entry).setOnClickListener(
+                view -> showSettingsSection(PAGE_MEDIA_SETTINGS));
+        findViewById(R.id.settings_tools_entry).setOnClickListener(
+                view -> showSettingsSection(PAGE_TOOLS_SETTINGS));
+        findViewById(R.id.bridge_settings_back).setOnClickListener(view -> showPage(true));
+        findViewById(R.id.media_settings_back).setOnClickListener(view -> showPage(true));
+        findViewById(R.id.tools_settings_back).setOnClickListener(view -> showPage(true));
         showPage(false);
         status = findViewById(R.id.notification_status);
         connectionStatus = findViewById(R.id.connection_status);
@@ -169,6 +217,14 @@ public final class MainActivity extends Activity {
         localBridgeStart = findViewById(R.id.local_bridge_start);
         localBridgeStop = findViewById(R.id.local_bridge_stop);
         localBridgeReconnect = findViewById(R.id.local_bridge_reconnect);
+        localBridgeStatus = findViewById(R.id.local_bridge_status);
+        mediaAccessStatus = findViewById(R.id.media_access_status);
+        localBridgeAdvancedContent = findViewById(R.id.local_bridge_advanced_content);
+        localBridgeAdvancedToggle = findViewById(R.id.local_bridge_advanced_toggle);
+        transferStatus = findViewById(R.id.transfer_status);
+        transferDestination = findViewById(R.id.transfer_destination);
+        transferRows = findViewById(R.id.transfer_rows);
+        transferAutoPublic = findViewById(R.id.transfer_auto_public);
         localBridgeMouseMode.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
                 getResources().getStringArray(R.array.local_bridge_mouse_modes)));
@@ -185,6 +241,9 @@ public final class MainActivity extends Activity {
         });
         localBridgeUnlock.setChecked(LocalBridgeSettings.unlockEnabled(this));
         localBridgeUnlockPin.setText(LocalBridgeSettings.unlockPin(this));
+        findViewById(R.id.local_bridge_advanced_header).setOnClickListener(view ->
+                toggleAdvancedBridgeSettings());
+        initializeTransferPage();
 
         Switch connectionNotifications = findViewById(R.id.connection_notifications_enabled);
         connectionNotifications.setChecked(ConnectionNotifications.enabled(this));
@@ -221,9 +280,9 @@ public final class MainActivity extends Activity {
                 AutoplaySettings.prefs(this).edit().putBoolean("enabled", checked).apply());
         updateAutoplayTarget();
         findViewById(R.id.autoplay_select_player).setOnClickListener(view -> selectAutoplayPlayer());
-        findViewById(R.id.open_transfers).setOnClickListener(view ->
-                startActivity(new Intent(this, TransferActivity.class)));
-        findViewById(R.id.home_open_settings).setOnClickListener(view -> showPage(true));
+        findViewById(R.id.open_transfers).setOnClickListener(view -> showFilesPage());
+        findViewById(R.id.home_open_settings).setOnClickListener(
+                view -> showSettingsSection(PAGE_BRIDGE_SETTINGS));
         findViewById(R.id.local_bridge_add_profile).setOnClickListener(view -> addBridgeProfile());
         findViewById(R.id.local_bridge_shizuku).setOnClickListener(view -> requestShizuku());
         findViewById(R.id.local_bridge_root).setOnClickListener(view -> requestRoot());
@@ -242,9 +301,11 @@ public final class MainActivity extends Activity {
                     ? R.string.status_access_enabled
                     : R.string.status_access_required);
         }
+        updateMediaAccessStatus();
         updateWirelessAdbAddresses();
         handler.removeCallbacks(refreshLocalBridge);
         refreshLocalBridge.run();
+        if (visiblePage == PAGE_FILES) refreshTransferPage();
     }
 
     @Override
@@ -253,6 +314,12 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(refreshConnection);
         handler.removeCallbacks(refreshLocalBridge);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        transferWorker.shutdownNow();
+        super.onDestroy();
     }
 
     private void requestShizuku() {
@@ -393,6 +460,18 @@ public final class MainActivity extends Activity {
         localBridgeStart.setEnabled(!active);
         localBridgeStop.setEnabled(active);
         localBridgeReconnect.setEnabled(bridgeHost.isBound());
+        if (localBridgeStatus != null) localBridgeStatus.setText(localBridgeStatusText(state));
+    }
+
+    private int localBridgeStatusText(String state) {
+        if ("starting".equals(state)) return R.string.local_bridge_status_starting;
+        if ("connecting".equals(state)) return R.string.local_bridge_status_connecting;
+        if ("connected".equals(state)) return R.string.local_bridge_status_connected;
+        if ("disconnecting".equals(state)) return R.string.local_bridge_status_disconnecting;
+        if ("disconnected".equals(state)) return R.string.local_bridge_status_disconnected;
+        if (state == null || state.isEmpty() || "stopped".equals(state) || "unbound".equals(state))
+            return R.string.local_bridge_status_stopped;
+        return R.string.local_bridge_status_error;
     }
 
     private void initializeBridgeProfiles() {
@@ -528,12 +607,230 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(this, BluetoothDiagnosticActivity.class));
     }
 
+    private void showFilesPage() {
+        showPageInternal(PAGE_FILES);
+        refreshTransferPage();
+    }
+
     private void showPage(boolean settings) {
-        if (homePage == null || settingsPage == null) return;
-        homePage.setVisibility(settings ? View.GONE : View.VISIBLE);
-        settingsPage.setVisibility(settings ? View.VISIBLE : View.GONE);
-        if (navHome != null) navHome.setSelected(!settings);
-        if (navSettings != null) navSettings.setSelected(settings);
+        showPageInternal(settings ? PAGE_SETTINGS : PAGE_HOME);
+    }
+
+    private void showSettingsSection(int page) {
+        if (page < PAGE_SETTINGS || page > PAGE_TOOLS_SETTINGS) return;
+        showPageInternal(page);
+    }
+
+    private void showPageInternal(int page) {
+        if (homePage == null || settingsPage == null || bridgeSettingsPage == null
+                || mediaSettingsPage == null || toolsSettingsPage == null || filesPage == null) return;
+        homePage.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
+        bridgeSettingsPage.setVisibility(page == PAGE_BRIDGE_SETTINGS ? View.VISIBLE : View.GONE);
+        mediaSettingsPage.setVisibility(page == PAGE_MEDIA_SETTINGS ? View.VISIBLE : View.GONE);
+        toolsSettingsPage.setVisibility(page == PAGE_TOOLS_SETTINGS ? View.VISIBLE : View.GONE);
+        filesPage.setVisibility(page == PAGE_FILES ? View.VISIBLE : View.GONE);
+        if (navHome != null) navHome.setSelected(page == PAGE_HOME);
+        if (navFiles != null) navFiles.setSelected(page == PAGE_FILES);
+        if (navSettings != null) navSettings.setSelected(page >= PAGE_SETTINGS
+                && page <= PAGE_TOOLS_SETTINGS);
+        visiblePage = page;
+    }
+
+    private void initializeTransferPage() {
+        if (transferAutoPublic == null) return;
+        if (TransferSettings.autoPublic(this)
+                && !TransferSettings.hasTreePermission(this))
+            TransferSettings.setAutoPublic(this, false);
+        if (!TransferSettings.treeUri(this).isEmpty()
+                && !TransferSettings.hasTreePermission(this))
+            TransferSettings.setTreeUri(this, "");
+        transferAutoPublic.setChecked(TransferSettings.autoPublic(this));
+        transferAutoPublic.setOnCheckedChangeListener((button, checked) -> {
+            if (checked && TransferSettings.treeUri(this).isEmpty()) {
+                enablePublicAfterFolder = true;
+                button.setChecked(false);
+                showTransferStatus(R.string.transfer_choose_folder_first);
+                chooseTransferFolder();
+                return;
+            }
+            TransferSettings.setAutoPublic(this, checked);
+            updateTransferDestination();
+        });
+        findViewById(R.id.transfer_choose_folder).setOnClickListener(view -> chooseTransferFolder());
+        findViewById(R.id.transfer_refresh).setOnClickListener(view -> refreshTransferPage());
+        updateTransferDestination();
+        refreshTransferPage();
+    }
+
+    private void refreshTransferPage() {
+        if (transferBusy || transferRows == null) return;
+        transferRows.removeAllViews();
+        try {
+            List<TransferStore.Entry> entries = TransferProvider.store(this).list(null);
+            if (entries.isEmpty())
+                getLayoutInflater().inflate(R.layout.transfer_empty, transferRows, true);
+            for (TransferStore.Entry entry : entries) {
+                View row = getLayoutInflater().inflate(R.layout.item_transfer, transferRows, false);
+                transferRows.addView(row);
+                TextView label = row.findViewById(R.id.transfer_label);
+                int labelId = "in".equals(entry.direction)
+                        ? R.string.transfer_incoming : R.string.transfer_outgoing;
+                String labelText = getString(labelId, entry.name, entry.size);
+                if ("published".equals(entry.publicState))
+                    labelText += " · " + getString(R.string.transfer_public_saved);
+                else if ("publishing".equals(entry.publicState))
+                    labelText += " · " + getString(R.string.transfer_public_saving);
+                else if ("failed".equals(entry.publicState))
+                    labelText += " · " + getString(R.string.transfer_public_failed);
+                label.setText(labelText);
+                if ("in".equals(entry.direction)) {
+                    Button save = row.findViewById(R.id.transfer_save);
+                    save.setVisibility("published".equals(entry.publicState)
+                            || "publishing".equals(entry.publicState) ? View.GONE : View.VISIBLE);
+                    save.setOnClickListener(view -> {
+                        if (transferBusy) return;
+                        transferSavingId = entry.id;
+                        Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        picker.addCategory(Intent.CATEGORY_OPENABLE);
+                        picker.setType("application/octet-stream");
+                        picker.putExtra(Intent.EXTRA_TITLE, entry.name);
+                        startActivityForResult(picker, REQUEST_TRANSFER_SAVE);
+                    });
+                }
+                row.findViewById(R.id.transfer_delete).setOnClickListener(view -> {
+                    if (transferBusy) return;
+                    new AlertDialog.Builder(this)
+                            .setMessage(R.string.transfer_delete_confirm)
+                            .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                                try {
+                                    TransferProvider.store(this).delete(entry.id, entry.direction);
+                                    refreshTransferPage();
+                                } catch (IOException exception) {
+                                    showTransferStatus(R.string.transfer_failed);
+                                }
+                            })
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                });
+            }
+        } catch (IOException exception) {
+            showTransferStatus(R.string.transfer_failed);
+        }
+    }
+
+    private void chooseTransferFolder() {
+        if (transferBusy) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(picker, REQUEST_TRANSFER_FOLDER);
+    }
+
+    private void updateTransferDestination() {
+        if (transferDestination == null) return;
+        String tree = TransferSettings.treeUri(this);
+        if (!TransferSettings.autoPublic(this)) {
+            transferDestination.setText(R.string.transfer_destination_private);
+        } else if (tree.isEmpty()) {
+            transferDestination.setText(R.string.transfer_destination_media_only);
+        } else {
+            transferDestination.setText(R.string.transfer_destination_folder);
+        }
+    }
+
+    private void showTransferStatus(int message) {
+        if (transferStatus == null) return;
+        transferStatus.setVisibility(View.VISIBLE);
+        transferStatus.setText(message);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_TRANSFER_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                try {
+                    int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                    getContentResolver().takePersistableUriPermission(uri, flags);
+                    TransferSettings.setTreeUri(this, uri.toString());
+                    if (enablePublicAfterFolder) {
+                        enablePublicAfterFolder = false;
+                        TransferSettings.setAutoPublic(this, true);
+                        transferAutoPublic.setChecked(true);
+                    }
+                    updateTransferDestination();
+                } catch (SecurityException exception) {
+                    enablePublicAfterFolder = false;
+                    showTransferStatus(R.string.transfer_folder_failed);
+                }
+            } else {
+                enablePublicAfterFolder = false;
+            }
+            return;
+        }
+        if (requestCode != REQUEST_TRANSFER_SAVE || resultCode != RESULT_OK
+                || data == null || data.getData() == null || transferSavingId == null) return;
+        String id = transferSavingId;
+        transferSavingId = null;
+        transferBusy = true;
+        showTransferStatus(R.string.transfer_saving);
+        transferWorker.execute(() -> {
+            boolean success = false;
+            try {
+                try (InputStream input = new FileInputStream(
+                        TransferProvider.store(this).file(id, "in"));
+                     OutputStream output = getContentResolver().openOutputStream(data.getData(), "w")) {
+                    if (output == null) throw new IOException();
+                    TransferWire.copy(input, output,
+                            TransferProvider.store(this).get(id).size, null);
+                    output.flush();
+                }
+                success = true;
+            } catch (IOException | RuntimeException ignored) {
+                // The private copy remains available when saving fails.
+            }
+            boolean saved = success;
+            runOnUiThread(() -> {
+                transferBusy = false;
+                if (!isDestroyed()) {
+                    showTransferStatus(saved ? R.string.transfer_saved : R.string.transfer_failed);
+                    refreshTransferPage();
+                }
+            });
+        });
+    }
+
+    private void updateMediaAccessStatus() {
+        if (mediaAccessStatus != null) {
+            mediaAccessStatus.setText(notificationListenerEnabled()
+                    ? R.string.status_access_enabled : R.string.status_access_required);
+        }
+    }
+
+    private void toggleAdvancedBridgeSettings() {
+        if (localBridgeAdvancedContent == null || localBridgeAdvancedToggle == null) return;
+        boolean expanded = localBridgeAdvancedContent.getVisibility() != View.VISIBLE;
+        localBridgeAdvancedContent.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        localBridgeAdvancedToggle.setText(expanded ? R.string.local_bridge_advanced_open
+                : R.string.local_bridge_advanced_closed);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (visiblePage == PAGE_BRIDGE_SETTINGS || visiblePage == PAGE_MEDIA_SETTINGS
+                || visiblePage == PAGE_TOOLS_SETTINGS) {
+            showPage(true);
+        } else if (visiblePage == PAGE_SETTINGS) {
+            showPage(false);
+        } else if (visiblePage == PAGE_FILES) {
+            showPage(false);
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private static double parseSensitivity(String value) {

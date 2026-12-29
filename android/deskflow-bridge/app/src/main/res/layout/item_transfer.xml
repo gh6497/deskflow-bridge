@@ -3,23 +3,39 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:layout_marginBottom="10dp"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="@drawable/bg_card">
 
     <TextView
         android:id="@+id/transfer_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <Button
-        android:id="@+id/transfer_save"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/transfer_save"
-        android:visibility="gone" />
+        android:layout_marginTop="8dp"
+        android:gravity="end"
+        android:orientation="horizontal">
 
-    <Button
-        android:id="@+id/transfer_delete"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/transfer_delete" />
+        <Button
+            android:id="@+id/transfer_save"
+            style="@style/Widget.DeskflowBridge.SecondaryButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="42dp"
+            android:text="@string/transfer_save"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/transfer_delete"
+            style="@style/Widget.DeskflowBridge.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="42dp"
+            android:layout_marginStart="8dp"
+            android:text="@string/transfer_delete" />
+    </LinearLayout>
 </LinearLayout>

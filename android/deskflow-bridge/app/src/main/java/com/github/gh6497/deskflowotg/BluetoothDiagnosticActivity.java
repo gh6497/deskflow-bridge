@@ -80,6 +80,8 @@ public final class BluetoothDiagnosticActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_bluetooth_diagnostic);
+        SystemBars.apply(findViewById(R.id.ble_root));
+        findViewById(R.id.ble_close).setOnClickListener(view -> finish());
         BluetoothManager manager = getSystemService(BluetoothManager.class);
         adapter = manager == null ? null : manager.getAdapter();
         bluetooth = BluetoothLinkStatus.get(this);

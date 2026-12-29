@@ -25,10 +25,12 @@ public final class TransferActivity extends Activity {
         super.onCreate(saved);
         if (saved != null) savingId = saved.getString("savingId");
         setContentView(R.layout.activity_transfer);
+        SystemBars.apply(findViewById(R.id.transfer_root));
         status = findViewById(R.id.transfer_status);
         destination = findViewById(R.id.transfer_destination);
         rows = findViewById(R.id.transfer_rows);
         autoPublic = findViewById(R.id.transfer_auto_public);
+        findViewById(R.id.transfer_close).setOnClickListener(v -> finish());
         if (TransferSettings.autoPublic(this)
                 && !TransferSettings.hasTreePermission(this))
             TransferSettings.setAutoPublic(this, false);
@@ -40,7 +42,7 @@ public final class TransferActivity extends Activity {
             if (checked && TransferSettings.treeUri(this).isEmpty()) {
                 enablePublicAfterFolder = true;
                 button.setChecked(false);
-                status.setText(R.string.transfer_choose_folder_first);
+                showStatus(R.string.transfer_choose_folder_first);
                 chooseFolder();
                 return;
             }
@@ -92,11 +94,11 @@ public final class TransferActivity extends Activity {
                         .setMessage(R.string.transfer_delete_confirm)
                         .setPositiveButton(android.R.string.ok, (d,w) -> {
                             try { TransferProvider.store(this).delete(e.id, e.direction); refresh(); }
-                            catch (IOException ex) { status.setText(R.string.transfer_failed); }
+                             catch (IOException ex) { showStatus(R.string.transfer_failed); }
                         }).setNegativeButton(android.R.string.cancel, null).show();
                 });
             }
-        } catch (IOException e) { status.setText(R.string.transfer_failed); }
+        } catch (IOException e) { showStatus(R.string.transfer_failed); }
     }
     private void chooseFolder() {
         if (busy) return;
@@ -133,14 +135,14 @@ public final class TransferActivity extends Activity {
                 updateDestination();
             } catch (SecurityException ignored) {
                 enablePublicAfterFolder = false;
-                status.setText(R.string.transfer_folder_failed);
+                showStatus(R.string.transfer_folder_failed);
             }
             return;
         }
         if (request == 2) enablePublicAfterFolder = false;
         if (request != 1 || result != RESULT_OK || data == null || data.getData() == null || savingId == null) return;
         String id = savingId; savingId = null; busy = true;
-        status.setText(R.string.transfer_saving);
+        showStatus(R.string.transfer_saving);
         worker.execute(() -> {
             boolean ok = false;
             try {
@@ -155,9 +157,14 @@ public final class TransferActivity extends Activity {
             boolean success = ok;
             runOnUiThread(() -> {
                 busy = false;
-                if (!isDestroyed()) { status.setText(success ? R.string.transfer_saved : R.string.transfer_failed); refresh(); }
+                 if (!isDestroyed()) { showStatus(success ? R.string.transfer_saved : R.string.transfer_failed); refresh(); }
             });
         });
+    }
+
+    private void showStatus(int message) {
+        status.setVisibility(View.VISIBLE);
+        status.setText(message);
     }
     @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 }

@@ -30,6 +30,7 @@ public final class ShareActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.activity_share);
+        SystemBars.apply(findViewById(R.id.share_root));
         status = findViewById(R.id.share_status);
         progress = findViewById(R.id.share_progress);
         send = findViewById(R.id.share_confirm);
