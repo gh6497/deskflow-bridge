@@ -29,6 +29,7 @@
     <string name="local_bridge_profile_delete">Delete</string>
     <string name="local_bridge_profile_delete_confirm">Delete server configuration “%1$s”?</string>
     <string name="local_bridge_profile_keep_one">Keep at least one server configuration.</string>
+    <string name="local_bridge_change_help">While running, you can change clipboard sharing immediately. Screen rotation is synchronized automatically. These changes take effect after reconnecting: server address, screen name, pointer multiplier, pointer mode, TLS and fingerprint, automatic unlock and PIN, and the permission service. Edit the settings, then tap Reconnect.</string>
     <string name="setup_description">Immediately request pause for all playing or buffering media sessions when a USB disconnect event is received.\n\nEnable notification access before first use. A manifest receiver handles USB events even if the notification-listener service is temporarily not bound; the ROM must still allow the app to run and must not force-stop it. This app monitors USB connection and accessory removal events without reading notification content. There is no added delay; even brief USB re-enumeration may pause playback. Plugging USB back in alone does not resume it; optional auto-play requires a real Deskflow connection. Already paused players are left unchanged; a failing player does not block others. This applies to all USB data connections, not just Deskflow sessions.</string>
     <string name="status_access_enabled">Status: Media control access enabled. USB disconnect events immediately request pause.</string>
     <string name="status_access_required">Status: Please enable notification access first.</string>
@@ -152,6 +153,7 @@
     <string name="local_bridge_shizuku">Grant or start Shizuku</string>
     <string name="local_bridge_start">Start local bridge</string>
     <string name="local_bridge_stop">Stop local bridge</string>
+    <string name="local_bridge_reconnect">Reconnect local bridge</string>
     <string name="local_bridge_status_stopped">Local bridge: stopped</string>
     <string name="local_bridge_status">Local bridge: %1$s</string>
     <string name="local_bridge_running">Deskflow keyboard and pointer bridge is running</string>
