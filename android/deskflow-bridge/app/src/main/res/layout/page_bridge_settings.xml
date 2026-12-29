@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bridge_settings_page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="24dp">
+
+        <Button
+            android:id="@+id/bridge_settings_back"
+            style="@style/Widget.DeskflowBridge.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp"
+            android:text="@string/settings_back" />
+
+        <TextView
+            style="@style/BridgePageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/local_bridge_title" />
+
+        <TextView
+            style="@style/BridgePageSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/local_bridge_help" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/BridgeSectionLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/local_bridge_status_title" />
+
+            <TextView
+                android:id="@+id/local_bridge_status"
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="@string/local_bridge_status_stopped" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/local_bridge_profiles_title" />
+
+            <TextView
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/local_bridge_profiles_help" />
+
+            <LinearLayout
+                android:id="@+id/local_bridge_profiles"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/local_bridge_add_profile"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/local_bridge_add_profile" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                android:id="@+id/local_bridge_profile_editor_title"
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/local_bridge_change_help"
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="@string/local_bridge_change_help" />
+
+            <TextView
+                style="@style/BridgeFieldLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="@string/local_bridge_host_label" />
+
+            <EditText
+                android:id="@+id/local_bridge_host"
+                style="@style/Widget.DeskflowBridge.TextField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/local_bridge_host_hint"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:singleLine="true" />
+
+            <TextView
+                style="@style/BridgeFieldLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/local_bridge_name_label" />
+
+            <EditText
+                android:id="@+id/local_bridge_name"
+                style="@style/Widget.DeskflowBridge.TextField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/local_bridge_name_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:singleLine="true" />
+
+            <TextView
+                style="@style/BridgeFieldLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/local_bridge_sensitivity_label" />
+
+            <EditText
+                android:id="@+id/local_bridge_sensitivity"
+                style="@style/Widget.DeskflowBridge.TextField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/local_bridge_sensitivity_hint"
+                android:importantForAutofill="no"
+                android:inputType="numberDecimal"
+                android:singleLine="true" />
+
+            <TextView
+                style="@style/BridgeFieldLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/local_bridge_mouse_mode_label" />
+
+            <Spinner
+                android:id="@+id/local_bridge_mouse_mode"
+                style="@style/Widget.DeskflowBridge.SelectField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/local_bridge_permissions_title" />
+
+            <TextView
+                style="@style/BridgeBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/local_bridge_permissions_help" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/local_bridge_shizuku"
+                    style="@style/Widget.DeskflowBridge.SecondaryButton"
+                    android:layout_width="0dp"
+                    android:layout_height="64dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:text="@string/local_bridge_shizuku" />
+
+                <Button
+                    android:id="@+id/local_bridge_root"
+                    style="@style/Widget.DeskflowBridge.SecondaryButton"
+                    android:layout_width="0dp"
+                    android:layout_height="64dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:text="@string/local_bridge_root" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <LinearLayout
+                android:id="@+id/local_bridge_advanced_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/BridgeCardTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/local_bridge_advanced_title" />
+
+                <TextView
+                    android:id="@+id/local_bridge_advanced_toggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/local_bridge_advanced_closed"
+                    android:textColor="@color/primary"
+                    android:textSize="22sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/local_bridge_advanced_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Switch
+                    android:id="@+id/local_bridge_tls"
+                    style="@style/BridgeSettingsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/local_bridge_tls" />
+
+                <EditText
+                    android:id="@+id/local_bridge_fingerprint"
+                    style="@style/Widget.DeskflowBridge.TextField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/local_bridge_fingerprint_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:singleLine="true" />
+
+                <Switch
+                    android:id="@+id/local_bridge_clipboard"
+                    style="@style/BridgeSettingsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/local_bridge_clipboard" />
+
+                <TextView
+                    style="@style/BridgeBodyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/local_bridge_clipboard_help" />
+
+                <Switch
+                    android:id="@+id/local_bridge_unlock"
+                    style="@style/BridgeSettingsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/local_bridge_unlock" />
+
+                <EditText
+                    android:id="@+id/local_bridge_unlock_pin"
+                    style="@style/Widget.DeskflowBridge.TextField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/local_bridge_unlock_pin_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="number|numberPassword"
+                    android:singleLine="true" />
+
+                <TextView
+                    style="@style/BridgeBodyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/local_bridge_unlock_help" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/local_bridge_start"
+                style="@style/Widget.DeskflowBridge.PrimaryButton"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:text="@string/local_bridge_start" />
+
+            <Button
+                android:id="@+id/local_bridge_stop"
+                style="@style/Widget.DeskflowBridge.SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:text="@string/local_bridge_stop" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/local_bridge_reconnect"
+            style="@style/Widget.DeskflowBridge.SecondaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/local_bridge_reconnect" />
+    </LinearLayout>
+</ScrollView>

@@ -339,8 +339,8 @@ The companion can host the Deskflow client and local UHID devices on the phone. 
 
 1. Keep Deskflow Server running on the computer and add the phone's screen name to its layout.
 2. Install and open the current companion APK. Start Shizuku through Wireless debugging.
-3. On the companion's **Settings** tab, add or select a saved server configuration. Enter the computer's reachable IP address and the exact Deskflow screen name. Choose a pointer mode, pointer multiplier, whether to enable **Share text clipboard** and whether to enable automatic numeric PIN unlock, then enter the PIN if needed. Tap **Grant or start Shizuku** or **Use root service** and approve the selected permission. The phone reads its display size automatically and keeps multiple server configurations.
-4. Tap **Start local bridge** in Settings. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
+3. On the companion's **Settings** tab, open **Deskflow bridge**, then add or select a saved server configuration. Enter the computer's reachable IP address and the exact Deskflow screen name. Choose a pointer mode and pointer multiplier, then tap **Authorize Shizuku** or **Root service** and approve the selected permission. The phone reads its display size automatically and keeps multiple server configurations.
+4. Open **Advanced options** only if you need TLS, clipboard sharing or automatic numeric PIN unlock. Enter the required fingerprint or PIN there, then tap **Start local bridge**. The phone connects directly to Deskflow over TCP and creates a local UHID keyboard and pointer. ADB is not used for this input path.
 5. While the bridge is running, clipboard sharing can be changed immediately and screen rotation is synchronized automatically. Changes to the server address, screen name, pointer multiplier, pointer mode, TLS or fingerprint, automatic unlock or PIN, and the permission service take effect after reconnecting. Edit the settings and tap **Reconnect local bridge**. The button also starts the bridge again after you stopped it manually.
 
 Enable **Use Deskflow TLS** and enter the server's SHA-256 certificate fingerprint when the Deskflow server requires TLS. The Android path pins that fingerprint with the system `SSLSocket` implementation. Client certificates are not exposed in the phone UI yet. Android ROMs can reject shell access to `/dev/uhid`, and the foreground notification and battery policy must allow the companion to remain active.
@@ -469,7 +469,7 @@ On Linux, both the shared multi-device service and the single-device BLE-only fa
 
 ### Find the computer with the companion app
 
-1. Start the phone’s BLE session in the desktop GUI. On the phone, open **Bluetooth connection → Scan for BLE devices** in the companion app. Allow Nearby devices on Android 12 or later. On Android 10 and 11, grant Location permission and turn on Location for the scan.
+1. Start the phone’s BLE session in the desktop GUI. On the phone, open **Bluetooth connection** from the Overview quick action or **Settings → Connection tools**, then tap **Scan for BLE devices**. Allow Nearby devices on Android 12 or later. On Android 10 and 11, grant Location permission and turn on Location for the scan.
 2. Tap the computer in the scan results to fill in its address. If the list is empty, you can try the adapter’s public Bluetooth address with **Test LE connection**. Some Windows adapters advertise with a Bluetooth address that changes over time, so the public address may time out. If it does, check the computer's Bluetooth service and driver, then scan again.
 3. Tap **Connect to computer**. Confirm any system pairing prompts. The app remembers the computer address and shows the Bluetooth link status and type when Android reports them. Check the desktop connection status and try the keyboard and mouse.
 

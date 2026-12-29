@@ -4,21 +4,36 @@
     android:id="@+id/home_page"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true"
-    android:background="@color/page_background">
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="20dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="24dp">
+
+        <TextView
+            style="@style/BridgePageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/home_title" />
+
+        <TextView
+            style="@style/BridgePageSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/home_subtitle" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:orientation="vertical"
-            android:padding="18dp"
+            android:padding="20dp"
             android:background="@drawable/bg_card">
 
             <TextView
@@ -26,8 +41,9 @@
                 android:layout_height="wrap_content"
                 android:text="@string/home_connection_title"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textSize="12sp"
+                android:textAllCaps="true"
+                android:letterSpacing="0.08" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -38,8 +54,8 @@
 
                 <View
                     android:id="@+id/connection_status_dot"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
                     android:layout_marginEnd="12dp"
                     android:background="@drawable/bg_status_dot" />
 
@@ -55,7 +71,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/connection_unknown"
                         android:textColor="@color/text_primary"
-                        android:textSize="18sp"
+                        android:textSize="20sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -78,63 +94,12 @@
                 android:textSize="13sp"
                 android:visibility="gone" />
 
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="@string/home_quick_actions"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/open_transfers"
-                style="@style/Widget.DeskflowBridge.SecondaryButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/transfer_title" />
-
-            <Button
-                android:id="@+id/home_open_bluetooth"
-                style="@style/Widget.DeskflowBridge.SecondaryButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:text="@string/ble_diagnostic_title" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="vertical"
-            android:padding="18dp"
-            android:background="@drawable/bg_card">
-
             <TextView
+                android:id="@+id/connection_status_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/home_bridge_title"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/home_bridge_help"
+                android:layout_marginTop="14dp"
+                android:text="@string/connection_help_short"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -143,18 +108,88 @@
                 style="@style/Widget.DeskflowBridge.PrimaryButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
                 android:text="@string/home_configure_bridge" />
+
         </LinearLayout>
 
         <TextView
-            android:id="@+id/notification_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/home_quick_actions"
+            style="@style/BridgeSectionTitle" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/open_transfers"
+                style="@style/BridgeActionTile"
+                android:layout_width="0dp"
+                android:layout_height="72dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="@string/transfer_title" />
+
+            <TextView
+                android:id="@+id/home_open_bluetooth"
+                style="@style/BridgeActionTile"
+                android:layout_width="0dp"
+                android:layout_height="72dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="@string/ble_diagnostic_title" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:orientation="vertical"
+            android:padding="20dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_bridge_title"
+                android:textColor="@color/text_primary"
+                style="@style/BridgeCardTitle" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/home_bridge_help"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:padding="14dp"
-            android:background="@drawable/bg_notice"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_notice">
+
+            <TextView
+                style="@style/BridgeCardTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/home_protection_title" />
+
+            <TextView
+                android:id="@+id/notification_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
