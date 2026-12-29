@@ -6,7 +6,7 @@
     <string name="home_title">deskflow-bridge</string>
     <string name="home_subtitle">连接和运行状态</string>
     <string name="home_connection_title">当前连接</string>
-    <string name="connection_help_short">只有 Deskflow 完成握手后，桌面端才会上报已连接状态。</string>
+    <string name="connection_help_short">显示当前生效的 Deskflow 连接路径。手机端桥接运行时优先显示手机端状态。</string>
     <string name="home_quick_actions">快捷操作</string>
     <string name="home_bridge_title">让此手机作为 Deskflow 屏幕</string>
     <string name="home_bridge_help">配置服务端和权限后，可让此手机作为键盘和指针屏幕使用。</string>
@@ -98,10 +98,12 @@
     <string name="connection_transport_aoa">连接方式 · USB（AOA HID）</string>
     <string name="connection_transport_uhid">连接方式 · ADB＋UHID</string>
     <string name="connection_transport_ble">连接方式 · 蓝牙（BLE HID）</string>
+    <string name="connection_transport_phone_uhid">连接方式 · 手机端 UHID</string>
     <string name="connection_connecting">Deskflow：正在连接</string>
     <string name="connection_connected">Deskflow：已连接</string>
     <string name="connection_disconnecting">Deskflow：正在断开</string>
     <string name="connection_disconnected">Deskflow：已断开</string>
+    <string name="connection_bridge_error">Deskflow：手机桥接不可用</string>
     <string name="connection_help">通过已授权的 ADB 接收桌面 GUI 的状态。“已连接”表示 Deskflow 握手已完成，不是仅插入 USB。超过 15 秒未确认时显示状态未知。安装后请先打开本应用一次；CLI 会话及无 ADB 连接无法同步。通知使用权用于媒体暂停及可选的自动播放。</string>
     <string name="connection_notifications_enabled">Deskflow 连接或断开时通知</string>
     <string name="connection_notification_help">Deskflow 连接或断开时发送系统通知。桌面端已上报的 USB 会话，拔线后即使 ADB 离线，手机也能检测断开。无需开启媒体控制用的「通知使用权」。</string>
@@ -153,8 +155,6 @@
     <string name="local_bridge_start">启动手机桥接</string>
     <string name="local_bridge_stop">停止手机桥接</string>
     <string name="local_bridge_reconnect">重新连接手机桥接</string>
-    <string name="local_bridge_status_stopped">手机桥接：已停止</string>
-    <string name="local_bridge_status">手机桥接：%1$s</string>
     <string name="local_bridge_running">Deskflow 键盘和指针桥接正在运行</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku 尚未运行。请通过无线调试启动后重试。</string>
     <string name="local_bridge_shizuku_permission">请通过 Shizuku 授权提示，然后再次点击此按钮。</string>
