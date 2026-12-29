@@ -120,7 +120,10 @@ static void read_create_fields(df_socket fd, unsigned id, enum otg_mouse_mode mo
         CHECK(desc[1] == (absolute ? 0x0d : 1) && desc[3] == (absolute ? 1 : 2));
         if (absolute) {
             CHECK(size >= 8 && desc[6] == 9);
-            CHECK(desc[7] == (mode == OTG_MOUSE_ABSOLUTE ? 0x20 : 0x21));
+            /* The default Android profile uses a Digitizer Puck for every
+             * absolute UHID pointer mode. Stylus remains covered by the
+             * explicit legacy-profile bridge tests. */
+            CHECK(desc[7] == 0x21);
         }
     }
     else if (id == OTG_UHID_ID_WHEEL) {
