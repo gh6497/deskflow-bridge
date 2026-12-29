@@ -9,8 +9,13 @@
     <string name="connection_help_short">显示当前生效的 Deskflow 连接路径。手机端桥接运行时优先显示手机端状态。</string>
     <string name="home_quick_actions">快捷操作</string>
     <string name="home_bridge_title">让此手机作为 Deskflow 屏幕</string>
-    <string name="home_bridge_help">配置服务端和权限后，可让此手机作为键盘和指针屏幕使用。</string>
+    <string name="home_bridge_help">配置一次后，就可以直接从概览页连接此手机。</string>
     <string name="home_configure_bridge">配置手机桥接</string>
+    <string name="home_connect_bridge">连接手机桥接</string>
+    <string name="home_edit_bridge">编辑桥接设置</string>
+    <string name="home_bridge_not_configured">尚未配置手机桥接服务端</string>
+    <string name="home_bridge_profile">当前配置：%1$s · %2$s</string>
+    <string name="home_bridge_status">状态：%1$s</string>
     <string name="home_protection_title">后台保护</string>
     <string name="settings_title">设置</string>
     <string name="settings_subtitle">连接、桥接和后台行为</string>
@@ -40,7 +45,6 @@
     <string name="local_bridge_advanced_title">高级选项</string>
     <string name="local_bridge_advanced_open">－</string>
     <string name="local_bridge_advanced_closed">＋</string>
-    <string name="local_bridge_status_title">桥接状态</string>
     <string name="local_bridge_status_stopped">已停止</string>
     <string name="local_bridge_status_starting">正在启动…</string>
     <string name="local_bridge_status_connecting">正在连接…</string>
@@ -191,9 +195,7 @@
     <string name="local_bridge_name_hint">屏幕名称</string>
     <string name="local_bridge_sensitivity_hint">指针倍率，1.0 到 10.0</string>
     <string name="local_bridge_shizuku">授权 Shizuku</string>
-    <string name="local_bridge_start">启动手机桥接</string>
     <string name="local_bridge_stop">停止手机桥接</string>
-    <string name="local_bridge_reconnect">重新连接手机桥接</string>
     <string name="local_bridge_running">Deskflow 键盘和指针桥接正在运行</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku 尚未运行。请通过无线调试启动后重试。</string>
     <string name="local_bridge_shizuku_permission">请通过 Shizuku 授权提示，然后再次点击此按钮。</string>

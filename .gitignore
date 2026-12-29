@@ -3,6 +3,7 @@ build/
 build-*/
 cmake-build-*/
 **/.gradle/
+**/.cxx/
 **/local.properties
 stage/
 stage-*/

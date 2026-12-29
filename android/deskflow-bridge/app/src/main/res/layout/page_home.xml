@@ -103,14 +103,6 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
-            <Button
-                android:id="@+id/home_open_settings"
-                style="@style/Widget.DeskflowBridge.PrimaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/home_configure_bridge" />
-
         </LinearLayout>
 
         <TextView
@@ -167,6 +159,38 @@
                 android:text="@string/home_bridge_help"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/home_bridge_profile"
+                style="@style/BridgeSettingsRowSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/home_bridge_not_configured" />
+
+            <TextView
+                android:id="@+id/home_bridge_status"
+                style="@style/BridgeSettingsRowSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+
+            <Button
+                android:id="@+id/home_bridge_action"
+                style="@style/Widget.DeskflowBridge.PrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/home_configure_bridge" />
+
+            <Button
+                android:id="@+id/home_bridge_edit"
+                style="@style/Widget.DeskflowBridge.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/home_edit_bridge"
+                android:visibility="gone" />
         </LinearLayout>
 
         <LinearLayout

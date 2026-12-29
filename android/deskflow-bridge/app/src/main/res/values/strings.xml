@@ -10,8 +10,13 @@
     <string name="connection_help_short">Shows the active Deskflow path. The phone-native bridge takes precedence while it is running.</string>
     <string name="home_quick_actions">Quick actions</string>
     <string name="home_bridge_title">Use this phone as a Deskflow screen</string>
-    <string name="home_bridge_help">Configure the server and permissions to use this phone as a keyboard and pointer screen.</string>
+    <string name="home_bridge_help">Configure once, then connect this phone directly from the Overview page.</string>
     <string name="home_configure_bridge">Configure bridge</string>
+    <string name="home_connect_bridge">Connect phone bridge</string>
+    <string name="home_edit_bridge">Edit bridge settings</string>
+    <string name="home_bridge_not_configured">No phone bridge server is configured</string>
+    <string name="home_bridge_profile">Configuration: %1$s · %2$s</string>
+    <string name="home_bridge_status">Status: %1$s</string>
     <string name="home_protection_title">Background protection</string>
     <string name="settings_title">Settings</string>
     <string name="settings_subtitle">Connection, bridge and background behavior</string>
@@ -41,7 +46,6 @@
     <string name="local_bridge_advanced_title">Advanced options</string>
     <string name="local_bridge_advanced_open">－</string>
     <string name="local_bridge_advanced_closed">＋</string>
-    <string name="local_bridge_status_title">Bridge status</string>
     <string name="local_bridge_status_stopped">Stopped</string>
     <string name="local_bridge_status_starting">Starting…</string>
     <string name="local_bridge_status_connecting">Connecting…</string>
@@ -192,9 +196,7 @@
     <string name="local_bridge_name_hint">Screen name</string>
     <string name="local_bridge_sensitivity_hint">Pointer multiplier, 1.0 to 10.0</string>
     <string name="local_bridge_shizuku">Authorize Shizuku</string>
-    <string name="local_bridge_start">Start local bridge</string>
     <string name="local_bridge_stop">Stop local bridge</string>
-    <string name="local_bridge_reconnect">Reconnect local bridge</string>
     <string name="local_bridge_running">Deskflow keyboard and pointer bridge is running</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku is not running. Start it with Wireless debugging, then try again.</string>
     <string name="local_bridge_shizuku_permission">Approve the Shizuku permission prompt, then tap this button again.</string>
