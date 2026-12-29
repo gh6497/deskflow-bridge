@@ -78,6 +78,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_CONNECTION_NOTIFICATIONS = 1;
     private static final int REQUEST_TRANSFER_SAVE = 2;
     private static final int REQUEST_TRANSFER_FOLDER = 3;
+    private static final int REQUEST_SHIZUKU_PERMISSION = 100;
     private TextView status;
     private TextView connectionStatus;
     private TextView connectionTransport;
@@ -124,7 +125,22 @@ public final class MainActivity extends Activity {
     private String transferSavingId;
     private boolean transferBusy;
     private boolean enablePublicAfterFolder;
+    private Runnable pendingShizukuAction;
+    private boolean waitingForShizukuPermission;
     private final ExecutorService transferWorker = Executors.newSingleThreadExecutor();
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
+            (requestCode, grantResult) -> {
+                if (requestCode != REQUEST_SHIZUKU_PERMISSION) return;
+                waitingForShizukuPermission = false;
+                Runnable action = pendingShizukuAction;
+                if (grantResult != PackageManager.PERMISSION_GRANTED) {
+                    pendingShizukuAction = null;
+                    Toast.makeText(this, R.string.local_bridge_shizuku_permission_denied,
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                requestShizuku(action);
+            };
     private AndroidBridgeHost bridgeHost = BridgeRuntime.host();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshConnection = new Runnable() {
@@ -174,6 +190,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
         SystemBars.apply(findViewById(R.id.main_root));
         homePage = findViewById(R.id.home_page);
         settingsPage = findViewById(R.id.settings_page);
@@ -291,6 +308,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pendingShizukuAction != null && !waitingForShizukuPermission) {
+            try {
+                if (Shizuku.pingBinder()) requestShizuku(pendingShizukuAction);
+            } catch (RuntimeException ignored) {
+                // Shizuku may still be starting when the app returns to the foreground.
+            }
+        }
         handler.removeCallbacks(refreshConnection);
         refreshConnection.run();
         if (status != null) {
@@ -315,11 +339,17 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
         transferWorker.shutdownNow();
         super.onDestroy();
     }
 
     private void requestShizuku() {
+        requestShizuku(null);
+    }
+
+    private void requestShizuku(Runnable afterReady) {
+        pendingShizukuAction = afterReady;
         if (!(bridgeHost instanceof ShizukuBridgeHost)) {
             bridgeHost.unbind(true);
             bridgeHost = BridgeRuntime.useShizuku();
@@ -334,20 +364,35 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(100);
+                waitingForShizukuPermission = true;
+                Shizuku.requestPermission(REQUEST_SHIZUKU_PERMISSION);
                 Toast.makeText(this, R.string.local_bridge_shizuku_permission,
                         Toast.LENGTH_LONG).show();
                 return;
             }
-            if (!bridgeHost.isBound() && !bridgeHost.bind(
-                    () -> Toast.makeText(this, R.string.local_bridge_shizuku_ready,
-                            Toast.LENGTH_SHORT).show(),
+            if (bridgeHost.isBound()) {
+                Runnable action = pendingShizukuAction;
+                pendingShizukuAction = null;
+                if (action != null) action.run();
+                return;
+            }
+            if (!bridgeHost.bind(
+                    () -> {
+                        Toast.makeText(this, R.string.local_bridge_shizuku_ready,
+                                Toast.LENGTH_SHORT).show();
+                        Runnable action = pendingShizukuAction;
+                        pendingShizukuAction = null;
+                        if (action != null) action.run();
+                    },
                     () -> Toast.makeText(this, R.string.local_bridge_shizuku_disconnected,
                             Toast.LENGTH_SHORT).show())) {
+                pendingShizukuAction = null;
                 Toast.makeText(this, R.string.local_bridge_shizuku_bind_failed,
                         Toast.LENGTH_LONG).show();
             }
         } catch (RuntimeException exception) {
+            waitingForShizukuPermission = false;
+            pendingShizukuAction = null;
             Toast.makeText(this, R.string.local_bridge_shizuku_bind_failed,
                     Toast.LENGTH_LONG).show();
         }
@@ -379,7 +424,7 @@ public final class MainActivity extends Activity {
     private void startLocalBridge(boolean reconnect) {
         if (!reconnect && isLocalBridgeActive(bridgeHost.status())) return;
         if (!bridgeHost.isBound()) {
-            requestShizuku();
+            requestShizuku(() -> startLocalBridge(false));
             return;
         }
         String host = localBridgeHost.getText().toString().trim();

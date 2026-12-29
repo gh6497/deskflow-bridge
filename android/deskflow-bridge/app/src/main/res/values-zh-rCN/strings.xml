@@ -198,7 +198,8 @@
     <string name="local_bridge_stop">停止手机桥接</string>
     <string name="local_bridge_running">Deskflow 键盘和指针桥接正在运行</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku 尚未运行。请通过无线调试启动后重试。</string>
-    <string name="local_bridge_shizuku_permission">请通过 Shizuku 授权提示，然后再次点击此按钮。</string>
+    <string name="local_bridge_shizuku_permission">请通过 Shizuku 授权提示，应用会继续连接。</string>
+    <string name="local_bridge_shizuku_permission_denied">Shizuku 权限未获批准，请授权后再连接手机桥接。</string>
     <string name="local_bridge_shizuku_ready">Shizuku 服务已就绪。</string>
     <string name="local_bridge_shizuku_disconnected">Shizuku 服务已断开。</string>
     <string name="local_bridge_shizuku_bind_failed">无法绑定 Shizuku 服务。</string>
