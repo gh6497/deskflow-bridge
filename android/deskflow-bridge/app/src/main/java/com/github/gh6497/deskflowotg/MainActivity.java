@@ -80,8 +80,6 @@ public final class MainActivity extends Activity {
     private Switch localBridgeClipboard;
     private Switch localBridgeUnlock;
     private Spinner localBridgeMouseMode;
-    private TextView localBridgeStatus;
-    private TextView settingsLocalBridgeStatus;
     private Button localBridgeStart;
     private Button localBridgeStop;
     private Button localBridgeReconnect;
@@ -99,21 +97,25 @@ public final class MainActivity extends Activity {
         @Override
         public void run() {
             ConnectionStatusReceiver.Report report = ConnectionStatusReceiver.report(MainActivity.this);
-            String state = report.state();
+            String desktopState = report.state();
+            String bridgeState = bridgeHost.status();
+            boolean phoneBridge = isLocalBridgeActive(bridgeState);
+            String state = phoneBridge ? bridgeState : desktopState;
             int text = R.string.connection_unknown;
-            if ("connecting".equals(state)) text = R.string.connection_connecting;
+            if ("starting".equals(state) || "connecting".equals(state)) text = R.string.connection_connecting;
             else if ("connected".equals(state)) text = R.string.connection_connected;
             else if ("disconnecting".equals(state)) text = R.string.connection_disconnecting;
             else if ("disconnected".equals(state)) text = R.string.connection_disconnected;
+            else if (phoneBridge) text = R.string.connection_bridge_error;
             connectionStatus.setText(text);
             int dotColor = "connected".equals(state) ? R.color.status_dot
-                    : "connecting".equals(state) || "disconnecting".equals(state)
+                    : "starting".equals(state) || "connecting".equals(state) || "disconnecting".equals(state)
                     ? R.color.status_dot_pending
-                    : "disconnected".equals(state) ? R.color.status_dot_disconnected
+                    : "disconnected".equals(state) || phoneBridge ? R.color.status_dot_disconnected
                     : R.color.status_dot_unknown;
             if (connectionStatusDot != null)
                 connectionStatusDot.setBackgroundTintList(ColorStateList.valueOf(getColor(dotColor)));
-            int method = switch (report.transport()) {
+            int method = phoneBridge ? R.string.connection_transport_phone_uhid : switch (report.transport()) {
                 case "usb" -> R.string.connection_transport_aoa;
                 case "uhid" -> R.string.connection_transport_uhid;
                 case "ble" -> R.string.connection_transport_ble;
@@ -129,13 +131,7 @@ public final class MainActivity extends Activity {
     private final Runnable refreshLocalBridge = new Runnable() {
         @Override
         public void run() {
-            if (localBridgeStatus != null) {
-                String bridgeState = bridgeHost.status();
-                String message = getString(R.string.local_bridge_status, bridgeState);
-                localBridgeStatus.setText(message);
-                if (settingsLocalBridgeStatus != null) settingsLocalBridgeStatus.setText(message);
-                updateLocalBridgeButtons(bridgeState);
-            }
+            updateLocalBridgeButtons(bridgeHost.status());
             handler.postDelayed(this, 500);
         }
     };
@@ -170,8 +166,6 @@ public final class MainActivity extends Activity {
         localBridgeClipboard = findViewById(R.id.local_bridge_clipboard);
         localBridgeUnlock = findViewById(R.id.local_bridge_unlock);
         localBridgeMouseMode = findViewById(R.id.local_bridge_mouse_mode);
-        localBridgeStatus = findViewById(R.id.local_bridge_status);
-        settingsLocalBridgeStatus = findViewById(R.id.settings_local_bridge_status);
         localBridgeStart = findViewById(R.id.local_bridge_start);
         localBridgeStop = findViewById(R.id.local_bridge_stop);
         localBridgeReconnect = findViewById(R.id.local_bridge_reconnect);

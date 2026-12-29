@@ -7,7 +7,7 @@
     <string name="home_title">deskflow-bridge</string>
     <string name="home_subtitle">Control and connection overview</string>
     <string name="home_connection_title">Current connection</string>
-    <string name="connection_help_short">Connection status is reported by the desktop GUI when the Deskflow handshake completes.</string>
+    <string name="connection_help_short">Shows the active Deskflow path. The phone-native bridge takes precedence while it is running.</string>
     <string name="home_quick_actions">Quick actions</string>
     <string name="home_bridge_title">Use this phone as a Deskflow screen</string>
     <string name="home_bridge_help">Configure the server and permissions to use this phone as a keyboard and pointer screen.</string>
@@ -99,10 +99,12 @@
     <string name="connection_transport_aoa">Connection method · USB (AOA HID)</string>
     <string name="connection_transport_uhid">Connection method · ADB + UHID</string>
     <string name="connection_transport_ble">Connection method · Bluetooth (BLE HID)</string>
+    <string name="connection_transport_phone_uhid">Connection method · Phone-native UHID</string>
     <string name="connection_connecting">Deskflow: Connecting</string>
     <string name="connection_connected">Deskflow: Connected</string>
     <string name="connection_disconnecting">Deskflow: Disconnecting</string>
     <string name="connection_disconnected">Deskflow: Disconnected</string>
+    <string name="connection_bridge_error">Deskflow: Phone bridge unavailable</string>
     <string name="connection_help">Reported by the desktop GUI via authorized ADB. Connected means the Deskflow handshake completed, not merely that USB is plugged in. Reports expire after 15 seconds without confirmation. Open this app once after installing; CLI sessions and connections without ADB cannot report status. Notification access is needed for media pause and optional auto-play.</string>
     <string name="connection_notifications_enabled">Notify when Deskflow connects or disconnects</string>
     <string name="connection_notification_help">Get system notifications when Deskflow connects or disconnects. For a reported USB session, the phone can detect unplugging even after ADB goes offline. Media notification access is not required.</string>
@@ -154,8 +156,6 @@
     <string name="local_bridge_start">Start local bridge</string>
     <string name="local_bridge_stop">Stop local bridge</string>
     <string name="local_bridge_reconnect">Reconnect local bridge</string>
-    <string name="local_bridge_status_stopped">Local bridge: stopped</string>
-    <string name="local_bridge_status">Local bridge: %1$s</string>
     <string name="local_bridge_running">Deskflow keyboard and pointer bridge is running</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku is not running. Start it with Wireless debugging, then try again.</string>
     <string name="local_bridge_shizuku_permission">Approve the Shizuku permission prompt, then tap this button again.</string>

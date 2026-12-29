@@ -204,13 +204,6 @@
                 android:layout_marginTop="8dp"
                 android:text="@string/local_bridge_reconnect" />
 
-            <TextView
-                android:id="@+id/settings_local_bridge_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
