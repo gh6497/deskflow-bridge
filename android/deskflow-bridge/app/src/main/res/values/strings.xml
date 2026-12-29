@@ -199,7 +199,8 @@
     <string name="local_bridge_stop">Stop local bridge</string>
     <string name="local_bridge_running">Deskflow keyboard and pointer bridge is running</string>
     <string name="local_bridge_shizuku_unavailable">Shizuku is not running. Start it with Wireless debugging, then try again.</string>
-    <string name="local_bridge_shizuku_permission">Approve the Shizuku permission prompt, then tap this button again.</string>
+    <string name="local_bridge_shizuku_permission">Approve the Shizuku permission prompt to continue connecting.</string>
+    <string name="local_bridge_shizuku_permission_denied">Shizuku permission was denied. Approve it before connecting the phone bridge.</string>
     <string name="local_bridge_shizuku_ready">Shizuku service is ready.</string>
     <string name="local_bridge_shizuku_disconnected">Shizuku service disconnected.</string>
     <string name="local_bridge_shizuku_bind_failed">Could not bind the Shizuku service.</string>
